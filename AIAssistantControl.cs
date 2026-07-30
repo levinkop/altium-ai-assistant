@@ -1,7 +1,6 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -12,7 +11,11 @@ namespace AI.Assistant
         private StackPanel _outputPanel;
         private ScrollViewer _scrollViewer;
         private TextBox _inputBox;
+        private TextBox _heroInputBox;
+        private Grid _heroView;
+        private Grid _chatView;
         private int _commandIndex;
+        private bool _hasCommands;
         private readonly System.Collections.Generic.List<string> _history;
 
         private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x24));
@@ -29,24 +32,9 @@ namespace AI.Assistant
             BuildUI();
         }
 
-        private void BuildUI()
+        private TextBox MakeInputBox()
         {
-            var root = new Grid { Background = BgBrush };
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            _outputPanel = new StackPanel { Margin = new Thickness(16, 12, 16, 8) };
-
-            _scrollViewer = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = _outputPanel,
-                Background = BgBrush,
-                BorderThickness = new Thickness(0)
-            };
-            Grid.SetRow(_scrollViewer, 0);
-
-            _inputBox = new TextBox
+            var box = new TextBox
             {
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
@@ -58,9 +46,13 @@ namespace AI.Assistant
                 VerticalContentAlignment = VerticalAlignment.Center,
                 MaxLength = 2000
             };
-            _inputBox.KeyDown += OnInputKeyDown;
+            box.KeyDown += OnInputKeyDown;
+            return box;
+        }
 
-            var promptText = new TextBlock
+        private Border MakeInputContainer(TextBox inputBox)
+        {
+            var prompt = new TextBlock
             {
                 Text = "\u276F",
                 Foreground = DimBrush,
@@ -70,60 +62,139 @@ namespace AI.Assistant
                 Margin = new Thickness(14, 0, 8, 0)
             };
 
-            var inputInner = new Grid();
-            inputInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            inputInner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Grid.SetColumn(promptText, 0);
-            Grid.SetColumn(_inputBox, 1);
-            inputInner.Children.Add(promptText);
-            inputInner.Children.Add(_inputBox);
+            var inner = new Grid();
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(prompt, 0);
+            Grid.SetColumn(inputBox, 1);
+            inner.Children.Add(prompt);
+            inner.Children.Add(inputBox);
 
-            var inputContainer = new Border
+            return new Border
             {
                 Background = InputBgBrush,
                 BorderBrush = InputBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Height = 42,
-                Child = inputInner
+                Child = inner
             };
+        }
 
-            var inputWrapper = new Grid
+        private void BuildUI()
+        {
+            var root = new Grid { Background = BgBrush };
+
+            // --- Hero view: centered title + input ---
+            _heroInputBox = MakeInputBox();
+
+            var titleBlock = new TextBlock
             {
-                Margin = new Thickness(16, 4, 16, 14),
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
-                MaxWidth = 700
+                Text = "Altium AI",
+                Foreground = TextBrush,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 28,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 24)
             };
-            inputWrapper.Children.Add(inputContainer);
 
-            Grid.SetRow(inputWrapper, 1);
+            var heroInputContainer = MakeInputContainer(_heroInputBox);
+            heroInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+            heroInputContainer.MaxWidth = 600;
 
-            root.Children.Add(_scrollViewer);
-            root.Children.Add(inputWrapper);
+            var heroStack = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
+                MaxWidth = 600,
+                Margin = new Thickness(32, 0, 32, 0)
+            };
+            heroStack.Children.Add(titleBlock);
+            heroStack.Children.Add(heroInputContainer);
+
+            _heroView = new Grid { Background = BgBrush };
+            _heroView.Children.Add(heroStack);
+
+            // --- Chat view: output + input at bottom ---
+            _inputBox = MakeInputBox();
+
+            _outputPanel = new StackPanel { Margin = new Thickness(16, 12, 16, 8) };
+
+            _scrollViewer = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = _outputPanel,
+                Background = BgBrush,
+                BorderThickness = new Thickness(0)
+            };
+
+            var chatInputContainer = MakeInputContainer(_inputBox);
+            chatInputContainer.Margin = new Thickness(16, 4, 16, 14);
+            chatInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+            chatInputContainer.MaxWidth = 700;
+
+            _chatView = new Grid { Background = BgBrush, Visibility = Visibility.Collapsed };
+            _chatView.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _chatView.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(_scrollViewer, 0);
+            Grid.SetRow(chatInputContainer, 1);
+            _chatView.Children.Add(_scrollViewer);
+            _chatView.Children.Add(chatInputContainer);
+
+            root.Children.Add(_heroView);
+            root.Children.Add(_chatView);
 
             Content = root;
 
-            Loaded += (s, e) => _inputBox.Focus();
+            Loaded += (s, e) => _heroInputBox.Focus();
         }
+
+        private void ShowChatMode()
+        {
+            if (_hasCommands) return;
+            _hasCommands = true;
+
+            _heroView.Visibility = Visibility.Collapsed;
+            _chatView.Visibility = Visibility.Visible;
+
+            _inputBox.Text = _heroInputBox.Text;
+            _inputBox.SelectionStart = _inputBox.Text.Length;
+            _inputBox.Focus();
+        }
+
+        private TextBox ActiveInput => _hasCommands ? _inputBox : _heroInputBox;
 
         private void OnInputKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
             {
-                string text = _inputBox.Text.Trim();
+                string text = ActiveInput.Text.Trim();
                 if (string.IsNullOrEmpty(text)) return;
 
                 e.Handled = true;
-                _history.Add(text);
+
+                if (!_hasCommands)
+                {
+                    ShowChatMode();
+                    _inputBox.Text = text;
+                    _inputBox.SelectionStart = _inputBox.Text.Length;
+                }
+
+                string cmd = _inputBox.Text.Trim();
+                if (string.IsNullOrEmpty(cmd)) return;
+
+                _history.Add(cmd);
                 _commandIndex = _history.Count;
 
-                AddOutputLine($"\u276F {text}", AccentBrush);
+                AddOutputLine($"\u276F {cmd}", AccentBrush);
                 _inputBox.Clear();
 
-                ExecuteCommand(text);
+                ExecuteCommand(cmd);
             }
             else if (e.Key == Key.Up)
             {
+                if (!_hasCommands) return;
                 if (_commandIndex > 0)
                 {
                     _commandIndex--;
@@ -134,6 +205,7 @@ namespace AI.Assistant
             }
             else if (e.Key == Key.Down)
             {
+                if (!_hasCommands) return;
                 if (_commandIndex < _history.Count - 1)
                 {
                     _commandIndex++;
@@ -263,8 +335,7 @@ namespace AI.Assistant
 
         private void ScrollToBottom()
         {
-            if (_scrollViewer != null)
-                _scrollViewer.ScrollToBottom();
+            _scrollViewer?.ScrollToBottom();
         }
     }
 }
