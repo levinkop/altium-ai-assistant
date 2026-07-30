@@ -18,19 +18,22 @@ namespace AI.Assistant
         private bool _hasCommands;
         private readonly System.Collections.Generic.List<string> _history;
 
-        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x24));
-        private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x2E, 0x3E));
-        private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x52));
-        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xE2, 0xEC));
-        private static readonly SolidColorBrush AccentBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0xB8, 0xE8));
-        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x9E));
-        private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0x8A, 0x9E));
+        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
+        private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x25));
+        private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33));
+        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD4));
+        private static readonly SolidColorBrush PromptBrush = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A));
+        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
+        private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x6E, 0x6E));
 
         public AIAssistantControl()
         {
             _history = new System.Collections.Generic.List<string>();
             BuildUI();
         }
+
+        private static readonly FontFamily MonoFont = new FontFamily("Consolas");
+        private static readonly FontFamily UiFont = new FontFamily("Segoe UI");
 
         private TextBox MakeInputBox()
         {
@@ -39,8 +42,8 @@ namespace AI.Assistant
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Foreground = TextBrush,
-                CaretBrush = AccentBrush,
-                FontFamily = new FontFamily("Consolas"),
+                CaretBrush = TextBrush,
+                FontFamily = MonoFont,
                 FontSize = 14,
                 Padding = new Thickness(0),
                 VerticalContentAlignment = VerticalAlignment.Center,
@@ -55,8 +58,8 @@ namespace AI.Assistant
             var prompt = new TextBlock
             {
                 Text = "\u276F",
-                Foreground = DimBrush,
-                FontFamily = new FontFamily("Consolas"),
+                Foreground = PromptBrush,
+                FontFamily = MonoFont,
                 FontSize = 14,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(14, 0, 8, 0)
@@ -92,9 +95,9 @@ namespace AI.Assistant
             {
                 Text = "Altium AI",
                 Foreground = TextBrush,
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 28,
-                FontWeight = FontWeights.SemiBold,
+                FontFamily = UiFont,
+                FontSize = 26,
+                FontWeight = FontWeights.Normal,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 24)
             };
@@ -187,7 +190,7 @@ namespace AI.Assistant
                 _history.Add(cmd);
                 _commandIndex = _history.Count;
 
-                AddOutputLine($"\u276F {cmd}", AccentBrush);
+                AddOutputLine($"\u276F {cmd}", PromptBrush);
                 _inputBox.Clear();
 
                 ExecuteCommand(cmd);
@@ -313,11 +316,11 @@ namespace AI.Assistant
             {
                 Text = text,
                 Foreground = brush,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = MonoFont,
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 2),
-                LineHeight = 18
+                LineHeight = 20
             };
             _outputPanel.Children.Add(tb);
         }
