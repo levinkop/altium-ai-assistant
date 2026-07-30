@@ -15,13 +15,13 @@ namespace AI.Assistant
         private int _commandIndex;
         private readonly System.Collections.Generic.List<string> _history;
 
-        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x2E));
-        private static readonly SolidColorBrush SurfaceBrush = new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x3F));
-        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xCD, 0xD6, 0xF4));
-        private static readonly SolidColorBrush AccentBrush = new SolidColorBrush(Color.FromRgb(0x89, 0xB4, 0xFA));
-        private static readonly SolidColorBrush GreenBrush = new SolidColorBrush(Color.FromRgb(0xA6, 0xE3, 0xA1));
-        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x6C, 0x70, 0x8A));
-        private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xF3, 0x8B, 0xA8));
+        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x24));
+        private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x2E, 0x3E));
+        private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x52));
+        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xE2, 0xEC));
+        private static readonly SolidColorBrush AccentBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0xB8, 0xE8));
+        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x9E));
+        private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0x8A, 0x9E));
 
         public AIAssistantControl()
         {
@@ -31,19 +31,18 @@ namespace AI.Assistant
 
         private void BuildUI()
         {
-            var grid = new Grid { Background = BgBrush };
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var root = new Grid { Background = BgBrush };
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _outputPanel = new StackPanel { Margin = new Thickness(12) };
+            _outputPanel = new StackPanel { Margin = new Thickness(16, 12, 16, 8) };
 
             _scrollViewer = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = _outputPanel,
                 Background = BgBrush,
-                BorderThickness = new Thickness(0),
-                Margin = new Thickness(0)
+                BorderThickness = new Thickness(0)
             };
             Grid.SetRow(_scrollViewer, 0);
 
@@ -55,7 +54,7 @@ namespace AI.Assistant
                 CaretBrush = AccentBrush,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 14,
-                Padding = new Thickness(4, 2, 4, 2),
+                Padding = new Thickness(0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 MaxLength = 2000
             };
@@ -64,33 +63,45 @@ namespace AI.Assistant
             var promptText = new TextBlock
             {
                 Text = "\u276F",
-                Foreground = AccentBrush,
+                Foreground = DimBrush,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 14,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0)
+                Margin = new Thickness(14, 0, 8, 0)
             };
 
-            var inputGrid = new Grid();
-            inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var inputInner = new Grid();
+            inputInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            inputInner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetColumn(promptText, 0);
             Grid.SetColumn(_inputBox, 1);
-            inputGrid.Children.Add(promptText);
-            inputGrid.Children.Add(_inputBox);
+            inputInner.Children.Add(promptText);
+            inputInner.Children.Add(_inputBox);
 
-            var inputBorder = new Border
+            var inputContainer = new Border
             {
-                Background = SurfaceBrush,
-                Padding = new Thickness(12, 8, 12, 8),
-                Child = inputGrid
+                Background = InputBgBrush,
+                BorderBrush = InputBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Height = 42,
+                Child = inputInner
             };
-            Grid.SetRow(inputBorder, 1);
 
-            grid.Children.Add(_scrollViewer);
-            grid.Children.Add(inputBorder);
+            var inputWrapper = new Grid
+            {
+                Margin = new Thickness(16, 4, 16, 14),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
+                MaxWidth = 700
+            };
+            inputWrapper.Children.Add(inputContainer);
 
-            Content = grid;
+            Grid.SetRow(inputWrapper, 1);
+
+            root.Children.Add(_scrollViewer);
+            root.Children.Add(inputWrapper);
+
+            Content = root;
 
             Loaded += (s, e) => _inputBox.Focus();
         }
@@ -233,7 +244,8 @@ namespace AI.Assistant
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 1)
+                Margin = new Thickness(0, 2, 0, 2),
+                LineHeight = 18
             };
             _outputPanel.Children.Add(tb);
         }

@@ -91,13 +91,14 @@
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
     <PostBuildEvent>
-      if not exist "$(ExtensionDeployDir)" mkdir "$(ExtensionDeployDir)"
-      copy /Y "$(TargetPath)" "$(ExtensionDeployDir)\$(TargetFileName)"
-      copy /Y "$(ProjectDir)AI Assistant.ins" "$(ExtensionDeployDir)\AI Assistant.ins"
-      copy /Y "$(ProjectDir)AI Assistant.rcs" "$(ExtensionDeployDir)\AI Assistant.rcs"
-      copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config"
-      copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll"
-      copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll"
+      if not exist "$(ExtensionDeployDir)" mkdir "$(ExtensionDeployDir)" 2&gt;nul
+      copy /Y "$(TargetPath)" "$(ExtensionDeployDir)\$(TargetFileName)" 2&gt;nul
+      copy /Y "$(ProjectDir)AI Assistant.ins" "$(ExtensionDeployDir)\AI Assistant.ins" 2&gt;nul
+      copy /Y "$(ProjectDir)AI Assistant.rcs" "$(ExtensionDeployDir)\AI Assistant.rcs" 2&gt;nul
+      copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
+      copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll" 2&gt;nul
+      copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
+      if errorlevel 1 exit /b 0
     </PostBuildEvent>
   </PropertyGroup>
 </Project>
