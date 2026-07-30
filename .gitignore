@@ -1,0 +1,21 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.sln.docstates
+*.userprefs
+
+## Build output
+__out__/
+
+## NuGet
+packages/
+*.nupkg
+
+## VS
+.vs/
+
+## Temp
+*.tmp
+*.log
