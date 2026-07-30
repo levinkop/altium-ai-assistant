@@ -112,8 +112,8 @@ namespace AI.Assistant
             Grid.SetColumn(inputBox, 1);
             Grid.SetColumn(ph, 1);
             inner.Children.Add(prompt);
-            inner.Children.Add(ph);
             inner.Children.Add(inputBox);
+            inner.Children.Add(ph);
 
             inputBox.TextChanged += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) && !inputBox.IsFocused ? Visibility.Visible : Visibility.Collapsed;
             inputBox.GotFocus += (s, e) => ph.Visibility = Visibility.Collapsed;
