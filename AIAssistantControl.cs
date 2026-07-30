@@ -12,28 +12,56 @@ namespace AI.Assistant
         private ScrollViewer _scrollViewer;
         private TextBox _inputBox;
         private TextBox _heroInputBox;
+        private TextBlock _heroPlaceholder;
+        private TextBlock _chatPlaceholder;
         private Grid _heroView;
         private Grid _chatView;
         private int _commandIndex;
         private bool _hasCommands;
         private readonly System.Collections.Generic.List<string> _history;
+        private readonly System.Windows.Threading.DispatcherTimer _placeholderTimer;
+        private int _placeholderIndex;
 
         private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
         private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x25));
         private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33));
         private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD4));
         private static readonly SolidColorBrush PromptBrush = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A));
+        private static readonly SolidColorBrush PlaceholderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55));
         private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
         private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x6E, 0x6E));
+
+        private static readonly string[] Placeholders = new[]
+        {
+            "Ask anything",
+            "Ask me anything",
+            "What are you working on?",
+            "Type a command...",
+            "Try help or analyze_pcb",
+            "How can I help?",
+            "Ask about your PCB",
+            "Type help for commands"
+        };
 
         public AIAssistantControl()
         {
             _history = new System.Collections.Generic.List<string>();
+            _placeholderTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _placeholderTimer.Tick += (s, e) => RotatePlaceholder();
+            _placeholderTimer.Start();
             BuildUI();
         }
 
         private static readonly FontFamily MonoFont = new FontFamily("Consolas");
         private static readonly FontFamily UiFont = new FontFamily("Segoe UI");
+
+        private void RotatePlaceholder()
+        {
+            _placeholderIndex = (_placeholderIndex + 1) % Placeholders.Length;
+            string text = Placeholders[_placeholderIndex];
+            if (_heroPlaceholder != null) _heroPlaceholder.Text = text;
+            if (_chatPlaceholder != null) _chatPlaceholder.Text = text;
+        }
 
         private TextBox MakeInputBox()
         {
@@ -53,7 +81,7 @@ namespace AI.Assistant
             return box;
         }
 
-        private Border MakeInputContainer(TextBox inputBox)
+        private Border MakeInputContainer(TextBox inputBox, out TextBlock placeholderRef)
         {
             var prompt = new TextBlock
             {
@@ -65,13 +93,31 @@ namespace AI.Assistant
                 Margin = new Thickness(14, 0, 8, 0)
             };
 
+            var ph = new TextBlock
+            {
+                Text = Placeholders[0],
+                Foreground = PlaceholderBrush,
+                FontFamily = MonoFont,
+                FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                IsHitTestVisible = false
+            };
+            placeholderRef = ph;
+
             var inner = new Grid();
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetColumn(prompt, 0);
             Grid.SetColumn(inputBox, 1);
+            Grid.SetColumn(ph, 1);
             inner.Children.Add(prompt);
+            inner.Children.Add(ph);
             inner.Children.Add(inputBox);
+
+            inputBox.TextChanged += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) && !inputBox.IsFocused ? Visibility.Visible : Visibility.Collapsed;
+            inputBox.GotFocus += (s, e) => ph.Visibility = Visibility.Collapsed;
+            inputBox.LostFocus += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
             return new Border
             {
@@ -102,7 +148,7 @@ namespace AI.Assistant
                 Margin = new Thickness(0, 0, 0, 24)
             };
 
-            var heroInputContainer = MakeInputContainer(_heroInputBox);
+            var heroInputContainer = MakeInputContainer(_heroInputBox, out _heroPlaceholder);
             heroInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
             heroInputContainer.MaxWidth = 600;
 
@@ -132,7 +178,7 @@ namespace AI.Assistant
                 BorderThickness = new Thickness(0)
             };
 
-            var chatInputContainer = MakeInputContainer(_inputBox);
+            var chatInputContainer = MakeInputContainer(_inputBox, out _chatPlaceholder);
             chatInputContainer.Margin = new Thickness(16, 4, 16, 14);
             chatInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
             chatInputContainer.MaxWidth = 700;
