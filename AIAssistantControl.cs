@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 
 namespace AI.Assistant
 {
@@ -22,14 +23,52 @@ namespace AI.Assistant
         private readonly System.Windows.Threading.DispatcherTimer _placeholderTimer;
         private int _placeholderIndex;
 
-        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
-        private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x25));
-        private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33));
-        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD4));
-        private static readonly SolidColorBrush PromptBrush = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A));
-        private static readonly SolidColorBrush PlaceholderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55));
-        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
+        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22));
+        private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3C));
+        private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
+        private static readonly SolidColorBrush PromptBrush = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
+        private static readonly SolidColorBrush PlaceholderBrush = new SolidColorBrush(Color.FromRgb(0x63, 0x63, 0x63));
+        private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0x7A, 0x7A));
         private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x6E, 0x6E));
+
+        private static readonly LinearGradientBrush BgGradientBrush = MakeBgGradient();
+        private static readonly LinearGradientBrush InputGradientBrush = MakeInputGradient();
+        private static readonly LinearGradientBrush TitleGradientBrush = MakeTitleGradient();
+        private static readonly DropShadowEffect InputShadow = new DropShadowEffect
+        {
+            Color = Colors.Black,
+            BlurRadius = 24,
+            ShadowDepth = 6,
+            Direction = 270,
+            Opacity = 0.7
+        };
+
+        private static LinearGradientBrush MakeBgGradient()
+        {
+            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x2A, 0x2A, 0x2A), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x1E, 0x1E, 0x1E), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush MakeInputGradient()
+        {
+            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x38, 0x38, 0x38), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x2A, 0x2A, 0x2A), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush MakeTitleGradient()
+        {
+            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0xE6, 0xE6, 0xE6), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x8E, 0x8E, 0x8E), 1.0));
+            b.Freeze();
+            return b;
+        }
 
         private static readonly string[] Placeholders = new[]
         {
@@ -121,18 +160,19 @@ namespace AI.Assistant
 
             return new Border
             {
-                Background = InputBgBrush,
+                Background = InputGradientBrush,
                 BorderBrush = InputBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Height = 42,
+                Effect = InputShadow,
                 Child = inner
             };
         }
 
         private void BuildUI()
         {
-            var root = new Grid { Background = BgBrush };
+            var root = new Grid { Background = BgGradientBrush };
 
             // --- Hero view: centered title + input ---
             _heroInputBox = MakeInputBox();
@@ -140,10 +180,10 @@ namespace AI.Assistant
             var titleBlock = new TextBlock
             {
                 Text = "Altium AI",
-                Foreground = TextBrush,
+                Foreground = TitleGradientBrush,
                 FontFamily = UiFont,
-                FontSize = 26,
-                FontWeight = FontWeights.Normal,
+                FontSize = 30,
+                FontWeight = FontWeights.Bold,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 24)
             };
@@ -162,7 +202,7 @@ namespace AI.Assistant
             heroStack.Children.Add(titleBlock);
             heroStack.Children.Add(heroInputContainer);
 
-            _heroView = new Grid { Background = BgBrush };
+            _heroView = new Grid { Background = BgGradientBrush };
             _heroView.Children.Add(heroStack);
 
             // --- Chat view: output + input at bottom ---
@@ -174,7 +214,7 @@ namespace AI.Assistant
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = _outputPanel,
-                Background = BgBrush,
+                Background = BgGradientBrush,
                 BorderThickness = new Thickness(0)
             };
 
@@ -183,7 +223,7 @@ namespace AI.Assistant
             chatInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
             chatInputContainer.MaxWidth = 700;
 
-            _chatView = new Grid { Background = BgBrush, Visibility = Visibility.Collapsed };
+            _chatView = new Grid { Background = BgGradientBrush, Visibility = Visibility.Collapsed };
             _chatView.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             _chatView.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(_scrollViewer, 0);
