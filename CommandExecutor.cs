@@ -1,10 +1,35 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace AI.Assistant
 {
     public static class CommandExecutor
     {
+        public const string UnknownCommandMessage = "Unknown command. Type 'help' for available commands. For AI, type 'ai: <prompt>'.";
+
+        public static async Task ExecuteAsync(string cmd, Func<string, Task> output, CancellationToken ct)
+        {
+            string text = (cmd ?? "").Trim();
+            string lower = text.ToLowerInvariant();
+
+            if (lower.StartsWith("ai:") || lower.StartsWith("agent:"))
+            {
+                string prompt = text.Substring(text.IndexOf(':') + 1).Trim();
+                await AgentManager.Instance.RunAgentAsync(prompt, output, ct);
+                return;
+            }
+
+            string result = Execute(cmd);
+            if (result == UnknownCommandMessage)
+            {
+                await AgentManager.Instance.RunAgentAsync(text, output, ct);
+                return;
+            }
+            await output(result);
+        }
+
         public static string Execute(string cmd)
         {
             switch (cmd.ToLowerInvariant())
@@ -47,7 +72,7 @@ namespace AI.Assistant
                     return layerList.Count == 0 ? "No layers found." : string.Join("\n", layerList.Select(l => l["Name"]));
 
                 case "help":
-                    return "Commands:\n  analyze_pcb, analyze_schematic, project_status\n  list_components_pcb, list_components_sch\n  get_board_info, list_nets, list_layers\n  clear, help, mcp:start, mcp:stop, mcp:status";
+                    return "Commands:\n  analyze_pcb, analyze_schematic, project_status\n  list_components_pcb, list_components_sch\n  get_board_info, list_nets, list_layers\n  clear, help, mcp:start, mcp:stop, mcp:status\nAI:\n  ai: <prompt>  (or just type a natural-language request)";
 
                 case "mcp:status":
                     return MCPServer.Instance.IsRunning
@@ -66,7 +91,7 @@ namespace AI.Assistant
                     return "Server stopped.";
 
                 default:
-                    return "Unknown command. Type 'help' for available commands.";
+                    return UnknownCommandMessage;
             }
         }
     }

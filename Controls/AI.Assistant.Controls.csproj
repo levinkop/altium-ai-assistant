@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">Any CPU</Platform>
-    <ProjectGuid>{B2C3D4E5-F6A7-8901-BCDE-F1234567890AB}</ProjectGuid>
+    <ProjectGuid>{BFA3978D-5389-4F30-BF24-43E5DC28BA87}</ProjectGuid>
     <OutputType>Library</OutputType>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>AI.Assistant.Controls</RootNamespace>
@@ -44,6 +44,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AIAssistantControl.cs" />
+    <Compile Include="AgentProviderSource.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

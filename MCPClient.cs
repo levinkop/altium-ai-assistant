@@ -141,11 +141,19 @@ namespace AI.Assistant
                     return;
                 }
 
-                if (path == "/sse" && method == "GET")
+                if (path == "" && method == "GET")
                 {
-                    HandleSseConnection(ctx);
+                    HandleSseConnection(ctx, legacy: false);
                 }
-                else if (path == "/messages" && method == "POST")
+                else if (path == "" && method == "POST")
+                {
+                    HandleMessage(ctx);
+                }
+                else if (path == "/sse" && method == "GET")
+                {
+                    HandleSseConnection(ctx, legacy: true);
+                }
+                else if ((path == "/sse" || path == "/messages") && method == "POST")
                 {
                     HandleMessage(ctx);
                 }
@@ -171,7 +179,7 @@ namespace AI.Assistant
             }
         }
 
-        private void HandleSseConnection(HttpListenerContext ctx)
+        private void HandleSseConnection(HttpListenerContext ctx, bool legacy)
         {
             string clientId = Guid.NewGuid().ToString("N");
             ctx.Response.ContentType = "text/event-stream";
@@ -187,7 +195,8 @@ namespace AI.Assistant
 
             Log($"SSE client connected: {clientId}");
 
-            SendSseEvent(writer, "endpoint", $"/messages?sessionId={clientId}");
+            if (legacy)
+                SendSseEvent(writer, "endpoint", $"/messages?sessionId={clientId}");
 
             try
             {

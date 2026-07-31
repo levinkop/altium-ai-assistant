@@ -54,6 +54,7 @@
     <Reference Include="System.Core" />
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
@@ -70,10 +71,19 @@
     <Compile Include="Commands.cs" />
     <Compile Include="MCPSettings.cs" />
     <Compile Include="AltiumHelper.cs" />
+    <Compile Include="AltiumDocs.cs" />
+    <Compile Include="SdkInvoker.cs" />
+    <Compile Include="SdkToolGenerator.cs" />
     <Compile Include="MCPClient.cs" />
     <Compile Include="MCPTools.cs" />
     <Compile Include="CommandExecutor.cs" />
+    <Compile Include="LLMClient.cs" />
+    <Compile Include="AgentEngine.cs" />
+    <Compile Include="AgentProfiles.cs" />
     <Compile Include="MCPanelForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="AgentSettingsForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -88,6 +98,9 @@
     <None Include="AI Assistant.rcs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="agents.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="App.config" />
     <None Include="packages.config" />
   </ItemGroup>
@@ -98,6 +111,7 @@
       copy /Y "$(TargetPath)" "$(ExtensionDeployDir)\$(TargetFileName)" 2&gt;nul
       copy /Y "$(ProjectDir)AI Assistant.ins" "$(ExtensionDeployDir)\AI Assistant.ins" 2&gt;nul
       copy /Y "$(ProjectDir)AI Assistant.rcs" "$(ExtensionDeployDir)\AI Assistant.rcs" 2&gt;nul
+      copy /Y "$(ProjectDir)agents.json" "$(ExtensionDeployDir)\agents.json" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
       copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll" 2&gt;nul
       copy /Y "$(TargetDir)AI.Assistant.Controls.dll" "$(ExtensionDeployDir)\AI.Assistant.Controls.dll" 2&gt;nul

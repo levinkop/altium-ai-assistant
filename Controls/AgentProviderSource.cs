@@ -1,0 +1,61 @@
+using System;
+using System.Collections.Generic;
+
+namespace AI.Assistant.Controls
+{
+    public class AgentProfileInfo
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class AgentSessionInfo
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+    }
+
+    public interface IAgentProviderSource
+    {
+        string ActiveAgentId { get; }
+        string ActiveAgentName { get; }
+        IList<AgentProfileInfo> Agents { get; }
+        void SelectAgent(string id);
+    }
+
+    public interface IAgentSessionSource
+    {
+        IList<AgentSessionInfo> Sessions { get; }
+        string ActiveSessionId { get; }
+        AgentSessionInfo CreateSession();
+        void ActivateSession(string id);
+        void CloseSession(string id);
+        void ResetSession(string id);
+    }
+
+    public static class AgentOutput
+    {
+        public const string Step = "@@STEP@@";
+        public const string Result = "@@RESULT@@";
+        public const string Answer = "@@ANSWER@@";
+        public const string Info = "@@INFO@@";
+        public const string Error = "@@ERROR@@";
+
+        public static void Parse(string line, out string kind, out string text)
+        {
+            if (line == null)
+            {
+                kind = Answer;
+                text = "";
+                return;
+            }
+            if (line.StartsWith(Step, StringComparison.Ordinal)) { kind = Step; text = line.Substring(Step.Length); return; }
+            if (line.StartsWith(Result, StringComparison.Ordinal)) { kind = Result; text = line.Substring(Result.Length); return; }
+            if (line.StartsWith(Answer, StringComparison.Ordinal)) { kind = Answer; text = line.Substring(Answer.Length); return; }
+            if (line.StartsWith(Info, StringComparison.Ordinal)) { kind = Info; text = line.Substring(Info.Length); return; }
+            if (line.StartsWith(Error, StringComparison.Ordinal)) { kind = Error; text = line.Substring(Error.Length); return; }
+            kind = Answer;
+            text = line;
+        }
+    }
+}

@@ -18,7 +18,7 @@ namespace AI.Assistant
 
         private void InitializeComponent()
         {
-            _wpfControl = new AIAssistantControl(CommandExecutor.Execute);
+            _wpfControl = new AIAssistantControl(CommandExecutor.ExecuteAsync, AgentManager.Instance, AgentManager.Instance, AgentSettingsForm.Open);
             _elementHost = new ElementHost
             {
                 Dock = DockStyle.Fill,

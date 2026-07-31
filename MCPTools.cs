@@ -35,365 +35,57 @@ namespace AI.Assistant
         {
             RegisterTool(new MCPTool
             {
-                Name = "get_board_info",
-                Description = "Get information about the current PCB board (dimensions, layer count, component count)",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var boards = AltiumHelper.GetBoardInfo();
-                    if (boards.Count == 0) return "No PCB board open";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(boards, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_components",
-                Description = "List all components on the current PCB board with their designator, position, layer and rotation",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var comps = AltiumHelper.ListComponents();
-                    if (comps.Count == 0) return "No components found or no PCB board open";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(comps, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_nets",
-                Description = "List all nets on the current PCB board",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var nets = AltiumHelper.ListNets();
-                    if (nets.Count == 0) return "No nets found or no PCB board open";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(nets, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_layers",
-                Description = "List all layers in the current PCB board",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var layers = AltiumHelper.ListLayers();
-                    if (layers.Count == 0) return "No layers found or no PCB board open";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(layers, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "get_project_info",
-                Description = "Get current project and document information",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var info = new Dictionary<string, object>
-                    {
-                        ["Project"] = AltiumHelper.GetCurrentProjectName(),
-                        ["ActiveDocument"] = AltiumHelper.GetCurrentDocumentName(),
-                        ["PCBServerRunning"] = AltiumHelper.IsPcbServerRunning,
-                        ["SchServerRunning"] = AltiumHelper.IsSchServerRunning
-                    };
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(info, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_project_documents",
-                Description = "List all documents in the current project",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var docs = AltiumHelper.GetProjectDocuments();
-                    if (docs.Count == 0) return "No project documents found";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(docs, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "select_components",
-                Description = "Select components on the PCB board by designator or comment filter",
+                Name = "sdk_invoke",
+                Description = "Execute ANY Altium.SDK call by name via reflection and return the result as JSON.\n\n" +
+                    "Top-level arguments:\n" +
+                    "- root: one of 'PCBServer', 'SchServer', 'Client', 'Workspace', 'Board', 'Project'\n" +
+                    "- ref: id of an SDK object stored earlier (from a previous call's \"id\" or returned as __ref)\n" +
+                    "- type: .NET type name (e.g. 'PCB.TObjectSet', 'DXP.Utils')\n" +
+                    "- path: string or array of steps to navigate into the object. Each step is a property name (FileName -> GetState_FileName), a no-arg method name, or an object {\"method\":..., \"args\":[...]} / {\"property\":...} / {\"index\":N}\n" +
+                    "- property: read a property by name (GetState_* / Internal_GetState_* auto-resolved)\n" +
+                    "- call: {\"target\": <root|ref|type|object>, \"method\": \"Name\", \"args\": [...]} - invoke on the resolved object; with a type target use method \"ctor\" to construct an object, or any method for a static call\n" +
+                    "- method / args: shortcut to invoke directly on the resolved object\n" +
+                    "- id: store the result object under this id for follow-up calls\n" +
+                    "- clearRefs: true - drop all stored references\n" +
+                    "- listRefs: true - list stored reference ids\n\n" +
+                    "Nested argument specs: an argument may be {\"$ref\":\"id\"} or {\"$call\":{\"target\":\"PCB.TObjectSet\",\"method\":\"ctor\",\"args\":[\"eComponentObject\"]}}.\n" +
+                    "Enums are matched by member name (case-insensitive). Numbers convert to the parameter type.\n\n" +
+                    "Results: primitives/enums/dates are returned as JSON; arrays and dictionaries are expanded (max 100 items); any other SDK object is stored as a reference and returned as {\"__type\":..., \"__ref\":\"<id>\", \"__value\":\"<ToString()>\"} for navigation in follow-up calls.\n\n" +
+                    "Examples:\n" +
+                    "  Board file name:               {\"root\":\"Board\",\"property\":\"FileName\"}\n" +
+                    "  Create board iterator:         {\"root\":\"Board\",\"call\":{\"method\":\"BoardIterator_Create\"},\"id\":\"it\"}\n" +
+                    "  Add component filter:          {\"ref\":\"it\",\"call\":{\"method\":\"AddFilter_ObjectSet\",\"args\":[{\"$call\":{\"target\":\"PCB.TObjectSet\",\"method\":\"ctor\",\"args\":[\"eComponentObject\"]}}]}}\n" +
+                    "  Run a PCB command:             {\"call\":{\"target\":\"DXP.Utils\",\"method\":\"RunCommand\",\"args\":[\"PCB:Zoom\",\"Action=Board\"]}}\n" +
+                    "  Zoom full board helper:        {\"call\":{\"target\":\"AI.Assistant.AltiumHelper\",\"method\":\"ZoomToBoard\"}}\n\n" +
+                    "Ready-made helpers in AI.Assistant.AltiumHelper (prefer these for common tasks instead of low-level navigation):\n" +
+                    "  ShowSchematicComponent(designator) - find and highlight a component on the schematic (e.g. args:[\"C5\"])\n" +
+                    "  GetBoardInfo() / ListComponents() / ListNets() / ListLayers() / ListSchematicComponents() / GetProjectSummary()\n" +
+                    "  SelectComponents(filter) / ClearSelection() / ZoomToBoard() / RunCommand(id, params) / ShowMessage(text, caption)\n" +
+                    "  e.g. {\"call\":{\"target\":\"AI.Assistant.AltiumHelper\",\"method\":\"ShowSchematicComponent\",\"args\":[\"C5\"]}}\n\n" +
+                    "Note: calls are marshalled to Altium's main thread automatically. Modifications may need PCBServer.PreProcess/PostProcess and board.GraphicallyInvalidate().",
                 InputSchema = new JObject
                 {
                     ["type"] = "object",
                     ["properties"] = new JObject
                     {
-                        ["filter"] = new JObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "Filter text to match against component designators and comments (case-insensitive)"
-                        }
+                        ["root"] = new JObject { ["type"] = "string", ["description"] = "Root object: PCBServer, SchServer, Client, Workspace, Board, Project" },
+                        ["ref"] = new JObject { ["type"] = "string", ["description"] = "Id of a previously stored SDK object" },
+                        ["type"] = new JObject { ["type"] = "string", ["description"] = ".NET type name (e.g. PCB.TObjectSet, DXP.Utils)" },
+                        ["path"] = new JObject { ["type"] = "array", ["description"] = "Navigation steps: property names or {\"method\":...,\"args\":[...]} / {\"property\":...} / {\"index\":N} objects" },
+                        ["property"] = new JObject { ["type"] = "string", ["description"] = "Property name to read (GetState_*/Internal_GetState_* auto-resolved)" },
+                        ["call"] = new JObject { ["type"] = "object", ["description"] = "Method invocation descriptor: {\"target\":..., \"method\":..., \"args\":[...]}" },
+                        ["method"] = new JObject { ["type"] = "string", ["description"] = "Method name to invoke on the resolved object" },
+                        ["args"] = new JObject { ["type"] = "array", ["description"] = "Arguments for the method" },
+                        ["id"] = new JObject { ["type"] = "string", ["description"] = "Store the result object under this id for follow-up calls" },
+                        ["clearRefs"] = new JObject { ["type"] = "boolean", ["description"] = "Drop all stored references" },
+                        ["listRefs"] = new JObject { ["type"] = "boolean", ["description"] = "List stored reference ids" }
                     },
                     ["required"] = new JArray()
                 },
-                Handler = (args) =>
-                {
-                    string filter = args.ContainsKey("filter") ? args["filter"]?.ToString() : "";
-                    return AltiumHelper.SelectComponents(filter);
-                }
+                Handler = (args) => SdkInvoker.Run(args)
             });
 
-            RegisterTool(new MCPTool
-            {
-                Name = "clear_selection",
-                Description = "Clear all selection on the PCB board",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) => AltiumHelper.ClearSelection()
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "zoom_to_board",
-                Description = "Zoom to fit the entire board in the PCB editor view",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) => AltiumHelper.ZoomToBoard()
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "run_command",
-                Description = "Execute any Altium Designer command by its ID",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject
-                    {
-                        ["commandId"] = new JObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "Altium command ID (e.g. 'PCB:Zoom', 'PCB:RunQuery')"
-                        },
-                        ["parameters"] = new JObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "Optional command parameters (e.g. 'Action=Board')"
-                        }
-                    },
-                    ["required"] = new JArray { "commandId" }
-                },
-                Handler = (args) =>
-                {
-                    string cmdId = args["commandId"]?.ToString();
-                    string cmdParams = args.ContainsKey("parameters") ? args["parameters"]?.ToString() : "";
-                    return AltiumHelper.RunCommand(cmdId, cmdParams);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "show_message",
-                Description = "Show a message dialog in Altium Designer",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject
-                    {
-                        ["message"] = new JObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "Message text to display"
-                        },
-                        ["caption"] = new JObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "Dialog caption (default: AI Assistant)"
-                        }
-                    },
-                    ["required"] = new JArray { "message" }
-                },
-                Handler = (args) =>
-                {
-                    string msg = args["message"]?.ToString();
-                    string caption = args.ContainsKey("caption") ? args["caption"]?.ToString() : "AI Assistant";
-                    return AltiumHelper.ShowMessage(msg, caption);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_schematic_components",
-                Description = "List all components from schematic documents in the current project",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var comps = AltiumHelper.ListSchematicComponents();
-                    if (comps.Count == 0) return "No schematic components found";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(comps, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "analyze_pcb",
-                Description = "Analyze the current PCB board: component count, layer count, net count",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var info = AltiumHelper.GetBoardInfo();
-                    if (info.Count == 0) return "No PCB board open.";
-                    var board = info[0];
-                    var nets = AltiumHelper.ListNets();
-                    var layers = AltiumHelper.ListLayers();
-                    board["NetCount"] = nets.Count;
-                    board["LayerCount"] = layers.Count;
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(board, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "analyze_schematic",
-                Description = "Analyze all schematic sheets: total component count per sheet",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    int count = AltiumHelper.GetSchComponentCount();
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(new
-                    {
-                        success = true,
-                        total_components = count
-                    }, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "project_status",
-                Description = "Get overall project status: name, document counts, component totals",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var summary = AltiumHelper.GetProjectSummary();
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(summary, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_components_pcb",
-                Description = "List all PCB components with designator, position, layer, rotation",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var comps = AltiumHelper.ListComponents();
-                    if (comps.Count == 0) return "No components found or no PCB board open.";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(comps, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "list_components_sch",
-                Description = "List all schematic components across all sheets with designator and lib reference",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var comps = AltiumHelper.ListSchematicComponents();
-                    if (comps.Count == 0) return "No schematic components found or no project open.";
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(comps, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
-
-            RegisterTool(new MCPTool
-            {
-                Name = "get_mcp_status",
-                Description = "Get MCP server connection status",
-                InputSchema = new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                },
-                Handler = (args) =>
-                {
-                    var status = new Dictionary<string, object>
-                    {
-                        ["server_running"] = MCPServer.Instance.IsRunning,
-                        ["port"] = MCPServer.Instance.Port,
-                        ["active_connections"] = MCPServer.Instance.ActiveConnections,
-                        ["protocol_version"] = MCPSettings.ProtocolVersion,
-                        ["server_version"] = MCPSettings.MCPVersion
-                    };
-                    return Newtonsoft.Json.JsonConvert.SerializeObject(status, Newtonsoft.Json.Formatting.Indented);
-                }
-            });
+            SdkToolGenerator.RegisterAltiumHelperTools();
         }
 
         public static void RegisterTool(MCPTool tool)

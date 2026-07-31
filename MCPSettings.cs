@@ -48,6 +48,45 @@ namespace AI.Assistant
             }
         }
 
+        public static string DocsDir
+        {
+            get
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                string dir = Path.Combine(appData, "AI Assistant", "docs");
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string LLMApiBase
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["LLMApiBase"];
+                return string.IsNullOrEmpty(val) ? "https://api.openai.com/v1" : val;
+            }
+        }
+
+        public static string LLMApiKey
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["LLMApiKey"];
+                return val ?? "";
+            }
+        }
+
+        public static string LLMModel
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["LLMModel"];
+                return string.IsNullOrEmpty(val) ? "gpt-4o-mini" : val;
+            }
+        }
+
         public const string MCPServerName = "AI Assistant";
         public const string MCPVersion = "1.0.0";
         public const string ProtocolVersion = "2025-03-26";
