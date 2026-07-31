@@ -1,6 +1,7 @@
 using System;
 using System.Windows.Forms;
 using System.Windows.Forms.Integration;
+using AI.Assistant.Controls;
 using DXP;
 
 namespace AI.Assistant
@@ -17,7 +18,7 @@ namespace AI.Assistant
 
         private void InitializeComponent()
         {
-            _wpfControl = new AIAssistantControl();
+            _wpfControl = new AIAssistantControl(CommandExecutor.Execute);
             _elementHost = new ElementHost
             {
                 Dock = DockStyle.Fill,

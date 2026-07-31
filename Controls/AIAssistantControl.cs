@@ -5,10 +5,11 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
-namespace AI.Assistant
+namespace AI.Assistant.Controls
 {
     public class AIAssistantControl : UserControl
     {
+        private readonly Func<string, string> _commandExecutor;
         private StackPanel _outputPanel;
         private ScrollViewer _scrollViewer;
         private TextBox _inputBox;
@@ -23,49 +24,31 @@ namespace AI.Assistant
         private readonly System.Windows.Threading.DispatcherTimer _placeholderTimer;
         private int _placeholderIndex;
 
-        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22));
+        private static readonly SolidColorBrush BgBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
+        private static readonly SolidColorBrush InputBgBrush = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2C));
         private static readonly SolidColorBrush InputBorderBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3C));
         private static readonly SolidColorBrush TextBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
         private static readonly SolidColorBrush PromptBrush = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
-        private static readonly SolidColorBrush PlaceholderBrush = new SolidColorBrush(Color.FromRgb(0x63, 0x63, 0x63));
+        private static readonly SolidColorBrush PlaceholderBrush = new SolidColorBrush(Color.FromRgb(0x6E, 0x6E, 0x6E));
         private static readonly SolidColorBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0x7A, 0x7A));
         private static readonly SolidColorBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x6E, 0x6E));
 
-        private static readonly LinearGradientBrush BgGradientBrush = MakeBgGradient();
-        private static readonly LinearGradientBrush InputGradientBrush = MakeInputGradient();
         private static readonly LinearGradientBrush TitleGradientBrush = MakeTitleGradient();
+
         private static readonly DropShadowEffect InputShadow = new DropShadowEffect
         {
             Color = Colors.Black,
-            BlurRadius = 24,
-            ShadowDepth = 6,
+            BlurRadius = 10,
+            ShadowDepth = 2,
             Direction = 270,
-            Opacity = 0.7
+            Opacity = 0.45
         };
-
-        private static LinearGradientBrush MakeBgGradient()
-        {
-            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x2A, 0x2A, 0x2A), 0.0));
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x1E, 0x1E, 0x1E), 1.0));
-            b.Freeze();
-            return b;
-        }
-
-        private static LinearGradientBrush MakeInputGradient()
-        {
-            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x38, 0x38, 0x38), 0.0));
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x2A, 0x2A, 0x2A), 1.0));
-            b.Freeze();
-            return b;
-        }
 
         private static LinearGradientBrush MakeTitleGradient()
         {
             var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0xE6, 0xE6, 0xE6), 0.0));
-            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x8E, 0x8E, 0x8E), 1.0));
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x4A, 0x4A, 0x4A), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromRgb(0x2E, 0x2E, 0x2E), 1.0));
             b.Freeze();
             return b;
         }
@@ -82,8 +65,9 @@ namespace AI.Assistant
             "Type help for commands"
         };
 
-        public AIAssistantControl()
+        public AIAssistantControl(Func<string, string> commandExecutor)
         {
+            _commandExecutor = commandExecutor;
             _history = new System.Collections.Generic.List<string>();
             _placeholderTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             _placeholderTimer.Tick += (s, e) => RotatePlaceholder();
@@ -91,8 +75,9 @@ namespace AI.Assistant
             BuildUI();
         }
 
-        private static readonly FontFamily MonoFont = new FontFamily("Consolas");
-        private static readonly FontFamily UiFont = new FontFamily("Segoe UI");
+        private static readonly FontFamily MonoFont = new FontFamily("Corbel");
+        private static readonly FontFamily UiFont = new FontFamily("Corbel");
+        private static readonly FontFamily TitleFont = new FontFamily("Corbel");
 
         private void RotatePlaceholder()
         {
@@ -154,13 +139,11 @@ namespace AI.Assistant
             inner.Children.Add(inputBox);
             inner.Children.Add(ph);
 
-            inputBox.TextChanged += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) && !inputBox.IsFocused ? Visibility.Visible : Visibility.Collapsed;
-            inputBox.GotFocus += (s, e) => ph.Visibility = Visibility.Collapsed;
-            inputBox.LostFocus += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            inputBox.TextChanged += (s, e) => ph.Visibility = string.IsNullOrEmpty(inputBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
             return new Border
             {
-                Background = InputGradientBrush,
+                Background = InputBgBrush,
                 BorderBrush = InputBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
@@ -172,7 +155,7 @@ namespace AI.Assistant
 
         private void BuildUI()
         {
-            var root = new Grid { Background = BgGradientBrush };
+            var root = new Grid { Background = BgBrush };
 
             // --- Hero view: centered title + input ---
             _heroInputBox = MakeInputBox();
@@ -181,9 +164,10 @@ namespace AI.Assistant
             {
                 Text = "Altium AI",
                 Foreground = TitleGradientBrush,
-                FontFamily = UiFont,
-                FontSize = 30,
+                FontFamily = TitleFont,
+                FontSize = 54,
                 FontWeight = FontWeights.Bold,
+                Opacity = 0.55,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 24)
             };
@@ -202,7 +186,7 @@ namespace AI.Assistant
             heroStack.Children.Add(titleBlock);
             heroStack.Children.Add(heroInputContainer);
 
-            _heroView = new Grid { Background = BgGradientBrush };
+            _heroView = new Grid { Background = BgBrush };
             _heroView.Children.Add(heroStack);
 
             // --- Chat view: output + input at bottom ---
@@ -214,7 +198,7 @@ namespace AI.Assistant
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = _outputPanel,
-                Background = BgGradientBrush,
+                Background = BgBrush,
                 BorderThickness = new Thickness(0)
             };
 
@@ -223,7 +207,7 @@ namespace AI.Assistant
             chatInputContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
             chatInputContainer.MaxWidth = 700;
 
-            _chatView = new Grid { Background = BgGradientBrush, Visibility = Visibility.Collapsed };
+            _chatView = new Grid { Background = BgBrush, Visibility = Visibility.Collapsed };
             _chatView.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             _chatView.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(_scrollViewer, 0);
@@ -312,9 +296,16 @@ namespace AI.Assistant
 
         private void ExecuteCommand(string cmd)
         {
+            if (cmd.Equals("clear", StringComparison.OrdinalIgnoreCase))
+            {
+                _outputPanel.Children.Clear();
+                _inputBox.Focus();
+                return;
+            }
+
             try
             {
-                string result = ProcessCommand(cmd);
+                string result = _commandExecutor != null ? _commandExecutor(cmd) : "";
                 foreach (string line in result.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
                     AddOutputLine(line, TextBrush);
             }
@@ -325,75 +316,6 @@ namespace AI.Assistant
 
             ScrollToBottom();
             _inputBox.Focus();
-        }
-
-        private string ProcessCommand(string cmd)
-        {
-            switch (cmd.ToLowerInvariant())
-            {
-                case "analyze_pcb":
-                    var boardInfo = AltiumHelper.GetBoardInfo();
-                    if (boardInfo.Count == 0) return "No PCB board open.";
-                    var nets = AltiumHelper.ListNets();
-                    var layers = AltiumHelper.ListLayers();
-                    return $"Board: {boardInfo[0]["BoardName"]}\nComponents: {boardInfo[0]["ComponentCount"]}\nNets: {nets.Count}\nLayers: {layers.Count}";
-
-                case "analyze_schematic":
-                    int schCount = AltiumHelper.GetSchComponentCount();
-                    return schCount == 0 ? "No schematic components found." : $"Schematic components: {schCount}";
-
-                case "project_status":
-                    var summary = AltiumHelper.GetProjectSummary();
-                    return string.Join("\n", summary);
-
-                case "list_components_pcb":
-                    var comps = AltiumHelper.ListComponents();
-                    if (comps.Count == 0) return "No components found.";
-                    return string.Join("\n", System.Linq.Enumerable.Select(comps, c => $"{c["Designator"]}  X={c["X"]}  Y={c["Y"]}"));
-
-                case "list_components_sch":
-                    var schComps = AltiumHelper.ListSchematicComponents();
-                    if (schComps.Count == 0) return "No schematic components found.";
-                    return string.Join("\n", System.Linq.Enumerable.Select(schComps, c => $"{c["Designator"]}  {c["LibReference"]}"));
-
-                case "get_board_info":
-                    var info = AltiumHelper.GetBoardInfo();
-                    return info.Count == 0 ? "No PCB board open." : Newtonsoft.Json.JsonConvert.SerializeObject(info, Newtonsoft.Json.Formatting.Indented);
-
-                case "list_nets":
-                    var netList = AltiumHelper.ListNets();
-                    return netList.Count == 0 ? "No nets found." : string.Join("\n", System.Linq.Enumerable.Select(netList, n => n["Name"]));
-
-                case "list_layers":
-                    var layerList = AltiumHelper.ListLayers();
-                    return layerList.Count == 0 ? "No layers found." : string.Join("\n", System.Linq.Enumerable.Select(layerList, l => l["Name"]));
-
-                case "clear":
-                    _outputPanel.Children.Clear();
-                    return "";
-
-                case "help":
-                    return "Commands:\n  analyze_pcb, analyze_schematic, project_status\n  list_components_pcb, list_components_sch\n  get_board_info, list_nets, list_layers\n  clear, help, mcp:start, mcp:stop, mcp:status";
-
-                case "mcp:status":
-                    return MCPServer.Instance.IsRunning
-                        ? $"Server running on :{MCPServer.Instance.Port} | {MCPServer.Instance.ActiveConnections} clients"
-                        : "Server stopped";
-
-                case "mcp:start":
-                    if (MCPServer.Instance.IsRunning) return "Server already running.";
-                    MCPServer.Instance.Initialize();
-                    MCPServer.Instance.Start();
-                    return $"Server started on :{MCPServer.Instance.Port}";
-
-                case "mcp:stop":
-                    if (!MCPServer.Instance.IsRunning) return "Server not running.";
-                    MCPServer.Instance.Stop();
-                    return "Server stopped.";
-
-                default:
-                    return "Unknown command. Type 'help' for available commands.";
-            }
         }
 
         private void AddOutputLine(string text, Brush brush)

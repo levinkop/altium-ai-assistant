@@ -72,11 +72,14 @@
     <Compile Include="AltiumHelper.cs" />
     <Compile Include="MCPClient.cs" />
     <Compile Include="MCPTools.cs" />
-    <Compile Include="AIAssistantControl.cs" />
+    <Compile Include="CommandExecutor.cs" />
     <Compile Include="MCPanelForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Controls\AI.Assistant.Controls.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="AI Assistant.ins">
@@ -97,6 +100,7 @@
       copy /Y "$(ProjectDir)AI Assistant.rcs" "$(ExtensionDeployDir)\AI Assistant.rcs" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
       copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll" 2&gt;nul
+      copy /Y "$(TargetDir)AI.Assistant.Controls.dll" "$(ExtensionDeployDir)\AI.Assistant.Controls.dll" 2&gt;nul
       copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
       if errorlevel 1 exit /b 0
     </PostBuildEvent>
