@@ -8,12 +8,13 @@ namespace AI.Assistant
     {
         public string Name { get; set; }
         public string Description { get; set; }
+        public string Category { get; set; }
         public JObject InputSchema { get; set; }
         public Func<Dictionary<string, object>, string> Handler { get; set; }
 
         public JObject ToJson()
         {
-            return new JObject
+            var obj = new JObject
             {
                 ["name"] = Name,
                 ["description"] = Description,
@@ -24,6 +25,9 @@ namespace AI.Assistant
                     ["required"] = new JArray()
                 }
             };
+            if (!string.IsNullOrEmpty(Category))
+                obj["category"] = Category;
+            return obj;
         }
     }
 

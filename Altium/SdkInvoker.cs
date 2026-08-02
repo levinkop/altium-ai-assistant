@@ -55,11 +55,7 @@ namespace AI.Assistant
 
         private static void Log(string message)
         {
-            try
-            {
-                System.IO.File.AppendAllText(MCPSettings.LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}" + Environment.NewLine);
-            }
-            catch { }
+            ServerLog.Write("SDK", message);
         }
 
         private static string JsonCompact(Dictionary<string, object> args)

@@ -389,12 +389,39 @@ namespace AI.Assistant
 
         private JObject HandleResourcesList(JToken id, JToken @params)
         {
-            return CreateResultResponse(id, new JObject { ["resources"] = new JArray() });
+            var resources = new JArray();
+            if (AgentContext.FindPath() != null)
+            {
+                resources.Add(new JObject
+                {
+                    ["uri"] = AgentContext.ResourceUri,
+                    ["name"] = AgentContext.ResourceName,
+                    ["mimeType"] = AgentContext.ResourceMime
+                });
+            }
+            return CreateResultResponse(id, new JObject { ["resources"] = resources });
         }
 
         private JObject HandleResourcesRead(JToken id, JToken @params)
         {
-            return CreateErrorResponse(id, -32601, "Resources not implemented");
+            string uri = @params?["uri"]?.ToString();
+            if (!string.IsNullOrEmpty(uri) && uri.Equals(AgentContext.ResourceUri, StringComparison.OrdinalIgnoreCase))
+            {
+                string content = AgentContext.Load() ?? "";
+                return CreateResultResponse(id, new JObject
+                {
+                    ["contents"] = new JArray
+                    {
+                        new JObject
+                        {
+                            ["uri"] = AgentContext.ResourceUri,
+                            ["mimeType"] = AgentContext.ResourceMime,
+                            ["text"] = content
+                        }
+                    }
+                });
+            }
+            return CreateErrorResponse(id, -32602, "Unknown resource: " + uri);
         }
 
         private JObject HandlePromptsList(JToken id, JToken @params)
@@ -466,12 +493,7 @@ namespace AI.Assistant
 
         private void Log(string message)
         {
-            try
-            {
-                string logLine = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}";
-                File.AppendAllText(MCPSettings.LogPath, logLine + Environment.NewLine);
-            }
-            catch { }
+            ServerLog.Write("MCP", message);
         }
 
         private class SseClient

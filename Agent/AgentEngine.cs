@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AI.Assistant.Controls;
@@ -10,7 +9,7 @@ namespace AI.Assistant
 {
     public static class AgentEngine
     {
-        private const int MaxIterations = 30;
+        private const int MaxIterations = 40;
         private const int MaxToolResultChars = 4000;
 
         private static string BuildSystemPrompt()
@@ -20,13 +19,41 @@ namespace AI.Assistant
                 names.Add(t.Name);
             string toolList = string.Join(", ", names);
 
-            string prompt = "You are an embedded AI assistant running inside Altium Designer. " +
+            string prompt = AgentSystemPrompt.Load();
+            if (prompt == null)
+            {
+                prompt = DefaultPrompt();
+            }
+            else if (prompt.Contains(AgentSystemPrompt.ToolListToken))
+            {
+                prompt = prompt.Replace(AgentSystemPrompt.ToolListToken, toolList);
+            }
+            else
+            {
+                prompt += "\n\nAvailable tools: " + toolList + ".";
+            }
+
+            string context = AgentContext.Load();
+            if (context != null)
+                prompt += "\n\n== Altium Designer domain context ==\n" + context;
+            return prompt;
+        }
+
+        private static string DefaultPrompt()
+        {
+            return "You are an embedded AI assistant running inside Altium Designer. " +
                 "You control the currently open PCB and schematic documents through the tools listed below.\n" +
-                "Available tools: " + toolList + ".\n" +
+                "Available tools: {{TOOLS}}.\n" +
                 "Rules:\n" +
                 "- To read any data (components, nets, layers, board info, project documents) or to perform any action (show/find/select/zoom/modify), you MUST call one of the listed tools via the function-calling API. Never reply with text commands, never invent tool names, never describe steps like \"click button\" or \"run command\".\n" +
                 "- When calling a tool, output a single JSON object exactly like this: {\"name\": \"tool_name\", \"arguments\": {...}}. No markdown, no code fences, no XML tags, no extra text around it.\n" +
                 "- Only call tools that are in the list above.\n" +
+                "- PLANNING: before starting any multi-step task (especially creating projects, schematic sheets, PCB documents, placing components or modifying the design), first output a short plan. Start the line with exactly @@PLAN@@ and list the steps, e.g.: @@PLAN@@1) create_project 'MyBoard' 2) create_schematic_sheet 'MyBoard\\Sheet1.SchDoc' 3) create_pcb_document 'MyBoard\\MyBoard.PcbDoc'. Then execute the steps with tools one by one.\n" +
+                "- CLARIFICATION: if the user's request is ambiguous (missing project name, paths, library references, values), ask one short clarifying question with the @@PLAN@@ prefix instead of guessing. Do not invent project names, file paths or component references.\n" +
+                "- STOPPING: if the request cannot be fulfilled with the available tools (no open project, no open document, no matching library), say so plainly in one short sentence and stop. Do NOT keep calling tools or exploring the SDK.\n" +
+                "- SAVING: to save the current document use save_document. To save it into the project folder pass fullPath (use get_project_documents / get_current_document_name to learn the project folder first). If no document is open, say so and stop.\n" +
+                "- The low-level sdk_invoke tool is NOT available to you. Use only the listed dedicated tools.\n" +
+                "- Use the create_* and place_* tools (create_project, create_schematic_sheet, create_pcb_document, create_sch_library, create_pcb_library, save_document, place_schematic_component) to actually create objects. Never rely on run_command with dialogs for creation, and never claim success unless a tool returned 'Created'/'Placed'.\n" +
                 "- To show/find/highlight a component on the schematic, use show_schematic_component with its designator.\n" +
                 "- To show/find/highlight a component on the PCB board, use show_pcb_component with its designator (it selects the component and zooms to it on the board).\n" +
                 "- If the user asks for a PCB operation but no PCB document is open, first call open_pcb_document (or get_project_documents + open_document with the PCB file path) to open the project's PCB board, then retry the operation.\n" +
@@ -40,45 +67,14 @@ namespace AI.Assistant
                 "- Keep answers brief: a few short sentences or a compact bullet list. Include only what the user asked for; no fluff.\n" +
                 "- Only claim an action was completed if a tool actually succeeded.\n" +
                 "- Do not echo tool arguments back at length; a short note is enough.";
-
-            string context = LoadContextFile();
-            if (context != null)
-                prompt += "\n\n== Altium Designer domain context ==\n" + context;
-            return prompt;
-        }
-
-        private static string LoadContextFile()
-        {
-            var candidates = new List<string>
-            {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AI Assistant", "altium_context.md")
-            };
-            try
-            {
-                string asmDir = Path.GetDirectoryName(typeof(AgentEngine).Assembly.Location);
-                if (!string.IsNullOrEmpty(asmDir))
-                    candidates.Add(Path.Combine(asmDir, "altium_context.md"));
-            }
-            catch { }
-            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "altium_context.md"));
-
-            foreach (string path in candidates)
-            {
-                try
-                {
-                    if (File.Exists(path))
-                        return File.ReadAllText(path);
-                }
-                catch { }
-            }
-            return null;
         }
 
         private static List<MCPTool> GetAgentTools()
         {
             var result = new List<MCPTool>();
             foreach (var t in MCPToolRegistry.GetAllTools())
-                result.Add(t);
+                if (!t.Name.Equals("sdk_invoke", StringComparison.OrdinalIgnoreCase))
+                    result.Add(t);
             return result;
         }
 
@@ -110,8 +106,7 @@ namespace AI.Assistant
 
             try
             {
-                string lastSignature = null;
-                string lastResult = null;
+                var seenCalls = new HashSet<string>(StringComparer.Ordinal);
 
                 for (int i = 0; i < MaxIterations; i++)
                 {
@@ -129,17 +124,24 @@ namespace AI.Assistant
                     if (msg.ToolCalls == null || msg.ToolCalls.Count == 0)
                     {
                         if (!string.IsNullOrEmpty(msg.Content))
-                            await output(AgentOutput.Answer + msg.Content);
+                        {
+                            string planText, answerText;
+                            SplitPlan(msg.Content, out planText, out answerText);
+                            if (!string.IsNullOrEmpty(planText))
+                                await output(AgentOutput.Plan + planText);
+                            if (!string.IsNullOrEmpty(answerText))
+                                await output(AgentOutput.Answer + answerText);
+                        }
                         return;
                     }
 
                     foreach (var call in msg.ToolCalls)
                     {
                         string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
-                        if (lastSignature != null && signature == lastSignature)
+                        if (!seenCalls.Add(signature))
                         {
-                            string prev = LLMClient.Truncate(lastResult ?? "", 400).Replace("\r\n", " ").Replace("\n", " ");
-                            await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments and succeeded: " + prev + ")");
+                            await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
+                                "If the previous result was insufficient, restate the request more specifically.)");
                             return;
                         }
 
@@ -160,9 +162,6 @@ namespace AI.Assistant
                             toolResult = "Error: " + ex.Message;
                         }
 
-                        lastSignature = signature;
-                        lastResult = toolResult;
-
                         toolResult = LLMClient.Truncate(toolResult, MaxToolResultChars);
                         if (toolResult.Length > 0)
                         {
@@ -174,7 +173,7 @@ namespace AI.Assistant
                     }
                 }
 
-                await output(AgentOutput.Error + "Agent stopped: too many tool iterations.");
+                await output(AgentOutput.Error + "Agent stopped: too many tool iterations. The task was not completed; ask a more specific question or restate it.");
             }
             catch (OperationCanceledException)
             {
@@ -183,6 +182,34 @@ namespace AI.Assistant
             catch (Exception ex)
             {
                 await output(AgentOutput.Error + "Agent error: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Extracts a @@PLAN@@ line (the model's step-by-step plan) from the answer text.
+        /// The plan may appear anywhere in the content; the rest of the content is the answer.
+        /// </summary>
+        private static void SplitPlan(string content, out string planText, out string answerText)
+        {
+            planText = null;
+            answerText = content;
+            if (string.IsNullOrEmpty(content)) return;
+
+            var planLines = new List<string>();
+            var rest = new List<string>();
+            foreach (string raw in content.Replace("\r\n", "\n").Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith(AgentOutput.Plan, StringComparison.Ordinal))
+                    planLines.Add(line.Substring(AgentOutput.Plan.Length).Trim());
+                else
+                    rest.Add(raw);
+            }
+
+            if (planLines.Count > 0)
+            {
+                planText = string.Join("\n", planLines);
+                answerText = string.Join("\n", rest).Trim('\n');
             }
         }
 

@@ -40,7 +40,23 @@ namespace AI.Assistant
             ["StartSchServer"] = "Start the schematic server (needed before SCH access).",
             ["GetProjectPcbDocumentPath"] = "Full path of the first PCB document in the current project, or null if the project has no PCB.",
             ["OpenDocument"] = "Open any project document by full path and bring it to front (kind auto-detected from extension).",
-            ["OpenPcbDocument"] = "Find the first PCB document of the current project and open it (call before PCB operations if no board is open)."
+            ["OpenPcbDocument"] = "Find the first PCB document of the current project and open it (call before PCB operations if no board is open).",
+            ["CreateProject"] = "Create a new PCB project (.PrjPcb) on disk and open it in Altium. Returns the project full path. directory may be empty to use the Documents folder.",
+            ["CreateSchematicSheet"] = "Create a new schematic sheet (.SchDoc) at fullPath, save it and add it to the current project. Call after create_project.",
+            ["CreatePcbDocument"] = "Create a new PCB document (.PcbDoc) at fullPath, save it and add it to the current project.",
+            ["CreateSchLibrary"] = "Create a new schematic library (.SchLib) at fullPath and open it.",
+            ["CreatePcbLibrary"] = "Create a new PCB library (.PcbLib) at fullPath and open it.",
+            ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder ('C:\\...\\Project\\Sheet1.SchDoc').",
+            ["PlaceSchematicComponent"] = "Place a component from an installed library onto the currently open schematic sheet. libReference is the library reference (e.g. 'RES'), libraryName the installed library name, locationMm 'x,y' in mm."
+        };
+
+        private static readonly Dictionary<string, string> Categories = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Pcb"] = "PCB",
+            ["Schematic"] = "Schematic",
+            ["Project"] = "Project",
+            ["Document"] = "Document",
+            ["Ui"] = "UI"
         };
 
         public static void RegisterAltiumHelperTools()
@@ -57,10 +73,19 @@ namespace AI.Assistant
                 {
                     Name = ToSnake(m.Name),
                     Description = BuildDescription(m, ps),
+                    Category = ResolveCategory(m.DeclaringType.Name),
                     InputSchema = BuildSchema(ps),
                     Handler = (args) => InvokeHelper(m, ps, args)
                 });
             }
+        }
+
+        private static string ResolveCategory(string declaringTypeName)
+        {
+            foreach (var kvp in Categories)
+                if (declaringTypeName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return kvp.Value;
+            return "Altium";
         }
 
         private static string InvokeHelper(MethodInfo m, ParameterInfo[] ps, Dictionary<string, object> args)

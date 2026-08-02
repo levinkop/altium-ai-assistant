@@ -464,12 +464,7 @@ namespace AI.Assistant
 
         private static void Log(string msg)
         {
-            try
-            {
-                System.IO.File.AppendAllText(MCPSettings.LogPath,
-                    DateTime.Now.ToString("HH:mm:ss.fff") + " LLM: " + msg + Environment.NewLine);
-            }
-            catch { }
+            ServerLog.Write("LLM", msg);
         }
     }
 }

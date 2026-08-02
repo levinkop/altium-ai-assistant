@@ -1,0 +1,92 @@
+using System;
+using System.IO;
+using DXP;
+using PCB;
+
+namespace AI.Assistant
+{
+    public static partial class AltiumHelper
+    {
+        /// <summary>
+        /// Opens any document by full path and brings it to the front.
+        /// The Altium document kind is auto-detected from the file extension.
+        /// </summary>
+        public static string OpenDocument(string documentPath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(documentPath))
+                    return "Error: document path is empty";
+                string name = Path.GetFileName(documentPath);
+                if (!File.Exists(documentPath))
+                    return "Error: file not found: " + documentPath;
+
+                string kind = GetDocumentKind(documentPath);
+                object srvDoc = null;
+                try
+                {
+                    if (DXP.GlobalVars.Client.IsDocumentOpen(documentPath))
+                        srvDoc = DXP.GlobalVars.Client.Internal_GetDocumentByPath(documentPath);
+                }
+                catch { }
+                if (srvDoc == null)
+                {
+                    try { srvDoc = DXP.GlobalVars.Client.Internal_OpenDocument(kind, documentPath); } catch { }
+                }
+                if (srvDoc == null)
+                    return "Error: Altium failed to open '" + name + "'";
+                try { DXP.GlobalVars.Client.ShowDocument(srvDoc); } catch { }
+                try { ((IServerDocument)srvDoc).Focus(); } catch { }
+                return "Opened document: " + name;
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Finds the first PCB document of the current project and opens it.
+        /// Call before PCB operations when no board is open.
+        /// </summary>
+        public static string OpenPcbDocument()
+        {
+            try
+            {
+                string path = GetProjectPcbDocumentPath();
+                if (path == null)
+                    return "No PCB document found in the current project";
+                return OpenDocument(path);
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        /// <summary>Brings the PCB document backing the given board to the front.</summary>
+        internal static void FocusPcbBoard(IPCB_Board board)
+        {
+            string path = "";
+            try { path = board.GetState_FileName(); } catch { }
+            if (string.IsNullOrEmpty(path)) return;
+
+            object srvDoc = null;
+            try
+            {
+                if (DXP.GlobalVars.Client.IsDocumentOpen(path))
+                    srvDoc = DXP.GlobalVars.Client.Internal_GetDocumentByPath(path);
+            }
+            catch { }
+            if (srvDoc == null)
+            {
+                try { srvDoc = DXP.GlobalVars.Client.Internal_OpenDocument("PCB", path); } catch { }
+            }
+            if (srvDoc != null)
+            {
+                try { DXP.GlobalVars.Client.ShowDocument(srvDoc); } catch { }
+                try { ((IServerDocument)srvDoc).Focus(); } catch { }
+            }
+        }
+    }
+}

@@ -38,6 +38,7 @@ namespace AI.Assistant.Controls
         public const string Step = "@@STEP@@";
         public const string Result = "@@RESULT@@";
         public const string Answer = "@@ANSWER@@";
+        public const string Plan = "@@PLAN@@";
         public const string Info = "@@INFO@@";
         public const string Error = "@@ERROR@@";
 
@@ -52,6 +53,7 @@ namespace AI.Assistant.Controls
             if (line.StartsWith(Step, StringComparison.Ordinal)) { kind = Step; text = line.Substring(Step.Length); return; }
             if (line.StartsWith(Result, StringComparison.Ordinal)) { kind = Result; text = line.Substring(Result.Length); return; }
             if (line.StartsWith(Answer, StringComparison.Ordinal)) { kind = Answer; text = line.Substring(Answer.Length); return; }
+            if (line.StartsWith(Plan, StringComparison.Ordinal)) { kind = Plan; text = line.Substring(Plan.Length); return; }
             if (line.StartsWith(Info, StringComparison.Ordinal)) { kind = Info; text = line.Substring(Info.Length); return; }
             if (line.StartsWith(Error, StringComparison.Ordinal)) { kind = Error; text = line.Substring(Error.Length); return; }
             kind = Answer;
