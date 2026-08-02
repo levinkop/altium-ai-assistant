@@ -148,10 +148,10 @@ namespace AI.Assistant.Controls
             "Ask me anything",
             "What are you working on?",
             "Type a command...",
-            "Try help or analyze_pcb",
+            "Ask about your design",
             "How can I help?",
             "Ask about your PCB",
-            "Type help for commands"
+            "Describe what you need"
         };
 
         public AIAssistantControl(

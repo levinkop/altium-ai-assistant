@@ -101,6 +101,9 @@
     <None Include="agents.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="AltiumContext.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="App.config" />
     <None Include="packages.config" />
   </ItemGroup>
@@ -112,6 +115,7 @@
       copy /Y "$(ProjectDir)AI Assistant.ins" "$(ExtensionDeployDir)\AI Assistant.ins" 2&gt;nul
       copy /Y "$(ProjectDir)AI Assistant.rcs" "$(ExtensionDeployDir)\AI Assistant.rcs" 2&gt;nul
       copy /Y "$(ProjectDir)agents.json" "$(ExtensionDeployDir)\agents.json" 2&gt;nul
+      copy /Y "$(ProjectDir)AltiumContext.md" "$(ExtensionDeployDir)\AltiumContext.md" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
       copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll" 2&gt;nul
       copy /Y "$(TargetDir)AI.Assistant.Controls.dll" "$(ExtensionDeployDir)\AI.Assistant.Controls.dll" 2&gt;nul

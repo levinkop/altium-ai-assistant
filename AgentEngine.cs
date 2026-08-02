@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AI.Assistant.Controls;
@@ -9,7 +10,7 @@ namespace AI.Assistant
 {
     public static class AgentEngine
     {
-        private const int MaxIterations = 12;
+        private const int MaxIterations = 30;
         private const int MaxToolResultChars = 4000;
 
         private static string BuildSystemPrompt()
@@ -19,7 +20,7 @@ namespace AI.Assistant
                 names.Add(t.Name);
             string toolList = string.Join(", ", names);
 
-            return "You are an embedded AI assistant running inside Altium Designer. " +
+            string prompt = "You are an embedded AI assistant running inside Altium Designer. " +
                 "You control the currently open PCB and schematic documents through the tools listed below.\n" +
                 "Available tools: " + toolList + ".\n" +
                 "Rules:\n" +
@@ -39,16 +40,45 @@ namespace AI.Assistant
                 "- Keep answers brief: a few short sentences or a compact bullet list. Include only what the user asked for; no fluff.\n" +
                 "- Only claim an action was completed if a tool actually succeeded.\n" +
                 "- Do not echo tool arguments back at length; a short note is enough.";
+
+            string context = LoadContextFile();
+            if (context != null)
+                prompt += "\n\n== Altium Designer domain context ==\n" + context;
+            return prompt;
+        }
+
+        private static string LoadContextFile()
+        {
+            var candidates = new List<string>
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AI Assistant", "altium_context.md")
+            };
+            try
+            {
+                string asmDir = Path.GetDirectoryName(typeof(AgentEngine).Assembly.Location);
+                if (!string.IsNullOrEmpty(asmDir))
+                    candidates.Add(Path.Combine(asmDir, "altium_context.md"));
+            }
+            catch { }
+            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "altium_context.md"));
+
+            foreach (string path in candidates)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                        return File.ReadAllText(path);
+                }
+                catch { }
+            }
+            return null;
         }
 
         private static List<MCPTool> GetAgentTools()
         {
             var result = new List<MCPTool>();
             foreach (var t in MCPToolRegistry.GetAllTools())
-            {
-                if (t.Name == "sdk_invoke") continue;
                 result.Add(t);
-            }
             return result;
         }
 

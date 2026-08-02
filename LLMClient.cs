@@ -116,8 +116,8 @@ namespace AI.Assistant
                     {
                         body["temperature"] = 0.3;
                         body["top_p"] = 0.9;
-                        body["max_tokens"] = 2048;
                     }
+                    body["max_tokens"] = 8192;
                 }
 
                 Log("req -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
@@ -149,10 +149,18 @@ namespace AI.Assistant
                     if (message == null)
                         return new LLMChatResult { Error = "No message in LLM response" };
 
+                    string content = message["content"]?.Value<string>() ?? "";
+                    if (string.IsNullOrWhiteSpace(content))
+                    {
+                        string reasoning = message["reasoning_content"]?.Value<string>() ?? "";
+                        if (!string.IsNullOrWhiteSpace(reasoning))
+                            content = reasoning;
+                    }
+
                     var result = new ChatMessage
                     {
                         Role = message["role"]?.Value<string>() ?? "assistant",
-                        Content = message["content"]?.Value<string>() ?? ""
+                        Content = content
                     };
 
                     if (message["tool_calls"] is JArray calls && calls.Count > 0)
