@@ -1,0 +1,394 @@
+extern alias SDKInterfaces;
+using System;
+using System.Collections.Generic;
+using PCB;
+
+namespace AI.Assistant
+{
+    /// <summary>
+    /// PCB editing tools: component placement, tracks, vias, polygons, deletions.
+    /// Single-call tools and EcoEngine batch ops (pcb_apply_eco). All coordinates mm.
+    /// Mutations are wrapped in PreProcess/PostProcess + undo brackets and repaint.
+    /// </summary>
+    public static partial class AltiumHelper
+    {
+        // ------------------------------------------------------------------ ECO op registration
+
+        /// <summary>Registers PCB ECO ops with the <see cref="EcoEngine"/>.</summary>
+        internal static void RegisterPcbEditOps()
+        {
+            EcoEngine.RegisterOp("pcb_move_component", a => PcbMoveComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm")));
+            EcoEngine.RegisterOp("pcb_rotate_component", a => PcbRotateComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "degrees", 90)));
+            EcoEngine.RegisterOp("pcb_flip_component", a => PcbFlipComponent(DesignJson.Str(a, "designator")));
+            EcoEngine.RegisterOp("pcb_add_track", a => PcbAddTrackCore(a));
+            EcoEngine.RegisterOp("pcb_add_via", a => PcbAddViaCore(a));
+            EcoEngine.RegisterOp("pcb_add_polygon", a => PcbAddPolygonCore(a));
+            EcoEngine.RegisterOp("pcb_delete_net_primitives", a => PcbDeletePrimitives(DesignJson.Str(a, "type"), DesignJson.Str(a, "net"), DesignJson.Str(a, "layer")));
+        }
+
+        /// <summary>Runs <paramref name="edit"/> inside PCB edit brackets (undo + repaint).</summary>
+        private static string WithPcbEdit(IPCB_Board board, Func<string> edit)
+        {
+            if (board == null) return "Error: no PCB board open.";
+            object srv = GetPcbServerObject();
+            try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch { }
+            try { board.NewUndo(); } catch { }
+            string result;
+            try { result = edit(); }
+            catch (Exception ex) { result = "Error: " + ex.Message; }
+            try { board.EndUndo(); } catch { }
+            try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch { }
+            try { board.ViewManager_FullUpdate(); } catch { }
+            try { board.Update_PCBGraphicalView(false, true); } catch { }
+            return result;
+        }
+
+        private static object PcbCreate(PCB.TObjectId id)
+        {
+            object srv = GetPcbServerObject();
+            if (srv == null) throw new InvalidOperationException("PCB server is not running.");
+            object o = ((IPCB_ServerInterface)srv).Internal_PCBObjectFactory((int)id, 0, 0);
+            if (o == null) throw new InvalidOperationException("PCBObjectFactory returned null for " + id);
+            return o;
+        }
+
+        internal static IPCB_Net FindNet(IPCB_Board board, string netName)
+        {
+            if (string.IsNullOrWhiteSpace(netName)) return null;
+            IPCB_Net found = null;
+            ForEachPcbObject(board, PCB.TObjectId.eNetObject, "FindNet", prim =>
+            {
+                var net = prim as IPCB_Net;
+                if (net != null && string.Equals(SafeStr(() => net.GetState_Name()), netName, StringComparison.OrdinalIgnoreCase))
+                {
+                    found = net;
+                    return false;
+                }
+                return true;
+            });
+            return found;
+        }
+
+        internal static int LayerFromName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return (int)TV6_Layer.eV6_TopLayer;
+            string n = name.Trim().Replace(" ", "").Replace("-", "");
+            foreach (TV6_Layer l in Enum.GetValues(typeof(TV6_Layer)))
+            {
+                string short1 = LayerShortName(l);
+                if (string.Equals(short1, n, StringComparison.OrdinalIgnoreCase)) return (int)l;
+                if (string.Equals(short1.Replace("Layer", ""), n, StringComparison.OrdinalIgnoreCase)) return (int)l;
+            }
+            if (n.Equals("top", StringComparison.OrdinalIgnoreCase)) return (int)TV6_Layer.eV6_TopLayer;
+            if (n.Equals("bottom", StringComparison.OrdinalIgnoreCase) || n.Equals("bot", StringComparison.OrdinalIgnoreCase)) return (int)TV6_Layer.eV6_BottomLayer;
+            if (n.Equals("keepout", StringComparison.OrdinalIgnoreCase)) return (int)TV6_Layer.eV6_KeepOutLayer;
+            if (n.Equals("multilayer", StringComparison.OrdinalIgnoreCase)) return (int)TV6_Layer.eV6_MultiLayer;
+            return (int)TV6_Layer.eV6_TopLayer;
+        }
+
+        // ------------------------------------------------------------------ component ops
+
+        /// <summary>Moves a PCB component to a new position (mm).</summary>
+        public static string PcbMoveComponent(string designator, double x_mm, double y_mm)
+        {
+            if (string.IsNullOrWhiteSpace(designator)) return "Error: designator is required.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Component comp = FindPcbComponent(board, designator);
+            if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
+            return WithPcbEdit(board, () =>
+            {
+                comp.MoveToXY(MMsToCoord(x_mm), MMsToCoord(y_mm));
+                try { comp.Rebuild(); } catch { }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                return "Moved " + designator + " to (" + x_mm + ", " + y_mm + ") mm.";
+            });
+        }
+
+        /// <summary>Rotates a PCB component by the given angle in degrees (default 90).</summary>
+        public static string PcbRotateComponent(string designator, double degrees = 90)
+        {
+            if (string.IsNullOrWhiteSpace(designator)) return "Error: designator is required.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Component comp = FindPcbComponent(board, designator);
+            if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
+            return WithPcbEdit(board, () =>
+            {
+                try { comp.RotateAroundXY(comp.GetState_XLocation(), comp.GetState_YLocation(), degrees); }
+                catch (Exception ex) { return "Error: rotation failed: " + ex.Message; }
+                try { comp.Rebuild(); } catch { }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                return "Rotated " + designator + " by " + degrees + " degrees.";
+            });
+        }
+
+        /// <summary>Flips a PCB component to the opposite board side.</summary>
+        public static string PcbFlipComponent(string designator)
+        {
+            if (string.IsNullOrWhiteSpace(designator)) return "Error: designator is required.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Component comp = FindPcbComponent(board, designator);
+            if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
+            return WithPcbEdit(board, () =>
+            {
+                try { comp.FlipComponent(); }
+                catch (Exception ex) { return "Error: flip failed: " + ex.Message; }
+                try { comp.Rebuild(); } catch { }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                return "Flipped " + designator + " to the opposite side.";
+            });
+        }
+
+        // ------------------------------------------------------------------ track / via / polygon
+
+        /// <summary>
+        /// Adds a single-track segment. layer: Top|Bottom|MidLayer1..16|InternalPlane1..16|
+        /// any layer name. width_mm: track width. net: optional net name to assign.
+        /// </summary>
+        public static string PcbAddTrack(string layer, double x1_mm, double y1_mm, double x2_mm, double y2_mm, double width_mm, string net = null)
+        {
+            var a = new Dictionary<string, object>
+            {
+                ["layer"] = layer,
+                ["width_mm"] = width_mm,
+                ["net"] = net,
+                ["points"] = new List<object>
+                {
+                    new List<object> { x1_mm, y1_mm },
+                    new List<object> { x2_mm, y2_mm }
+                }
+            };
+            return PcbAddTrackCore(a);
+        }
+
+        private static string PcbAddTrackCore(Dictionary<string, object> a)
+        {
+            string layer = DesignJson.Str(a, "layer", "Top");
+            double width = DesignJson.Num(a, "width_mm", 0.254);
+            string netName = DesignJson.Str(a, "net");
+            List<double[]> pts = ParsePoints(a);
+            if (pts == null || pts.Count < 2) return "Error: track needs at least 2 points (mm).";
+            if (IsDryEco(a)) return "Would add " + (pts.Count - 1) + " track segment(s) on " + layer + ", width " + width + " mm, net '" + (netName ?? "") + "'.";
+
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Net net = FindNet(board, netName);
+            if (!string.IsNullOrWhiteSpace(netName) && net == null)
+                return "Error: net '" + netName + "' not found on the board.";
+
+            int created = 0;
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                var track = (IPCB_Track)PcbCreate(PCB.TObjectId.eTrackObject);
+                track.SetState_X1(MMsToCoord(pts[i][0]));
+                track.SetState_Y1(MMsToCoord(pts[i][1]));
+                track.SetState_X2(MMsToCoord(pts[i + 1][0]));
+                track.SetState_Y2(MMsToCoord(pts[i + 1][1]));
+                track.SetState_Width(MMsToCoord(width));
+                track.SetState_Layer(LayerFromName(layer));
+                if (net != null) track.SetState_Net(net);
+                board.AddPCBObject(track);
+                created++;
+            }
+            return "Added " + created + " track segment(s) on " + layer + (net != null ? " (net " + netName + ")" : "") + ".";
+        }
+
+        private static bool IsDryEco(Dictionary<string, object> a) { return DesignJson.Bool(a, "__dry"); }
+
+        /// <summary>Adds a via. size_mm: pad diameter; hole_mm: drill diameter; net optional.</summary>
+        public static string PcbAddVia(double x_mm, double y_mm, double size_mm = 0.8, double hole_mm = 0.4, string net = null)
+        {
+            var a = new Dictionary<string, object>
+            {
+                ["x_mm"] = x_mm,
+                ["y_mm"] = y_mm,
+                ["size_mm"] = size_mm,
+                ["hole_mm"] = hole_mm,
+                ["net"] = net
+            };
+            return PcbAddViaCore(a);
+        }
+
+        private static string PcbAddViaCore(Dictionary<string, object> a)
+        {
+            double x = DesignJson.Num(a, "x_mm"), y = DesignJson.Num(a, "y_mm");
+            double size = DesignJson.Num(a, "size_mm", 0.8), hole = DesignJson.Num(a, "hole_mm", 0.4);
+            string netName = DesignJson.Str(a, "net");
+            if (IsDryEco(a)) return "Would add via at (" + x + ", " + y + ") mm, size " + size + "/" + hole + " mm, net '" + (netName ?? "") + "'.";
+
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Net net = FindNet(board, netName);
+            if (!string.IsNullOrWhiteSpace(netName) && net == null)
+                return "Error: net '" + netName + "' not found on the board.";
+
+            var via = (IPCB_Via)PcbCreate(PCB.TObjectId.eViaObject);
+            via.SetState_XLocation(MMsToCoord(x));
+            via.SetState_YLocation(MMsToCoord(y));
+            via.SetState_Size(MMsToCoord(size));
+            via.SetState_HoleSize(MMsToCoord(hole));
+            TrySetViaLayers(via);
+            if (net != null) via.SetState_Net(net);
+            board.AddPCBObject(via);
+            return "Added via at (" + x + ", " + y + ") mm" + (net != null ? " (net " + netName + ")" : "") + ".";
+        }
+
+        private static void TrySetViaLayers(IPCB_Via via)
+        {
+            try
+            {
+                object srv = GetPcbServerObject();
+                var utils = ((IPCB_ServerInterface)srv).Internal_LayerUtils() as IPCB_LayerUtils;
+                if (utils == null) return;
+                IV7_Layer top = utils.Internal_FromString("Top Layer");
+                IV7_Layer bottom = utils.Internal_FromString("Bottom Layer");
+                if (top != null) via.SetState_LowLayer(top);
+                if (bottom != null) via.SetState_HighLayer(bottom);
+            }
+            catch (Exception ex) { LogCatch("TrySetViaLayers", ex); }
+        }
+
+        /// <summary>
+        /// Adds a polygon pour. points: JSON array of [x,y] mm pairs (at least 3).
+        /// layer: signal layer name. net: net to connect (usually GND). Repours automatically.
+        /// </summary>
+        public static string PcbAddPolygon(string net, string layer, string points)
+        {
+            var a = new Dictionary<string, object> { ["net"] = net, ["layer"] = layer, ["points"] = points };
+            return PcbAddPolygonCore(a);
+        }
+
+        private static string PcbAddPolygonCore(Dictionary<string, object> a)
+        {
+            string netName = DesignJson.Str(a, "net");
+            string layer = DesignJson.Str(a, "layer", "Top");
+            List<double[]> pts = ParsePoints(a);
+            if (pts == null || pts.Count < 3) return "Error: polygon needs at least 3 points (mm).";
+            if (IsDryEco(a)) return "Would add polygon on " + layer + " with " + pts.Count + " vertices, net '" + (netName ?? "") + "'.";
+
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            IPCB_Net net = FindNet(board, netName);
+            if (!string.IsNullOrWhiteSpace(netName) && net == null)
+                return "Error: net '" + netName + "' not found on the board.";
+
+            var poly = (IPCB_Polygon)PcbCreate(PCB.TObjectId.ePolyObject);
+            poly.SetState_PointCount(pts.Count);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var seg = new PolySegment();
+                seg.Data = new SPolySegment
+                {
+                    Kind = TPolySegmentType.ePolySegmentLine,
+                    Vx = MMsToCoord(pts[i][0]),
+                    Vy = MMsToCoord(pts[i][1])
+                };
+                IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
+            }
+            poly.SetState_Layer(LayerFromName(layer));
+            if (net != null) poly.SetState_Net(net);
+            try { poly.SetState_RemoveDead(true); } catch { }
+            try { poly.SetState_AvoidObsticles(true); } catch { }
+            try { IPCB_PolygonHelper.SetState_PolyHatchStyle(poly, TPolyHatchStyle.ePolySolid); } catch { }
+            board.AddPCBObject(poly);
+            try { poly.Rebuild(); } catch (Exception ex) { LogCatch("PcbAddPolygon.Rebuild", ex); }
+            return "Added polygon on " + layer + " with " + pts.Count + " vertices" + (net != null ? " (net " + netName + ")" : "") + ".";
+        }
+
+        /// <summary>Repours all polygon pours on the board (or only those on the given net).</summary>
+        public static string PcbRepourPolygons(string net = null)
+        {
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            return WithPcbEdit(board, () =>
+            {
+                int repoured = 0;
+                ForEachPcbObject(board, PCB.TObjectId.ePolyObject, "PcbRepourPolygons", prim =>
+                {
+                    var poly = prim as IPCB_Polygon;
+                    if (poly == null) return true;
+                    if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
+                    try { poly.Rebuild(); repoured++; } catch { }
+                    try { poly.CopperPourValidate(); } catch { }
+                    return true;
+                });
+                return "Repoured " + repoured + " polygon(s).";
+            });
+        }
+
+        /// <summary>
+        /// Deletes primitives matching ALL given filters. At least one of type/net/layer
+        /// is required. type: track|via|pad|arc|fill|poly|text. Returns the deleted count.
+        /// </summary>
+        public static string PcbDeletePrimitives(string type = null, string net = null, string layer = null)
+        {
+            if (string.IsNullOrWhiteSpace(type) && string.IsNullOrWhiteSpace(net) && string.IsNullOrWhiteSpace(layer))
+                return "Error: provide at least one filter (type, net or layer). Refusing to delete everything.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+
+            var ids = new List<PCB.TObjectId>();
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                foreach (string part in type.Split(',', ' '))
+                {
+                    if (part.Length == 0) continue;
+                    if (!PcbObjectTypes.TryGetValue(part.Trim(), out PCB.TObjectId id))
+                        return "Error: unknown primitive type '" + part + "'.";
+                    if (!ids.Contains(id)) ids.Add(id);
+                }
+            }
+            else
+            {
+                ids.AddRange(new[] { PCB.TObjectId.eTrackObject, PCB.TObjectId.eViaObject, PCB.TObjectId.eArcObject, PCB.TObjectId.eFillObject, PCB.TObjectId.ePolyObject });
+            }
+
+            var victims = new List<IPCB_Primitive>();
+            IPCB_BoardIterator it = null;
+            try
+            {
+                it = CreateBoardIterator(board, ids.ToArray());
+                if (it == null) return "Error: iterator creation failed.";
+                object primObj = it.FirstPCBObject();
+                while (primObj != null)
+                {
+                    var prim = primObj as IPCB_Primitive;
+                    if (prim != null)
+                    {
+                        bool ok = (string.IsNullOrWhiteSpace(net) || string.Equals(NetNameOf(prim), net, StringComparison.OrdinalIgnoreCase))
+                               && (string.IsNullOrWhiteSpace(layer) || LayerNameOf(prim).IndexOf(layer, StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (ok) victims.Add(prim);
+                    }
+                    primObj = it.NextPCBObject();
+                }
+            }
+            catch (Exception ex) { LogCatch("PcbDeletePrimitives", ex); }
+            finally { DestroyBoardIterator(board, it); }
+
+            if (victims.Count == 0) return "No matching primitives found; nothing deleted.";
+
+            return WithPcbEdit(board, () =>
+            {
+                foreach (var prim in victims)
+                {
+                    try { board.RemovePCBObject(prim); } catch (Exception ex) { LogCatch("PcbDeletePrimitives.Remove", ex); }
+                }
+                return "Deleted " + victims.Count + " primitive(s).";
+            });
+        }
+
+        /// <summary>
+        /// Applies a batch of PCB edits atomically. ops is a JSON array of
+        /// {"op":"pcb_add_track"|"pcb_add_via"|"pcb_add_polygon"|"pcb_move_component"|...}.
+        /// dry_run=true validates without modifying the board.
+        /// </summary>
+        public static string PcbApplyEco(string ops, bool dry_run = false, bool stop_on_error = true)
+        {
+            List<object> list = ParseOps(ops);
+            if (list == null) return "Error: ops must be a JSON array of op objects.";
+            return EcoEngine.ApplyBatch(list, dry_run, stop_on_error);
+        }
+    }
+}

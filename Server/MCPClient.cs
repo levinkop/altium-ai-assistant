@@ -147,6 +147,9 @@ namespace AI.Assistant
                     return;
                 }
 
+                if (path != "/health" && !CheckAuth(ctx))
+                    return;
+
                 if (path == "" && method == "GET")
                 {
                     HandleSseConnection(ctx, legacy: true);
@@ -159,7 +162,11 @@ namespace AI.Assistant
                 {
                     HandleSseConnection(ctx, legacy: false);
                 }
-                else if ((path == "/sse" || path == "/messages") && method == "POST")
+                else if (path == "/mcp" && method == "GET")
+                {
+                    HandleSseConnection(ctx, legacy: false);
+                }
+                else if ((path == "/sse" || path == "/messages" || path == "/mcp") && method == "POST")
                 {
                     HandleMessage(ctx);
                 }
@@ -183,6 +190,31 @@ namespace AI.Assistant
                 }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// Optional bearer-token check. When MCPAuthToken is configured, requests must
+        /// carry "Authorization: Bearer &lt;token&gt;" or "X-Mcp-Token: &lt;token&gt;".
+        /// </summary>
+        private bool CheckAuth(HttpListenerContext ctx)
+        {
+            string token = MCPSettings.AuthToken;
+            if (string.IsNullOrEmpty(token)) return true;
+
+            string provided = ctx.Request.Headers["X-Mcp-Token"];
+            if (string.IsNullOrEmpty(provided))
+            {
+                string auth = ctx.Request.Headers["Authorization"];
+                if (!string.IsNullOrEmpty(auth) && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                    provided = auth.Substring(7).Trim();
+            }
+            if (string.Equals(provided, token, StringComparison.Ordinal))
+                return true;
+
+            Log("Rejected request (bad/missing auth token): " + ctx.Request.Url.AbsolutePath);
+            ctx.Response.StatusCode = 401;
+            WriteJsonResponse(ctx, new { error = "Unauthorized: provide the MCP auth token via 'Authorization: Bearer <token>' or 'X-Mcp-Token'." });
+            return false;
         }
 
         private void HandleSseConnection(HttpListenerContext ctx, bool legacy)
@@ -437,14 +469,46 @@ namespace AI.Assistant
             return CreateErrorResponse(id, -32602, "Unknown resource: " + uri);
         }
 
+        private static readonly Dictionary<string, string> PromptTemplates = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["review-schematic"] = "Review the schematics of the current project: list all sheets and components, check for missing footprints, undriven inputs and single-pin nets. Compile the project and summarize violations by severity with a fix suggestion for each.",
+            ["review-pcb"] = "Review the current PCB: stackup, design rules, unrouted nets (ratsnest), DRC violations. Produce a prioritized issue list (critical first) with exact objects and coordinates.",
+            ["check-bom"] = "Extract and validate the BOM: group by value+footprint, flag missing footprints/values/MPNs, duplicate designators. Suggest corrections and prepare the export.",
+            ["prepare-for-fab"] = "Prepare the board for fabrication: run DRC, check unrouted nets, verify board outline and stackup, verify silkscreen overlaps where possible, then list the outputs to generate (Gerber, drill, pick&place, BOM).",
+            ["design-from-datasheet"] = "Design a schematic from a component datasheet: fetch the PDF, extract the pin table, create a SchLib symbol, generate a matching footprint, place the part on a sheet and wire its decoupling/power per the datasheet's typical application circuit."
+        };
+
         private JObject HandlePromptsList(JToken id, JToken @params)
         {
-            return CreateResultResponse(id, new JObject { ["prompts"] = new JArray() });
+            var arr = new JArray();
+            foreach (var kvp in PromptTemplates)
+            {
+                arr.Add(new JObject
+                {
+                    ["name"] = kvp.Key,
+                    ["description"] = kvp.Value.Length > 120 ? kvp.Value.Substring(0, 120) + "..." : kvp.Value
+                });
+            }
+            return CreateResultResponse(id, new JObject { ["prompts"] = arr });
         }
 
         private JObject HandlePromptsGet(JToken id, JToken @params)
         {
-            return CreateErrorResponse(id, -32601, "Prompts not implemented");
+            string name = @params?["name"]?.ToString();
+            if (string.IsNullOrEmpty(name) || !PromptTemplates.TryGetValue(name, out string template))
+                return CreateErrorResponse(id, -32602, "Unknown prompt: " + name);
+            return CreateResultResponse(id, new JObject
+            {
+                ["description"] = template,
+                ["messages"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["role"] = "user",
+                        ["content"] = new JObject { ["type"] = "text", ["text"] = template }
+                    }
+                }
+            });
         }
 
         private JObject CreateResultResponse(JToken id, object result)

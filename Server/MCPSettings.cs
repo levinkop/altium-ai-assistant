@@ -86,8 +86,50 @@ namespace AI.Assistant
             }
         }
 
+        /// <summary>
+        /// Optional bearer token. When set, external MCP clients must send it via
+        /// "Authorization: Bearer &lt;token&gt;" or the "X-Mcp-Token" header.
+        /// The in-panel agent is exempt (it calls handlers in-process).
+        /// </summary>
+        public static string AuthToken
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPAuthToken"];
+                return val ?? "";
+            }
+        }
+
+        /// <summary>Directory with agent skill files (*.md), deployed next to the plugin.</summary>
+        public static string SkillsDir
+        {
+            get
+            {
+                string baseDir = Path.GetDirectoryName(typeof(MCPSettings).Assembly.Location);
+                string dir = Path.Combine(baseDir, "Skills");
+                if (!Directory.Exists(dir))
+                {
+                    try { Directory.CreateDirectory(dir); } catch { }
+                }
+                return dir;
+            }
+        }
+
+        /// <summary>Directory for cached web/PDF downloads (datasheets).</summary>
+        public static string CacheDir
+        {
+            get
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                string dir = Path.Combine(appData, "AI Assistant", "cache");
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
         public const string MCPServerName = "AI Assistant";
-        public const string MCPVersion = "1.0.0";
+        public const string MCPVersion = "2.0.0";
         public const string ProtocolVersion = "2025-03-26";
     }
 }

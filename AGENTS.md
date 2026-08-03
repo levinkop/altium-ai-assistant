@@ -64,14 +64,31 @@ Agent\
 
 Altium\
   AltiumHelper.cs                PUBLIC FACADE over Altium.SDK. All public static methods
-                                 with simple params are auto-registered as MCP tools.
+                                with simple params are auto-registered as MCP tools.
   AltiumHelper.Project.cs        Project queries: summary, documents, sheet counts
   AltiumHelper.Documents.cs      Opening/focusing documents
   AltiumHelper.Pcb.cs            PCB: board info, components, nets, layers, select, zoom
   AltiumHelper.Ui.cs             UI commands (RunCommand), message dialogs
+  AltiumHelper.Bom.cs            BOM: extract/group/validate, JSON+CSV export, BomCompare
+  AltiumHelper.CmpDb.cs          Component DB (.DbLib/.SVNDbLib): tables, query, schema,
+                                add/update/delete (OleDb)
+  AltiumHelper.Compile.cs        Project compile + violations
+  AltiumHelper.Docs.cs           Offline docs cache: search/ask/crawl/status/prune
+  AltiumHelper.Lib.cs            SchLib/PcbLib: list, add symbols/footprints, IPC-7351 generator
+  AltiumHelper.PcbEdit.cs        PCB edits: primitives add/delete, select, repour, text
+  AltiumHelper.PcbRead.cs        PCB reads: primitives, measurements, length report
+  AltiumHelper.Route.cs          Manual routing: topology, route_net, fanout, diff-pair, cleanup
+  AltiumHelper.Rules.cs          Design rules: list/get/set/add/delete, DRC, violations
+  AltiumHelper.Sch.cs            Schematic: components, nets, ports, pins, power flags
+  AltiumHelper.SchEdit.cs        Schematic edits: place component, wire, net label
+  AltiumHelper.SchAudit.cs       Schematic audit: SchPinAudit (dup/unnamed pins)
+  AltiumHelper.Qa.cs             Design QA: DesignHealthReport, component overlaps,
+                                unrouted summary, BOM<->PCB alignment
+  AltiumHelper.Web.cs            Web/PDF: web_fetch/search, datasheet fetch/pin-table/pin-parse
   AltiumDocs.cs                  Offline Altium documentation cache + web search
   SdkInvoker.cs                  Reflection-based generic Altium.SDK caller (sdk_invoke tool)
   SdkToolGenerator.cs            Auto-registers AltiumHelper methods as MCP tools with schemas
+  SdkToolHints.cs                Tool descriptions used by SdkToolGenerator
 
 UI\
   AIAssistantControl.xaml          MVVM view: layout, resources, DataTemplates (messages,

@@ -7,8 +7,16 @@ using Newtonsoft.Json.Linq;
 
 namespace AI.Assistant
 {
-    public static class SdkToolGenerator
+    /// <summary>
+    /// Auto-generates MCP tools from public static methods of a class (reflection).
+    /// Tool name = snake_case(method name). Parameters must be JSON-friendly:
+    /// string/bool/number/enum, string[], Dictionary&lt;string,object&gt;, JObject.
+    /// Descriptions come from the Hints dictionaries (core + ToolHints partial).
+    /// </summary>
+    public static partial class SdkToolGenerator
     {
+        private const int MaxParameters = 8;
+
         private static readonly HashSet<Type> SimpleTypes = new HashSet<Type>
         {
             typeof(string), typeof(bool),
@@ -16,51 +24,87 @@ namespace AI.Assistant
             typeof(double), typeof(float), typeof(decimal)
         };
 
-        private static readonly Dictionary<string, string> Hints = new Dictionary<string, string>(StringComparer.Ordinal)
+        private static Dictionary<string, string> _hints;
+        private static Dictionary<string, string> Hints
         {
-            ["GetBoardInfo"] = "Current PCB board: file name, component count, dimensions in mm/mils.",
-            ["ListComponents"] = "All PCB components: designator, comment, X/Y (mm), layer, rotation, description.",
-            ["ListNets"] = "All net names on the current PCB.",
-            ["ListLayers"] = "All layer names of the current PCB layer stack.",
-            ["ShowPcbComponent"] = "Find a component by designator and select + zoom to it on the PCB board.",
-            ["SelectComponents"] = "Select PCB components whose designator or comment matches a filter.",
-            ["ClearSelection"] = "Clear all selection on the PCB.",
-            ["ZoomToBoard"] = "Zoom to fit the whole PCB board.",
-            ["GetProjectSummary"] = "Project status: name, document counts, schematic/PCB component totals.",
-            ["GetProjectDocuments"] = "List project documents: name, full path, kind, is open.",
-            ["GetSchematicSheetCount"] = "Count schematic sheets in the current project.",
-            ["RunCommand"] = "Execute any Altium Designer command by its ID (e.g. 'PCB:Zoom', 'Action=Board').",
-            ["ShowMessage"] = "Show a message dialog in Altium Designer.",
-            ["GetCurrentProjectName"] = "Full path of the focused project file.",
-            ["GetCurrentDocumentName"] = "Full path of the focused document.",
-            ["StartPcbServer"] = "Start the PCB server (needed before PCB access).",
-            ["StartSchServer"] = "Start the schematic server (needed before SCH access).",
-            ["GetProjectPcbDocumentPath"] = "Full path of the first PCB document in the current project, or null if the project has no PCB.",
-            ["OpenDocument"] = "Open any project document by full path and bring it to front (kind auto-detected from extension).",
-            ["OpenPcbDocument"] = "Find the first PCB document of the current project and open it (call before PCB operations if no board is open).",
-            ["CreateProject"] = "Create a new PCB project (.PrjPcb) on disk and open it in Altium. Returns the project full path. directory may be empty to use the Documents folder.",
-            ["CreateSchematicSheet"] = "Create a new schematic sheet (.SchDoc) at fullPath, save it and add it to the current project. Call after create_project.",
-            ["CreatePcbDocument"] = "Create a new PCB document (.PcbDoc) at fullPath, save it and add it to the current project.",
-            ["CreatePcbLibrary"] = "Create a new PCB library (.PcbLib) at fullPath and open it.",
-            ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder ('C:\\...\\Project\\Sheet1.SchDoc')."
-        };
+            get
+            {
+                if (_hints == null)
+                {
+                    _hints = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["GetBoardInfo"] = "Current PCB board: file name, component count, dimensions in mm/mils. No arguments. Use to confirm a board is open before PCB work.",
+                        ["ListComponents"] = "All PCB components: designator, comment, X/Y (mm), layer, rotation, description. No arguments. Use to find designators before show_pcb_component/pcb_move_component.",
+                        ["ListNets"] = "All net names on the current PCB. No arguments.",
+                        ["ListLayers"] = "All layer names of the current PCB layer stack. No arguments.",
+                        ["ShowPcbComponent"] = "Find a component by designator and select + zoom to it on the PCB board (opens the board automatically). Example: {\"designator\": \"R1\"}.",
+                        ["SelectComponents"] = "Select PCB components whose designator or comment contains the filter substring (empty = select all). Example: {\"query\": \"STM32\"}.",
+                        ["ClearSelection"] = "Clear all selection on the PCB. No arguments.",
+                        ["ZoomToBoard"] = "Zoom to fit the whole PCB board. No arguments.",
+                        ["GetProjectSummary"] = "Project status: name, document counts, schematic/PCB component totals, server states. No arguments. Use first when the user asks about the project.",
+                        ["GetProjectDocuments"] = "List project documents: name, full path, kind (PCB/SCH/SCHLIB/...), is open. No arguments. ALWAYS call this (and get_current_project_name) before creating, opening or saving files to learn real names and paths - never invent them.",
+                        ["GetSchematicSheetCount"] = "Count schematic sheets in the current project. No arguments.",
+                        ["RunCommand"] = "Execute any Altium Designer command by its ID. Example: {\"cmdId\": \"PCB:Zoom\", \"cmdParams\": \"Action=Board\"}. Prefer dedicated tools over raw commands.",
+                        ["ShowMessage"] = "Show a message dialog in Altium Designer. Example: {\"text\": \"Done\", \"caption\": \"AI Assistant\"}.",
+                        ["GetCurrentProjectName"] = "Full path of the focused project file (or '(no project)'). No arguments. Use before create_* to avoid inventing a project path.",
+                        ["GetCurrentDocumentName"] = "Full path of the focused document (or '(no document)'). No arguments.",
+                        ["StartPcbServer"] = "Start the PCB server (needed before PCB access). No arguments. Normally not needed - other tools start it automatically.",
+                        ["StartSchServer"] = "Start the schematic server (needed before SCH access). No arguments. Normally not needed - other tools start it automatically.",
+                        ["GetProjectPcbDocumentPath"] = "Full path of the first PCB document in the current project, or null if the project has no PCB. No arguments.",
+                        ["OpenDocument"] = "Open any project document by full path and bring it to front (kind auto-detected from extension). Only use a full path returned by get_project_documents - invented paths fail. Example: {\"documentPath\": \"C:\\\\MyProj\\\\Sheet1.SchDoc\"}.",
+                        ["OpenPcbDocument"] = "Find the first PCB document of the current project and open it (call before PCB operations if no board is open). No arguments.",
+                        ["CreateProject"] = "Create a new PCB project (.PrjPcb) on disk and open it in Altium. Returns the project full path. directory may be empty to use the Documents folder. Example: {\"projectName\": \"MyBoard\", \"directory\": \"C:\\\\Projects\"}.",
+                        ["CreateSchematicSheet"] = "Create a new schematic sheet (.SchDoc) at fullPath, save it and add it to the current project. Call after create_project using the project folder from get_current_project_name. Example: {\"fullPath\": \"C:\\\\Projects\\\\MyBoard\\\\Sheet1.SchDoc\"}.",
+                        ["CreatePcbDocument"] = "Create a new PCB document (.PcbDoc) at fullPath, save it and add it to the current project. Example: {\"fullPath\": \"C:\\\\Projects\\\\MyBoard\\\\MyBoard.PcbDoc\"}.",
+                        ["CreatePcbLibrary"] = "Create a new PCB library (.PcbLib) at fullPath and open it. Example: {\"fullPath\": \"C:\\\\Projects\\\\MyBoard\\\\MyFootprints.PcbLib\"}.",
+                        ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder. Example: {\"fullPath\": \"C:\\\\MyProj\\\\Sheet1.SchDoc\"} or {} to just save."
+                    };
+                    AddToolHints(_hints);
+                }
+                return _hints;
+            }
+        }
+
+        static partial void AddToolHints(Dictionary<string, string> hints);
 
         private static readonly Dictionary<string, string> Categories = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["SchLib"] = "Libraries",
+            ["PcbLib"] = "Libraries",
+            ["Lib"] = "Libraries",
+            ["Footprint"] = "Libraries",
+            ["Sch"] = "Schematic",
             ["Pcb"] = "PCB",
-            ["Schematic"] = "Schematic",
+            ["Route"] = "Routing",
+            ["Rule"] = "Rules/DRC",
+            ["Drc"] = "Rules/DRC",
+            ["Bom"] = "BOM",
+            ["CmpDb"] = "Components DB",
+            ["Docs"] = "Documentation",
+            ["Web"] = "Web",
+            ["Datasheet"] = "Datasheets",
+            ["Pdf"] = "Datasheets",
+            ["Memory"] = "Agent",
+            ["Skill"] = "Agent",
             ["Project"] = "Project",
+            ["Compile"] = "Project",
             ["Document"] = "Document",
+            ["Eco"] = "Design ECO",
             ["Ui"] = "UI"
         };
 
-        public static void RegisterAltiumHelperTools()
+        /// <summary>Registers every public static method of <typeparamref name="T"/> as an MCP tool.</summary>
+        public static void RegisterClassTools<T>() { RegisterClassTools(typeof(T)); }
+
+        /// <summary>Registers every public static method of <paramref name="type"/> as an MCP tool.</summary>
+        public static void RegisterClassTools(Type type)
         {
-            foreach (MethodInfo m in typeof(AltiumHelper).GetMethods(BindingFlags.Public | BindingFlags.Static))
+            foreach (MethodInfo m in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
             {
                 if (m.IsSpecialName) continue;
+                if (m.DeclaringType != type) continue;
                 ParameterInfo[] ps = m.GetParameters();
-                if (ps.Length > 3) continue;
+                if (ps.Length > MaxParameters) continue;
                 if (ps.Any(p => p.ParameterType.IsByRef || !IsSimple(p.ParameterType)))
                     continue;
                 if (!IsSerializableReturnType(m.ReturnType))
@@ -77,10 +121,17 @@ namespace AI.Assistant
             }
         }
 
+        /// <summary>Legacy entry point: registers all AltiumHelper facade tools.</summary>
+        public static void RegisterAltiumHelperTools()
+        {
+            RegisterClassTools(typeof(AltiumHelper));
+        }
+
         private static string ResolveCategory(string methodName)
         {
-            foreach (var kvp in Categories)
-                if (methodName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
+            foreach (var kvp in Categories.OrderByDescending(k => k.Key.Length))
+                if (methodName.StartsWith(kvp.Key, StringComparison.OrdinalIgnoreCase) ||
+                    methodName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
                     return kvp.Value;
             return "Altium";
         }
@@ -108,7 +159,7 @@ namespace AI.Assistant
             {
                 ["call"] = new Dictionary<string, object>
                 {
-                    ["target"] = "AI.Assistant.AltiumHelper",
+                    ["target"] = m.DeclaringType.FullName,
                     ["method"] = m.Name,
                     ["args"] = callArgs
                 }
@@ -121,8 +172,8 @@ namespace AI.Assistant
             string baseText = Hints.TryGetValue(m.Name, out string hint) ? hint : "Altium.SDK helper.";
             string args = ps.Length == 0
                 ? "No arguments."
-                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + p.ParameterType.Name + ")"));
-            return $"{baseText} Calls AltiumHelper.{m.Name}(). {args}";
+                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + JsonTypeName(p.ParameterType) + (p.HasDefaultValue ? ", optional, default " + (p.DefaultValue ?? "null") : "") + ")"));
+            return $"{baseText} Calls {m.DeclaringType.Name}.{m.Name}(). {args}";
         }
 
         private static JObject BuildSchema(ParameterInfo[] ps)
@@ -134,7 +185,7 @@ namespace AI.Assistant
                 props[p.Name] = new JObject
                 {
                     ["type"] = JsonTypeName(p.ParameterType),
-                    ["description"] = p.Name + " (" + p.ParameterType.Name + ")"
+                    ["description"] = p.Name + (p.HasDefaultValue ? " (optional, default " + (p.DefaultValue ?? "null") + ")" : "")
                 };
                 if (!p.HasDefaultValue)
                     required.Add(p.Name);
@@ -149,7 +200,11 @@ namespace AI.Assistant
 
         private static bool IsSimple(Type t)
         {
-            return SimpleTypes.Contains(t) || t.IsEnum;
+            return SimpleTypes.Contains(t) || t.IsEnum
+                || t == typeof(string[])
+                || t == typeof(List<object>)
+                || t == typeof(Dictionary<string, object>)
+                || t == typeof(JObject);
         }
 
         private static bool IsSerializableReturnType(Type t)
@@ -171,6 +226,8 @@ namespace AI.Assistant
             if (t == typeof(string) || t.IsEnum) return "string";
             if (t == typeof(int) || t == typeof(long) || t == typeof(short) ||
                 t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return "number";
+            if (t == typeof(string[]) || t == typeof(List<object>)) return "array";
+            if (t == typeof(Dictionary<string, object>) || t == typeof(JObject)) return "object";
             return "string";
         }
 

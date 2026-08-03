@@ -12,6 +12,45 @@ namespace AI.Assistant
         public JObject InputSchema { get; set; }
         public Func<Dictionary<string, object>, string> Handler { get; set; }
 
+        /// <summary>MCP tool annotations (readOnlyHint / destructiveHint) inferred from the name.</summary>
+        public JObject Annotations
+        {
+            get
+            {
+                bool readOnly = IsReadOnlyName(Name);
+                return new JObject
+                {
+                    ["readOnlyHint"] = readOnly,
+                    ["destructiveHint"] = !readOnly && IsDestructiveName(Name),
+                    ["openWorldHint"] = Name != null && (Name.StartsWith("web_") || Name.StartsWith("docs_crawl"))
+                };
+            }
+        }
+
+        private static bool IsReadOnlyName(string n)
+        {
+            if (string.IsNullOrEmpty(n)) return false;
+            string[] prefixes = { "get_", "list_", "show_pcb", "find_", "count_", "docs_search", "docs_ask", "docs_status",
+                "web_search", "skill_", "memory_read", "bom_extract", "bom_validate", "bom_compare", "pcb_measure", "pcb_length",
+                "pcb_net", "pcb_get", "pcb_component", "pcb_unrouted", "pcb_bom", "sch_get", "sch_list", "sch_find", "sch_pin",
+                "cmp_db_query", "cmp_db_tables", "cmp_db_schema", "lib_info", "datasheet_", "design_health", "zoom_to_board",
+                "start_", "self_test", "capabilities" };
+            foreach (string p in prefixes)
+                if (n.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static bool IsDestructiveName(string n)
+        {
+            if (string.IsNullOrEmpty(n)) return false;
+            string[] markers = { "delete", "clear", "remove", "apply", "create", "move", "rotate", "flip",
+                "add_", "set_", "route_", "repour", "save", "insert", "update", "write", "place", "cleanup",
+                "prune", "run_command", "cmp_db_add", "memory_" };
+            foreach (string m in markers)
+                if (n.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
         public JObject ToJson()
         {
             var obj = new JObject
@@ -27,6 +66,7 @@ namespace AI.Assistant
             };
             if (!string.IsNullOrEmpty(Category))
                 obj["category"] = Category;
+            obj["annotations"] = Annotations;
             return obj;
         }
     }
@@ -88,7 +128,69 @@ namespace AI.Assistant
                 Handler = (args) => SdkInvoker.Run(args)
             });
 
+            RegisterTool(new MCPTool
+            {
+                Name = "eco_apply",
+                Description = "Apply a batch of design operations atomically (ECO). ops: JSON array of " +
+                    "{\"op\": \"<op_name>\", ...params}. dry_run=true validates without modifying the design. " +
+                    "stop_on_error=false continues after failures. Registered ops include sch_place_component, " +
+                    "sch_add_wire, sch_add_net_label, sch_add_power_port, sch_add_port, sch_add_junction, " +
+                    "sch_set_comment, sch_set_parameter, sch_set_designator, sch_move_component, " +
+                    "sch_rotate_component, sch_delete_component, pcb_move_component, pcb_rotate_component, " +
+                    "pcb_flip_component, pcb_add_track, pcb_add_via, pcb_add_polygon, pcb_delete_net_primitives. " +
+                    "Prefer batching many edits into one eco_apply call instead of many single tool calls.",
+                Category = "Design ECO",
+                InputSchema = new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["ops"] = new JObject { ["type"] = "string", ["description"] = "JSON array of op objects" },
+                        ["dry_run"] = new JObject { ["type"] = "boolean", ["description"] = "Validate only, no modifications" },
+                        ["stop_on_error"] = new JObject { ["type"] = "boolean", ["description"] = "Abort the batch on first error (default true)" }
+                    },
+                    ["required"] = new JArray("ops")
+                },
+                Handler = (args) =>
+                {
+                    string ops = args != null && args.ContainsKey("ops") ? args["ops"]?.ToString() : null;
+                    bool dry = args != null && args.ContainsKey("dry_run") && IsTrue(args["dry_run"]);
+                    bool stop = !(args != null && args.ContainsKey("stop_on_error")) || IsTrue(args["stop_on_error"]);
+                    var list = AltiumHelper.ParseOps(ops);
+                    if (list == null) return "Error: ops must be a JSON array of op objects.";
+                    return (string)MainThreadDispatcher.InvokeOrThrow(() => EcoEngine.ApplyBatch(list, dry, stop));
+                }
+            });
+
+            RegisterTool(new MCPTool
+            {
+                Name = "capabilities_list",
+                Description = "Detected Altium environment: version, running servers, available features. " +
+                    "Use to check which tool families are supported in this installation.",
+                Category = "Project",
+                InputSchema = new JObject { ["type"] = "object", ["properties"] = new JObject(), ["required"] = new JArray() },
+                Handler = (args) =>
+                {
+                    return (string)MainThreadDispatcher.InvokeOrThrow(() =>
+                    {
+                        var caps = CapabilityProbe.Snapshot();
+                        caps["RegisteredTools"] = GetAllTools().Count;
+                        caps["EcoOps"] = EcoEngine.OpNames();
+                        return DesignJson.ToJson(caps);
+                    });
+                }
+            });
+
             SdkToolGenerator.RegisterAltiumHelperTools();
+            SdkToolGenerator.RegisterClassTools(typeof(AgentSkills));
+            SdkToolGenerator.RegisterClassTools(typeof(AgentMemory));
+        }
+
+        private static bool IsTrue(object v)
+        {
+            if (v is bool b) return b;
+            bool parsed;
+            return v != null && bool.TryParse(v.ToString(), out parsed) && parsed;
         }
 
         public static void RegisterTool(MCPTool tool)

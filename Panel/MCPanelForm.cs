@@ -13,6 +13,7 @@ namespace AI.Assistant
 
         public MCPanelForm()
         {
+            MainThreadDispatcher.CaptureMainThread();
             InitializeComponent();
         }
 

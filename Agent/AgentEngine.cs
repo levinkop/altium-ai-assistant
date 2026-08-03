@@ -36,7 +36,34 @@ namespace AI.Assistant
             string context = AgentContext.Load();
             if (context != null)
                 prompt += "\n\n== Altium Designer domain context ==\n" + context;
+
+            string skills = AgentSkills.PromptSummary();
+            if (skills != null)
+                prompt += "\n\n== Agent skills (call skill_read(id) to load a workflow) ==\n" + skills;
+
+            prompt += "\n\n== Memory ==\nProject memory (memory_read/memory_append, scope=project) persists design decisions " +
+                "and user preferences across sessions. Read it before non-trivial design work; append important decisions.";
             return prompt;
+        }
+
+        /// <summary>
+        /// Keeps the conversation within a sane size: tool results older than the last
+        /// 8 messages are compacted to a short stub (the full data was already used).
+        /// </summary>
+        private static void CompactMessages(List<ChatMessage> messages)
+        {
+            const int keepRecent = 8;
+            const int stubLen = 400;
+            int toolCount = 0;
+            for (int i = messages.Count - 1; i >= 0; i--)
+            {
+                if (messages[i].Role != "tool") continue;
+                toolCount++;
+                if (toolCount <= keepRecent) continue;
+                string c = messages[i].Content;
+                if (!string.IsNullOrEmpty(c) && c.Length > stubLen)
+                    messages[i].Content = c.Substring(0, stubLen) + "... (compacted)";
+            }
         }
 
         private static string DefaultPrompt()
@@ -50,6 +77,8 @@ namespace AI.Assistant
                 "- Only call tools that are in the list above.\n" +
                 "- PLANNING: before starting any multi-step task (especially creating projects, schematic sheets, PCB documents, placing components or modifying the design), first output a short plan. Start the line with exactly @@PLAN@@ and list the steps, e.g.: @@PLAN@@1) create_project 'MyBoard' 2) create_schematic_sheet 'MyBoard\\Sheet1.SchDoc' 3) create_pcb_document 'MyBoard\\MyBoard.PcbDoc'. Then execute the steps with tools one by one.\n" +
                 "- CLARIFICATION: if the user's request is ambiguous (missing project name, paths, library references, values), ask one short clarifying question with the @@PLAN@@ prefix instead of guessing. Do not invent project names, file paths or component references.\n" +
+                "- PATHS AND NAMES: never invent file paths, project names, document names, designators or values. Before creating, opening or saving any file, call get_current_project_name and get_project_documents to learn the real project folder and document list, then use those exact paths. open_document fails for any path that did not come from a tool result; a path in your own reply text does not prove it exists.\n" +
+                "- ARGUMENTS: pass exactly the argument names described for each tool and use the example call in its description as a template. Do not rename arguments, do not guess argument names, and never pass values the tool schema does not define.\n" +
                 "- STOPPING: if the request cannot be fulfilled with the available tools (no open project, no open document, no matching library), say so plainly in one short sentence and stop. Do NOT keep calling tools or exploring the SDK.\n" +
                 "- SAVING: to save the current document use save_document. To save it into the project folder pass fullPath (use get_project_documents / get_current_document_name to learn the project folder first). If no document is open, say so and stop.\n" +
                 "- The low-level sdk_invoke tool is NOT available to you. Use only the listed dedicated tools.\n" +
@@ -108,6 +137,7 @@ namespace AI.Assistant
                 for (int i = 0; i < MaxIterations; i++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    CompactMessages(messages);
                     var result = await client.ChatAsync(messages, GetAgentTools(), ct);
                     if (result.Error != null)
                     {
@@ -139,6 +169,7 @@ namespace AI.Assistant
                         {
                             await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
                                 "If the previous result was insufficient, restate the request more specifically.)");
+                            CloseOutToolCalls(messages, msg);
                             return;
                         }
 
@@ -179,6 +210,27 @@ namespace AI.Assistant
             catch (Exception ex)
             {
                 await output(AgentOutput.Error + "Agent error: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Adds a well-formed 'tool' message for every tool call of the given assistant
+        /// message that has no response yet. The API requires each assistant 'tool_calls'
+        /// message to be followed by a 'tool' message per 'tool_call_id'; otherwise the
+        /// next request in the same session fails with HTTP 400.
+        /// </summary>
+        private static void CloseOutToolCalls(List<ChatMessage> messages, ChatMessage msg)
+        {
+            if (msg.ToolCalls == null) return;
+            foreach (var call in msg.ToolCalls)
+            {
+                if (messages.Exists(m => m.Role == "tool" && m.ToolCallId == call.Id)) continue;
+                messages.Add(new ChatMessage
+                {
+                    Role = "tool",
+                    ToolCallId = call.Id,
+                    Content = "Error: agent stopped before executing this call (repeated call with the same arguments)."
+                });
             }
         }
 

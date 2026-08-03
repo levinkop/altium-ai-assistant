@@ -93,10 +93,32 @@
     <Compile Include="Altium\AltiumHelper.Create.cs" />
     <Compile Include="Altium\AltiumHelper.Documents.cs" />
     <Compile Include="Altium\AltiumHelper.Pcb.cs" />
+    <Compile Include="Altium\AltiumHelper.PcbRead.cs" />
+    <Compile Include="Altium\AltiumHelper.PcbEdit.cs" />
+    <Compile Include="Altium\AltiumHelper.Rules.cs" />
+    <Compile Include="Altium\AltiumHelper.Route.cs" />
     <Compile Include="Altium\AltiumHelper.Ui.cs" />
+    <Compile Include="Altium\AltiumHelper.Sch.cs" />
+    <Compile Include="Altium\AltiumHelper.SchEdit.cs" />
+    <Compile Include="Altium\AltiumHelper.SchAudit.cs" />
+    <Compile Include="Altium\AltiumHelper.Qa.cs" />
+    <Compile Include="Altium\AltiumHelper.Compile.cs" />
+    <Compile Include="Altium\AltiumHelper.Lib.cs" />
+    <Compile Include="Altium\AltiumHelper.Bom.cs" />
+    <Compile Include="Altium\AltiumHelper.CmpDb.cs" />
+    <Compile Include="Altium\AltiumHelper.Docs.cs" />
+    <Compile Include="Altium\AltiumHelper.Web.cs" />
     <Compile Include="Altium\AltiumDocs.cs" />
     <Compile Include="Altium\SdkInvoker.cs" />
     <Compile Include="Altium\SdkToolGenerator.cs" />
+    <Compile Include="Altium\SdkToolHints.cs" />
+    <Compile Include="Sdk\MainThreadDispatcher.cs" />
+    <Compile Include="Sdk\CapabilityProbe.cs" />
+    <Compile Include="Design\DesignJson.cs" />
+    <Compile Include="Design\EcoEngine.cs" />
+    <Compile Include="Design\FootprintGenerator.cs" />
+    <Compile Include="Agent\AgentSkills.cs" />
+    <Compile Include="Agent\AgentMemory.cs" />
     <Compile Include="Agent\CommandExecutor.cs" />
     <Compile Include="Agent\LLMClient.cs" />
     <Compile Include="Agent\AgentEngine.cs" />
@@ -147,6 +169,9 @@
     <None Include="LICENSE">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="Skills\*.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
@@ -161,6 +186,8 @@
       copy /Y "$(ProjectDir)LICENSE" "$(ExtensionDeployDir)\LICENSE" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
       copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
+      if not exist "$(ExtensionDeployDir)\Skills" mkdir "$(ExtensionDeployDir)\Skills" 2&gt;nul
+      copy /Y "$(ProjectDir)Skills\*.md" "$(ExtensionDeployDir)\Skills\" 2&gt;nul
       if errorlevel 1 exit /b 0
     </PostBuildEvent>
   </PropertyGroup>
