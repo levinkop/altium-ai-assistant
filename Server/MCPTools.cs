@@ -54,7 +54,7 @@ namespace AI.Assistant
                     "- listRefs: true - list stored reference ids\n\n" +
                     "Nested argument specs: an argument may be {\"$ref\":\"id\"} or {\"$call\":{\"target\":\"PCB.TObjectSet\",\"method\":\"ctor\",\"args\":[\"eComponentObject\"]}}.\n" +
                     "Enums are matched by member name (case-insensitive). Numbers convert to the parameter type.\n\n" +
-                    "Results: primitives/enums/dates are returned as JSON; arrays and dictionaries are expanded (max 100 items); any other SDK object is stored as a reference and returned as {\"__type\":..., \"__ref\":\"<id>\", \"__value\":\"<ToString()>\"} for navigation in follow-up calls.\n\n" +
+                    "Results: primitives/enums/dates are returned as JSON; arrays and dictionaries are expanded (max 100 items); any other SDK object is stored as a reference and returned as {\"__type\":..., \"__ref\":\"<id>\", \"__value\":\"<ToString()>\"} for navigation in follow-up calls. Generic COM objects (System.__ComObject, e.g. raw DXP project/board objects) cannot be inspected and are returned as an informational note without a __ref - use a concrete SDK root/type or the dedicated helpers instead.\n\n" +
                     "Examples:\n" +
                     "  Board file name:               {\"root\":\"Board\",\"property\":\"FileName\"}\n" +
                     "  Create board iterator:         {\"root\":\"Board\",\"call\":{\"method\":\"BoardIterator_Create\"},\"id\":\"it\"}\n" +
@@ -62,10 +62,9 @@ namespace AI.Assistant
                     "  Run a PCB command:             {\"call\":{\"target\":\"DXP.Utils\",\"method\":\"RunCommand\",\"args\":[\"PCB:Zoom\",\"Action=Board\"]}}\n" +
                     "  Zoom full board helper:        {\"call\":{\"target\":\"AI.Assistant.AltiumHelper\",\"method\":\"ZoomToBoard\"}}\n\n" +
                     "Ready-made helpers in AI.Assistant.AltiumHelper (prefer these for common tasks instead of low-level navigation):\n" +
-                    "  ShowSchematicComponent(designator) - find and highlight a component on the schematic (e.g. args:[\"C5\"])\n" +
-                    "  GetBoardInfo() / ListComponents() / ListNets() / ListLayers() / ListSchematicComponents() / GetProjectSummary()\n" +
+                    "  GetBoardInfo() / ListComponents() / ListNets() / ListLayers() / GetProjectSummary()\n" +
                     "  SelectComponents(filter) / ClearSelection() / ZoomToBoard() / RunCommand(id, params) / ShowMessage(text, caption)\n" +
-                    "  e.g. {\"call\":{\"target\":\"AI.Assistant.AltiumHelper\",\"method\":\"ShowSchematicComponent\",\"args\":[\"C5\"]}}\n\n" +
+                    "  e.g. {\"call\":{\"target\":\"AI.Assistant.AltiumHelper\",\"method\":\"ZoomToBoard\"}}\n\n" +
                     "Note: calls are marshalled to Altium's main thread automatically. Modifications may need PCBServer.PreProcess/PostProcess and board.GraphicallyInvalidate().",
                 InputSchema = new JObject
                 {

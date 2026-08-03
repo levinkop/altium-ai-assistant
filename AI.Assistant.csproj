@@ -24,7 +24,7 @@
     <DefineConstants>DEBUG;TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
-    <PlatformTarget>x64</PlatformTarget>
+    <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|Any CPU' ">
     <DebugType>pdbonly</DebugType>
@@ -33,17 +33,32 @@
     <DefineConstants>TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
-    <PlatformTarget>x64</PlatformTarget>
+    <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
     <ExtensionDeployDir>C:\ProgramData\Altium\AD21-AMF-Rezonit {BD235F88-4B99-480F-B98E-5C385B21F8B7}\Extensions\AI.Assistant</ExtensionDeployDir>
+    <!-- Folder with the Altium Designer .NET SDK assemblies. Override with -p:AltiumSDKPath=... -->
+    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">C:\Program Files\Altium\AD21\System</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Altium.SDK, Version=1.0.6822.25970, Culture=neutral, PublicKeyToken=51600b9dd346ed18, processorArchitecture=MSIL">
-      <SpecificVersion>True</SpecificVersion>
-      <HintPath>SDK\Altium.SDK.dll</HintPath>
-      <Private>True</Private>
+    <Reference Include="Altium.SDK.Interfaces">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>$(AltiumSDKPath)\Altium.SDK.Interfaces.dll</HintPath>
+      <Private>False</Private>
+      <!-- 'SDKInterfaces' alias lets code disambiguate PCB.TObjectSet, which is also
+           declared by Altium.Edp.Classes with the same full name. -->
+      <Aliases>global,SDKInterfaces</Aliases>
+    </Reference>
+    <Reference Include="Altium.Dxp.Classes">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Classes.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Altium.Dxp.Interfaces">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
@@ -66,7 +81,7 @@
     <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Main\Main.cs" />
+    <Compile Include="Main.cs" />
     <Compile Include="Panel\Commands.cs" />
     <Compile Include="Panel\MCPanel.cs" />
     <Compile Include="Server\MCPSettings.cs" />
@@ -78,7 +93,6 @@
     <Compile Include="Altium\AltiumHelper.Create.cs" />
     <Compile Include="Altium\AltiumHelper.Documents.cs" />
     <Compile Include="Altium\AltiumHelper.Pcb.cs" />
-    <Compile Include="Altium\AltiumHelper.Schematic.cs" />
     <Compile Include="Altium\AltiumHelper.Ui.cs" />
     <Compile Include="Altium\AltiumDocs.cs" />
     <Compile Include="Altium\SdkInvoker.cs" />
@@ -92,23 +106,24 @@
     <Compile Include="Panel\MCPanelForm.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Agent\AgentSettingsForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
+    <Compile Include="Agent\AgentSettingsForm.cs" />
+    <Compile Include="Shared\JsonUtil.cs" />
+    <Compile Include="Shared\AgentFileLocator.cs" />
     <Compile Include="UI\AgentProviderSource.cs" />
     <Compile Include="UI\AIAssistantControl.cs" />
-    <Compile Include="UI\AIAssistantControl.Theme.cs" />
-    <Compile Include="UI\AIAssistantControl.Sessions.cs" />
-    <Compile Include="UI\AIAssistantControl.Input.cs" />
-    <Compile Include="UI\AIAssistantControl.Reasoning.cs" />
-    <Compile Include="UI\AIAssistantControl.Output.cs" />
-    <Compile Include="UI\AIAssistantControl.Agents.cs" />
-    <Compile Include="UI\AIAssistantControl.Buttons.cs" />
+    <Compile Include="UI\Behaviors\Behaviors.cs" />
+    <Compile Include="UI\ViewModels\ViewModelBase.cs" />
+    <Compile Include="UI\ViewModels\Items.cs" />
+    <Compile Include="UI\ViewModels\SessionViewModel.cs" />
+    <Compile Include="UI\ViewModels\AIAssistantViewModel.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="UI\AIAssistantControl.xaml">
       <LogicalName>AI.Assistant.UI.AIAssistantControl.xaml</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Agent\AgentSettingsForm.xaml">
+      <LogicalName>AI.Assistant.Agent.AgentSettingsForm.xaml</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
@@ -129,6 +144,9 @@
     </None>
     <None Include="App.config" />
     <None Include="packages.config" />
+    <None Include="LICENSE">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
@@ -140,8 +158,8 @@
       copy /Y "$(ProjectDir)agents.json" "$(ExtensionDeployDir)\agents.json" 2&gt;nul
       copy /Y "$(ProjectDir)AltiumContext.md" "$(ExtensionDeployDir)\AltiumContext.md" 2&gt;nul
       copy /Y "$(ProjectDir)system_prompt.md" "$(ExtensionDeployDir)\system_prompt.md" 2&gt;nul
+      copy /Y "$(ProjectDir)LICENSE" "$(ExtensionDeployDir)\LICENSE" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
-      copy /Y "$(TargetDir)Altium.SDK.dll" "$(ExtensionDeployDir)\Altium.SDK.dll" 2&gt;nul
       copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
       if errorlevel 1 exit /b 0
     </PostBuildEvent>

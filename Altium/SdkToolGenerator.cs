@@ -22,8 +22,6 @@ namespace AI.Assistant
             ["ListComponents"] = "All PCB components: designator, comment, X/Y (mm), layer, rotation, description.",
             ["ListNets"] = "All net names on the current PCB.",
             ["ListLayers"] = "All layer names of the current PCB layer stack.",
-            ["ListSchematicComponents"] = "All schematic components across all project sheets: designator, lib reference, document.",
-            ["ShowSchematicComponent"] = "Find a component by designator and open/highlight/zoom to it in the schematic.",
             ["ShowPcbComponent"] = "Find a component by designator and select + zoom to it on the PCB board.",
             ["SelectComponents"] = "Select PCB components whose designator or comment matches a filter.",
             ["ClearSelection"] = "Clear all selection on the PCB.",
@@ -31,7 +29,6 @@ namespace AI.Assistant
             ["GetProjectSummary"] = "Project status: name, document counts, schematic/PCB component totals.",
             ["GetProjectDocuments"] = "List project documents: name, full path, kind, is open.",
             ["GetSchematicSheetCount"] = "Count schematic sheets in the current project.",
-            ["GetSchComponentCount"] = "Total schematic component count in the current project.",
             ["RunCommand"] = "Execute any Altium Designer command by its ID (e.g. 'PCB:Zoom', 'Action=Board').",
             ["ShowMessage"] = "Show a message dialog in Altium Designer.",
             ["GetCurrentProjectName"] = "Full path of the focused project file.",
@@ -44,10 +41,8 @@ namespace AI.Assistant
             ["CreateProject"] = "Create a new PCB project (.PrjPcb) on disk and open it in Altium. Returns the project full path. directory may be empty to use the Documents folder.",
             ["CreateSchematicSheet"] = "Create a new schematic sheet (.SchDoc) at fullPath, save it and add it to the current project. Call after create_project.",
             ["CreatePcbDocument"] = "Create a new PCB document (.PcbDoc) at fullPath, save it and add it to the current project.",
-            ["CreateSchLibrary"] = "Create a new schematic library (.SchLib) at fullPath and open it.",
             ["CreatePcbLibrary"] = "Create a new PCB library (.PcbLib) at fullPath and open it.",
-            ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder ('C:\\...\\Project\\Sheet1.SchDoc').",
-            ["PlaceSchematicComponent"] = "Place a component from an installed library onto the currently open schematic sheet. libReference is the library reference (e.g. 'RES'), libraryName the installed library name, locationMm 'x,y' in mm."
+            ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder ('C:\\...\\Project\\Sheet1.SchDoc')."
         };
 
         private static readonly Dictionary<string, string> Categories = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -68,22 +63,24 @@ namespace AI.Assistant
                 if (ps.Length > 3) continue;
                 if (ps.Any(p => p.ParameterType.IsByRef || !IsSimple(p.ParameterType)))
                     continue;
+                if (!IsSerializableReturnType(m.ReturnType))
+                    continue;
 
                 MCPToolRegistry.RegisterTool(new MCPTool
                 {
                     Name = ToSnake(m.Name),
                     Description = BuildDescription(m, ps),
-                    Category = ResolveCategory(m.DeclaringType.Name),
+                    Category = ResolveCategory(m.Name),
                     InputSchema = BuildSchema(ps),
                     Handler = (args) => InvokeHelper(m, ps, args)
                 });
             }
         }
 
-        private static string ResolveCategory(string declaringTypeName)
+        private static string ResolveCategory(string methodName)
         {
             foreach (var kvp in Categories)
-                if (declaringTypeName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (methodName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
                     return kvp.Value;
             return "Altium";
         }
@@ -94,11 +91,17 @@ namespace AI.Assistant
             foreach (ParameterInfo p in ps)
             {
                 if (args != null && args.ContainsKey(p.Name) && args[p.Name] != null)
+                {
                     callArgs.Add(args[p.Name]);
+                }
                 else if (p.HasDefaultValue)
+                {
                     callArgs.Add(p.DefaultValue);
+                }
                 else
-                    callArgs.Add(null);
+                {
+                    return "Error: missing required argument '" + p.Name + "' for " + m.Name;
+                }
             }
 
             var payload = new Dictionary<string, object>
@@ -147,6 +150,19 @@ namespace AI.Assistant
         private static bool IsSimple(Type t)
         {
             return SimpleTypes.Contains(t) || t.IsEnum;
+        }
+
+        private static bool IsSerializableReturnType(Type t)
+        {
+            if (t == typeof(void) || t == typeof(string) || t == typeof(bool))
+                return true;
+            if (t.IsEnum)
+                return true;
+            if (t.IsPrimitive || t == typeof(decimal))
+                return true;
+            return t == typeof(Dictionary<string, object>)
+                || t == typeof(List<Dictionary<string, object>>)
+                || t == typeof(List<string>);
         }
 
         private static string JsonTypeName(Type t)

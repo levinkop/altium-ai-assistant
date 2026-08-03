@@ -79,9 +79,7 @@ namespace AI.Assistant
             try
             {
                 string url = profile.Base.TrimEnd('/') + "/chat/completions";
-                bool isLocal = profile.Base != null &&
-                    (profile.Base.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     profile.Base.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool isLocal = AgentProfile.IsLocalUrl(profile.Base);
                 var body = new JObject
                 {
                     ["model"] = profile.Model,
@@ -122,94 +120,90 @@ namespace AI.Assistant
 
                 Log("req -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
 
-                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                HttpResult call = await PostWithRetryAsync(url, body, req =>
                 {
-                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     if (!string.IsNullOrEmpty(profile.Key))
                         req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + profile.Key);
+                }, ct).ConfigureAwait(false);
 
-                    HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
+                if (call.Error != null)
+                {
+                    string error = call.Error;
+                    string models = await TryListLocalModelsAsync(profile.Base).ConfigureAwait(false);
+                    if (models != null)
+                        error += "\nAvailable local models: " + models;
+                    return new LLMChatResult { Error = error };
+                }
+
+                var json = JObject.Parse(call.Raw);
+                var choice = json["choices"]?[0];
+                if (choice == null)
+                    return new LLMChatResult { Error = "No choices in LLM response" };
+
+                var message = choice["message"];
+                if (message == null)
+                    return new LLMChatResult { Error = "No message in LLM response" };
+
+                string content = message["content"]?.Value<string>() ?? "";
+                if (string.IsNullOrWhiteSpace(content))
+                {
+                    string reasoning = message["reasoning_content"]?.Value<string>() ?? "";
+                    if (!string.IsNullOrWhiteSpace(reasoning))
+                        content = reasoning;
+                }
+
+                var result = new ChatMessage
+                {
+                    Role = message["role"]?.Value<string>() ?? "assistant",
+                    Content = content
+                };
+
+                if (message["tool_calls"] is JArray calls && calls.Count > 0)
+                {
+                    result.ToolCalls = new List<ToolCallInfo>();
+                    int n = 0;
+                    foreach (var tc in calls)
                     {
-                        string error = $"HTTP {(int)resp.StatusCode}: {Truncate(raw, 400)}";
-                        string models = await TryListLocalModelsAsync(profile.Base).ConfigureAwait(false);
-                        if (models != null)
-                            error += "\nAvailable local models: " + models;
-                        Log("error " + error);
-                        return new LLMChatResult { Error = error };
-                    }
-
-                    var json = JObject.Parse(raw);
-                    var choice = json["choices"]?[0];
-                    if (choice == null)
-                        return new LLMChatResult { Error = "No choices in LLM response" };
-
-                    var message = choice["message"];
-                    if (message == null)
-                        return new LLMChatResult { Error = "No message in LLM response" };
-
-                    string content = message["content"]?.Value<string>() ?? "";
-                    if (string.IsNullOrWhiteSpace(content))
-                    {
-                        string reasoning = message["reasoning_content"]?.Value<string>() ?? "";
-                        if (!string.IsNullOrWhiteSpace(reasoning))
-                            content = reasoning;
-                    }
-
-                    var result = new ChatMessage
-                    {
-                        Role = message["role"]?.Value<string>() ?? "assistant",
-                        Content = content
-                    };
-
-                    if (message["tool_calls"] is JArray calls && calls.Count > 0)
-                    {
-                        result.ToolCalls = new List<ToolCallInfo>();
-                        int n = 0;
-                        foreach (var tc in calls)
+                        JToken argsTok = tc["function"]?["arguments"];
+                        string args = null;
+                        if (argsTok != null)
+                            args = argsTok.Type == JTokenType.String
+                                ? argsTok.Value<string>()
+                                : argsTok.ToString(Formatting.None);
+                        string name = tc["function"]?["name"]?.Value<string>();
+                        string id = tc["id"]?.Value<string>();
+                        if (string.IsNullOrEmpty(id))
+                            id = "call_" + n;
+                        result.ToolCalls.Add(new ToolCallInfo
                         {
-                            JToken argsTok = tc["function"]?["arguments"];
-                            string args = null;
-                            if (argsTok != null)
-                                args = argsTok.Type == JTokenType.String
-                                    ? argsTok.Value<string>()
-                                    : argsTok.ToString(Formatting.None);
-                            string name = tc["function"]?["name"]?.Value<string>();
-                            string id = tc["id"]?.Value<string>();
-                            if (string.IsNullOrEmpty(id))
-                                id = "call_" + n;
-                            result.ToolCalls.Add(new ToolCallInfo
-                            {
-                                Id = id,
-                                FunctionName = name,
-                                FunctionArguments = args
-                            });
-                            n++;
-                            Log("tool_call " + name + "(" + Truncate(args ?? "", 300) + ")");
-                        }
+                            Id = id,
+                            FunctionName = name,
+                            FunctionArguments = args
+                        });
+                        n++;
+                        Log("tool_call " + name + "(" + Truncate(args ?? "", 300) + ")");
                     }
-                    else if (string.IsNullOrEmpty(result.Content))
+                }
+                else if (string.IsNullOrEmpty(result.Content))
+                {
+                    Log("response empty (no content, no tool_calls)");
+                }
+                else
+                {
+                    var extracted = TryExtractToolCalls(result.Content, tools);
+                    if (extracted.Count > 0)
                     {
-                        Log("response empty (no content, no tool_calls)");
+                        result.ToolCalls = extracted;
+                        foreach (var tc in extracted)
+                            Log("tool_call(fallback) " + tc.FunctionName + "(" + Truncate(tc.FunctionArguments ?? "", 300) + ")");
                     }
                     else
                     {
-                        var extracted = TryExtractToolCalls(result.Content, tools);
-                        if (extracted.Count > 0)
-                        {
-                            result.ToolCalls = extracted;
-                            foreach (var tc in extracted)
-                                Log("tool_call(fallback) " + tc.FunctionName + "(" + Truncate(tc.FunctionArguments ?? "", 300) + ")");
-                        }
-                        else
-                        {
-                            Log("response text len=" + result.Content.Length);
-                        }
+                        Log("response text len=" + result.Content.Length);
                     }
-
-                    return new LLMChatResult { Message = result };
                 }
+
+                return new LLMChatResult { Message = result };
             }
             catch (OperationCanceledException)
             {
@@ -304,43 +298,40 @@ namespace AI.Assistant
                     body["tool_choice"] = new JObject { ["type"] = "auto" };
                 }
 
-                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                HttpResult call = await PostWithRetryAsync(url, body, req =>
                 {
-                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     if (!string.IsNullOrEmpty(profile.Key))
                         req.Headers.TryAddWithoutValidation("x-api-key", profile.Key);
                     req.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+                }, ct).ConfigureAwait(false);
 
-                    HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
-                        return new LLMChatResult { Error = $"HTTP {(int)resp.StatusCode}: {Truncate(raw, 400)}" };
+                if (call.Error != null)
+                    return new LLMChatResult { Error = call.Error };
 
-                    var json = JObject.Parse(raw);
-                    var result = new ChatMessage { Role = "assistant", Content = "" };
-                    if (json["content"] is JArray blocks2)
+                var json = JObject.Parse(call.Raw);
+                var result = new ChatMessage { Role = "assistant", Content = "" };
+                if (json["content"] is JArray blocks2)
+                {
+                    var tcs = new List<ToolCallInfo>();
+                    foreach (var b in blocks2)
                     {
-                        var tcs = new List<ToolCallInfo>();
-                        foreach (var b in blocks2)
+                        string type = b["type"]?.Value<string>();
+                        if (type == "text")
+                            result.Content += b["text"]?.Value<string>() ?? "";
+                        else if (type == "tool_use")
                         {
-                            string type = b["type"]?.Value<string>();
-                            if (type == "text")
-                                result.Content += b["text"]?.Value<string>() ?? "";
-                            else if (type == "tool_use")
+                            tcs.Add(new ToolCallInfo
                             {
-                                tcs.Add(new ToolCallInfo
-                                {
-                                    Id = b["id"]?.Value<string>(),
-                                    FunctionName = b["name"]?.Value<string>(),
-                                    FunctionArguments = b["input"]?.ToString(Formatting.None) ?? "{}"
-                                });
-                            }
+                                Id = b["id"]?.Value<string>(),
+                                FunctionName = b["name"]?.Value<string>(),
+                                FunctionArguments = b["input"]?.ToString(Formatting.None) ?? "{}"
+                            });
                         }
-                        if (tcs.Count > 0)
-                            result.ToolCalls = tcs;
                     }
-                    return new LLMChatResult { Message = result };
+                    if (tcs.Count > 0)
+                        result.ToolCalls = tcs;
                 }
+                return new LLMChatResult { Message = result };
             }
             catch (OperationCanceledException)
             {
@@ -349,6 +340,52 @@ namespace AI.Assistant
             catch (Exception ex)
             {
                 return new LLMChatResult { Error = ex.Message };
+            }
+        }
+
+        private sealed class HttpResult
+        {
+            public string Raw { get; set; }
+            public string Error { get; set; }
+        }
+
+        /// <summary>
+        /// POSTs a JSON body to the given URL, retrying transient HTTP failures
+        /// (5xx / 429) up to 3 times with a short backoff. Returns the raw response
+        /// body or an error description. Shared by the OpenAI and Anthropic clients.
+        /// </summary>
+        private static async Task<HttpResult> PostWithRetryAsync(
+            string url, JObject body, Action<HttpRequestMessage> configure, CancellationToken ct)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                string raw;
+                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                    configure?.Invoke(req);
+                    HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+                    raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                    if (resp.IsSuccessStatusCode)
+                        return new HttpResult { Raw = raw };
+
+                    int code = (int)resp.StatusCode;
+                    bool transient = code >= 500 || code == 429;
+                    if (transient && attempt < 3)
+                    {
+                        Log("retry " + attempt + " after HTTP " + code);
+                    }
+                    else
+                    {
+                        string error = $"HTTP {code}: {Truncate(raw, 400)}";
+                        if (transient)
+                            error += " (retried " + attempt + " times)";
+                        Log("error " + error);
+                        return new HttpResult { Error = error };
+                    }
+                }
+                await Task.Delay(attempt * 1000, ct).ConfigureAwait(false);
             }
         }
 
@@ -361,10 +398,7 @@ namespace AI.Assistant
         {
             try
             {
-                bool isLocal = baseUrl != null &&
-                    (baseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     baseUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (!isLocal) return null;
+                if (!AgentProfile.IsLocalUrl(baseUrl)) return null;
 
                 string url = baseUrl.TrimEnd('/') + "/models";
                 HttpResponseMessage resp = await _http.GetAsync(url).ConfigureAwait(false);

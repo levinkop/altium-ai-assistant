@@ -5,7 +5,6 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -20,8 +19,8 @@ namespace AI.Assistant
         private Thread _serverThread;
         private volatile bool _running;
         private readonly ConcurrentDictionary<string, SseClient> _sseClients = new ConcurrentDictionary<string, SseClient>();
-        private readonly ConcurrentQueue<JObject> _outgoingMessages = new ConcurrentQueue<JObject>();
         private string _serverUrl;
+        private bool _shutdownHooked;
 
         private MCPServer() { }
 
@@ -33,6 +32,13 @@ namespace AI.Assistant
         {
             Port = MCPSettings.Port;
             _serverUrl = $"http://localhost:{Port}/";
+
+            // Clean shutdown on Altium exit: close the listener and all SSE streams.
+            if (!_shutdownHooked)
+            {
+                _shutdownHooked = true;
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => Stop();
+            }
         }
 
         public void Start()
@@ -70,57 +76,57 @@ namespace AI.Assistant
             try { _listener?.Stop(); } catch { }
             try { _listener?.Close(); } catch { }
 
-            foreach (var kvp in _sseClients)
-            {
-                try { kvp.Value.Writer.Dispose(); } catch { }
-            }
+            // Do NOT dispose the SSE writers here: each SSE thread owns its writer and
+            // disposes it in its own finally block once the loop sees _running == false.
+            // Disposing from this thread would race with in-flight writes on that stream.
             _sseClients.Clear();
 
             Log("MCP Server stopped");
         }
 
+        /// <summary>
+        /// Enqueues a server-initiated message to a specific SSE client.
+        /// </summary>
+        public void SendToClient(string clientId, JObject message)
+        {
+            if (message == null || clientId == null) return;
+            if (_sseClients.TryGetValue(clientId, out SseClient client))
+                client.Outgoing.Enqueue(message);
+        }
+
+        /// <summary>Enqueues a message to all connected SSE clients.</summary>
+        public void Broadcast(JObject message)
+        {
+            if (message == null) return;
+            foreach (var kvp in _sseClients)
+                kvp.Value.Outgoing.Enqueue(message);
+        }
+
+        /// <summary>
+        /// Accept loop. Each request is handed to the thread pool so a long-lived SSE
+        /// connection never blocks the listener. When the listener is stopped, the
+        /// pending GetContext throws and the loop exits.
+        /// </summary>
         private void ListenLoop()
         {
             while (_running)
             {
+                HttpListenerContext ctx;
                 try
                 {
-                    IAsyncResult result = _listener.BeginGetContext(HandleRequest, null);
-                    WaitHandle waitHandle = result.AsyncWaitHandle;
-                    try
-                    {
-                        if (!waitHandle.WaitOne(1000))
-                            continue;
-
-                        if (_listener.IsListening)
-                        {
-                            HttpListenerContext ctx = _listener.EndGetContext(result);
-                            ProcessRequest(ctx);
-                        }
-                    }
-                    finally
-                    {
-                        waitHandle.Close();
-                    }
+                    ctx = _listener.GetContext();
                 }
                 catch (ObjectDisposedException) { break; }
                 catch (HttpListenerException) { break; }
                 catch (Exception ex)
                 {
                     Log($"Listen error: {ex.Message}");
+                    continue;
                 }
-            }
-        }
+                if (ctx == null) continue;
 
-        private void HandleRequest(IAsyncResult ar)
-        {
-            try
-            {
-                if (!_listener.IsListening) return;
-                HttpListenerContext ctx = _listener.EndGetContext(ar);
-                ProcessRequest(ctx);
+                ThreadPool.QueueUserWorkItem(_ => ProcessRequest(ctx));
             }
-            catch { }
         }
 
         private void ProcessRequest(HttpListenerContext ctx)
@@ -143,7 +149,7 @@ namespace AI.Assistant
 
                 if (path == "" && method == "GET")
                 {
-                    HandleSseConnection(ctx, legacy: false);
+                    HandleSseConnection(ctx, legacy: true);
                 }
                 else if (path == "" && method == "POST")
                 {
@@ -151,7 +157,7 @@ namespace AI.Assistant
                 }
                 else if (path == "/sse" && method == "GET")
                 {
-                    HandleSseConnection(ctx, legacy: true);
+                    HandleSseConnection(ctx, legacy: false);
                 }
                 else if ((path == "/sse" || path == "/messages") && method == "POST")
                 {
@@ -188,28 +194,43 @@ namespace AI.Assistant
             ctx.Response.StatusCode = 200;
 
             Stream outputStream = ctx.Response.OutputStream;
-            var writer = new StreamWriter(outputStream, Encoding.UTF8);
+            var writer = new StreamWriter(outputStream, Encoding.UTF8) { AutoFlush = false };
 
-            var client = new SseClient { Id = clientId, Writer = writer, Stream = outputStream };
+            var client = new SseClient { Id = clientId, Writer = writer, Outgoing = new ConcurrentQueue<JObject>() };
             _sseClients.TryAdd(clientId, client);
 
             Log($"SSE client connected: {clientId}");
 
-            if (legacy)
-                SendSseEvent(writer, "endpoint", $"/messages?sessionId={clientId}");
-
             try
             {
-                byte[] buffer = new byte[1024];
-                while (_running && ctx.Response.OutputStream.CanWrite)
-                {
-                    Thread.Sleep(500);
+                // Announce the message endpoint immediately so the client sees the
+                // handshake and the HTTP response headers are flushed to the wire.
+                SendSseEvent(writer, "endpoint", $"/messages?sessionId={clientId}");
+                if (legacy)
+                    SendSseEvent(writer, "hello", "connected");
+                writer.Flush();
 
-                    if (_outgoingMessages.TryDequeue(out JObject msg))
+                DateTime lastKeepAlive = DateTime.UtcNow;
+                while (_running)
+                {
+                    bool wrote = false;
+                    while (client.Outgoing.TryDequeue(out JObject msg))
                     {
-                        string data = msg.ToString(Formatting.None);
-                        SendSseEvent(writer, "message", data);
+                        SendSseEvent(writer, "message", msg.ToString(Formatting.None));
+                        wrote = true;
                     }
+                    if (wrote)
+                    {
+                        writer.Flush();
+                        lastKeepAlive = DateTime.UtcNow;
+                    }
+                    else if ((DateTime.UtcNow - lastKeepAlive).TotalSeconds >= 15)
+                    {
+                        writer.Write(": keep-alive\n\n");
+                        writer.Flush();
+                        lastKeepAlive = DateTime.UtcNow;
+                    }
+                    Thread.Sleep(200);
                 }
             }
             catch { }
@@ -221,13 +242,12 @@ namespace AI.Assistant
             }
         }
 
-        private void SendSseEvent(StreamWriter writer, string eventType, string data)
+        private static void SendSseEvent(StreamWriter writer, string eventType, string data)
         {
             try
             {
                 writer.Write($"event: {eventType}\n");
                 writer.Write($"data: {data}\n\n");
-                writer.Flush();
             }
             catch { }
         }
@@ -348,14 +368,7 @@ namespace AI.Assistant
 
             try
             {
-                var argsDict = new Dictionary<string, object>();
-                if (arguments is JObject obj)
-                {
-                    foreach (var prop in obj.Properties())
-                    {
-                        argsDict[prop.Name] = ConvertJTokenToObject(prop.Value);
-                    }
-                }
+                Dictionary<string, object> argsDict = JsonUtil.ToDictionary(arguments);
 
                 string result = tool.Handler(argsDict);
                 return CreateResultResponse(id, new JObject
@@ -469,28 +482,6 @@ namespace AI.Assistant
             ctx.Response.Close();
         }
 
-        private object ConvertJTokenToObject(JToken token)
-        {
-            switch (token.Type)
-            {
-                case JTokenType.Object:
-                    var dict = new Dictionary<string, object>();
-                    foreach (var prop in ((JObject)token).Properties())
-                        dict[prop.Name] = ConvertJTokenToObject(prop.Value);
-                    return dict;
-                case JTokenType.Array:
-                    var list = new List<object>();
-                    foreach (var item in (JArray)token)
-                        list.Add(ConvertJTokenToObject(item));
-                    return list;
-                case JTokenType.Integer: return token.Value<long>();
-                case JTokenType.Float: return token.Value<double>();
-                case JTokenType.Boolean: return token.Value<bool>();
-                case JTokenType.Null: return null;
-                default: return token.ToString();
-            }
-        }
-
         private void Log(string message)
         {
             ServerLog.Write("MCP", message);
@@ -500,7 +491,7 @@ namespace AI.Assistant
         {
             public string Id { get; set; }
             public StreamWriter Writer { get; set; }
-            public Stream Stream { get; set; }
+            public ConcurrentQueue<JObject> Outgoing { get; set; }
         }
     }
 }

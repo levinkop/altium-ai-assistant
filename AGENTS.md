@@ -17,25 +17,26 @@ The whole plugin lives in a single solution: **`AI.Assistant.sln`** with one pro
 |---|---|---|
 | `AI.Assistant` (root project) | `AI.Assistant.dll` | Panel, MCP server, Altium wrappers, agent/LLM layer, WPF chat UI (all in one assembly) |
 
-The WPF chat control (`AIAssistantControl`) is a partial class in namespace
-`AI.Assistant.Controls` split across several files (Theme / Sessions / Input /
-Reasoning / Output / Agents). The static layout and all visual resources
-(brushes, gradients, shadows, button templates, dark scrollbar) live in
-`AIAssistantControl.xaml` (embedded resource, loaded at runtime via `XamlReader` -
-no BAML/markup-compile, so plain `dotnet build` works); dynamic parts (tabs,
-bubbles, reasoning, menus) are built in code-behind.
+The WPF chat control (`AIAssistantControl`) follows **MVVM without code-behind**.
+The view is a single `AIAssistantControl.xaml` (embedded resource, loaded at runtime
+via `XamlReader` - no BAML/markup-compile, so plain `dotnet build` works). All logic
+lives in view models (`AI.Assistant.Controls.ViewModels`) and all interaction is wired
+through data bindings, commands, DataTemplates and attached behaviors
+(`AI.Assistant.Controls.Behaviors`). The control's code-behind only loads the XAML and
+sets the `DataContext`; there are no event handlers or UI-building statements left in it.
 
 ## Solution layout
 
 ```
 AI.Assistant.sln                 Solution file (single solution, no spaces)
 AI.Assistant.csproj              Main project; builds + PostBuildEvent deploy
+deploy.ps1                       Per-version build + deploy to all Altium installs
 AGENTS.md                        This file
 AltiumContext.md                 Domain context injected into the agent system prompt
 agents.json                      LLM provider profiles (copied to deploy dir)
 App.config                       Port, autostart, LLM defaults, binding redirects
 packages.config                  Newtonsoft.Json 13.0.3
-SDK\Altium.SDK.dll               Altium .NET API reference (version must match installed Altium)
+SDK\Altium.SDK.dll               Legacy copy (no longer referenced by the csproj; kept for reference)
 
 Main\
   Main.cs                        Altium plugin entry point. IPluginFactory/PluginFactory
@@ -57,7 +58,7 @@ Agent\
   AgentEngine.cs                 Agent loop: system prompt, tool calls, iteration limit
   AgentContext.cs                Loads altium_context.md (prompt injection + MCP resource)
   AgentProfiles.cs               AgentProfile model + AgentManager (profiles/sessions)
-  AgentSettingsForm.cs           WinForms dialog to edit agent profiles
+  AgentSettingsForm.cs           WPF dialog (XAML, runtime-loaded) to edit agent profiles
   CommandExecutor.cs             Entry command handler; everything goes to the agent
   LLMClient.cs                   OpenAI-compatible + Anthropic chat clients (function calling)
 
@@ -67,23 +68,29 @@ Altium\
   AltiumHelper.Project.cs        Project queries: summary, documents, sheet counts
   AltiumHelper.Documents.cs      Opening/focusing documents
   AltiumHelper.Pcb.cs            PCB: board info, components, nets, layers, select, zoom
-  AltiumHelper.Schematic.cs      Schematic: components, highlight/show by designator
   AltiumHelper.Ui.cs             UI commands (RunCommand), message dialogs
   AltiumDocs.cs                  Offline Altium documentation cache + web search
   SdkInvoker.cs                  Reflection-based generic Altium.SDK caller (sdk_invoke tool)
   SdkToolGenerator.cs            Auto-registers AltiumHelper methods as MCP tools with schemas
 
 UI\
-  AIAssistantControl.xaml          Static layout + resources (embedded, parsed at runtime via XamlReader)
-  AIAssistantControl.cs          WPF chat control (partial): core fields, ctor, LoadXaml, hero/chat views
-  AIAssistantControl.Theme.cs    Brush/template accessors backed by XAML resources
-  AIAssistantControl.Sessions.cs Session state, tabs, activate/new/close/reset
-  AIAssistantControl.Input.cs    Key handling, ExecuteCommand, EmitTo/HandleOutput (line protocol)
-  AIAssistantControl.Reasoning.cs Spinner, reasoning header/panel, steps (BeginStep/FinishStep)
-  AIAssistantControl.Output.cs   Answer streaming, bubbles, errors, Log, scroll to bottom
-  AIAssistantControl.Agents.cs   Agent menu buttons, stop/icon buttons, context menu
-  AIAssistantControl.Buttons.cs  YouTube-style pill button factory + action bars (Copy / New chat / Reset)
-  AgentProviderSource.cs         Agent/session source interfaces + AgentOutput line protocol
+  AIAssistantControl.xaml          MVVM view: layout, resources, DataTemplates (messages,
+                                   steps, reasoning/plan sections, tabs) and commands
+                                   (embedded, parsed at runtime via XamlReader)
+  AIAssistantControl.cs            Thin view code-behind: loads XAML, creates the view model,
+                                   sets DataContext, exposes Log() to the host
+  ViewModels\
+    ViewModelBase.cs               INotifyPropertyChanged base + RelayCommand
+    AIAssistantViewModel.cs        Root VM: sessions, commands, agent menu, timers
+                                   (spinner/placeholder/stream), agent execution loop
+    SessionViewModel.cs            Per-session VM: output items, streaming answer, history
+    Items.cs                       MessageItem / StepItem / ReasoningSection / PlanSection /
+                                   AgentMenuItem models
+  Behaviors\
+    Behaviors.cs                   Attached behaviors + converters: Markdown rendering,
+                                   AutoScroll, Focus, ContextMenu open, Copy context menu,
+                                   EmptyToVisibilityConverter
+  AgentProviderSource.cs           Agent/session source interfaces + AgentOutput line protocol
 ```
 
 ## Build and deploy
@@ -92,23 +99,65 @@ UI\
 dotnet build "AI.Assistant.sln"
 ```
 
-- Target: **.NET Framework 4.8**, `x64`.
+- Target: **.NET Framework 4.8**, `AnyCPU` (the assembly is IL-only so it runs in the
+  32-bit AD17 process and the 64-bit AD18+ processes; do NOT switch back to x64-only).
 - Output: `__out__\standalone\`.
 - `PostBuildEvent` copies `AI.Assistant.dll`, `AI.Assistant.ins`, `AI.Assistant.rcs`,
-  `agents.json`, `AltiumContext.md`, `.config`, `Altium.SDK.dll` and
-  `Newtonsoft.Json.dll` into `$(ExtensionDeployDir)`
-  (the extension folder of a specific Altium install).
-- **Important:** `Altium.SDK.dll` must reach BOTH the output folder and the extension
-  folder (`Private=True`), otherwise Altium cannot load the assembly.
+  `agents.json`, `AltiumContext.md`, `.config` and `Newtonsoft.Json.dll` into
+  `$(ExtensionDeployDir)` (the extension folder of a specific Altium install).
+- **Per-version builds are REQUIRED** - you cannot take one binary and drop it into every
+  Altium install. AD17's `Altium.Dxp.*` assemblies are **unsigned**, while AD18+'s are
+  **strong-named** (`PublicKeyToken=51600b9dd346ed18`). The CLR fusion binder will not bind
+  a strong-named reference to an unsigned assembly nor a weak reference to a strong-named
+  one, so a DLL built against one SDK fails to load in the other ("Could not load file or
+  assembly ... Altium.Dxp.Interfaces ... PublicKeyToken=51600b9dd346ed18"). Always build
+  against the SDK of the target version and deploy that build to that version's Extensions
+  folder:
+  - AD21+ (default): `dotnet build "AI.Assistant.sln"` - emits strong-named refs.
+  - AD17: `dotnet build "AI.Assistant.sln" -p:AltiumSDKPath="C:\Program Files (x86)\Altium\AD17\System"`
+    then copy `__out__\standalone\AI.Assistant.dll` (and the other files) into
+    `%ProgramData%\Altium\<AD17 install>\Extensions\AI.Assistant\` - emits weak refs.
+  The SOURCE is universal (same files, same behavior); only the compiled references differ.
+- **`deploy.ps1` automates this**: it builds the AD21+ version and the AD17 version into
+  separate output folders (`__out__\standalone` and `__out__\ad17`) and copies each into the
+  matching `%ProgramData%\Altium\<install>\Extensions\AI.Assistant` folder(s). Close ALL
+  Altium Designer instances before running it (a running instance locks the plugin DLL and
+  the copy will fail). Edit the `$targets` array to add/remove Altium versions.
+- **Important:** `Altium.SDK.dll` is a build-time reference only (`Private=False`) and
+  is NOT copied to the output or extension folders. At runtime Altium loads its own
+  SDK assemblies from the Altium installation directory.
 - After a build **restart Altium Designer** - the running process locks the DLL and the
   new one will not be picked up.
+
+## Version compatibility (universal plugin)
+
+- The plugin is intentionally **version-neutral**. It references only `Altium.SDK.Interfaces`,
+  `Altium.Dxp.Classes` and `Altium.Dxp.Interfaces` from `$(AltiumSDKPath)` - all present in
+  every Altium version. It does **NOT** reference `Altium.Edp.*` (AD21+ only) or `Altium.SDK`.
+- Because AD17 is a 32-bit process and AD18+ are 64-bit, the assembly must be `AnyCPU`.
+- `Altium.SDK.Interfaces` is strong-named with the SAME token in every version, so references
+  to it are truly version-neutral. `Altium.Dxp.*` differ (unsigned in AD17, strong-named in
+  AD18+) - this is why the compiled binary is per-version even though the source is shared.
+- Schematic-library tools (`sch_lib_*`, `create_sch_library`, `place_schematic_component`,
+  schematic component list/count/highlight) were **removed** (Sep 2026): they depend on the
+  `Rt_Schematic`/`RT_Workspace` object model that exists only in AD21+'s `Altium.Edp.Interfaces`.
+  Altium 17 has no such API. Schematic access is still possible through `sdk_invoke`
+  (reflection-based) for external MCP clients; the in-panel agent only sees the dedicated tools.
+- When adding new Altium code: use types from `PCB`/`SCH`/`EDP` namespaces that live in
+  `Altium.SDK.Interfaces` (verify against the AD17 SDK - `-p:AltiumSDKPath=...AD17\System`).
+  Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and `Altium.Edp.*` unless you
+  guard them per version.
 
 ## Critical requirements (lessons from bugs)
 
 1. **`IPluginFactory` and `PluginFactory` MUST be in `namespace CSharpPlugin`** -
    otherwise Altium cannot find the entry point and the panel will not appear.
-2. **`Altium.SDK.dll` version must match the installed Altium build**
-   (see `PublicKeyToken`/`Version` in the `.csproj`). Keep `SpecificVersion=True`.
+2. **Do NOT reference `Altium.SDK.dll` directly.** Reference only the version-neutral SDK
+   assemblies from `$(AltiumSDKPath)` that exist in every Altium version
+   (`Altium.SDK.Interfaces`, `Altium.Dxp.*`; NOT `Altium.Edp.*`), all
+   `SpecificVersion=False`, `Private=False`) so the built DLL has no binding to a specific
+   `Altium.SDK` version. At runtime Altium loads its own SDK assemblies from its
+   installation directory. Keep `SpecificVersion=False`.
 3. **Verify the panel**: it appears under `View -> Panels -> PCB`/`Client`
    (category set in the `.ins`: `Category = '&Client'`).
 4. The panel `Name` in the `.ins` (`PanelInfo.Name`) must match `PanelName`
@@ -118,7 +167,8 @@ dotnet build "AI.Assistant.sln"
 ## How MCP works
 
 - Transport: HTTP + Server-Sent Events (SSE) on `http://localhost:<port>/`
-  - `GET /sse` - client connects (also `GET /` legacy handshake)
+  - `GET /sse` - client connects and receives the `endpoint` event pointing to `/messages`
+  - `GET /` - same handshake plus a legacy `hello` event for old clients
   - `POST /messages` (or `/sse`, `/messages`) - JSON-RPC 2.0 requests
     (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, ...)
   - `GET /health` - status
@@ -148,7 +198,7 @@ useful, add a dedicated helper instead of raw navigation.
 - `CommandExecutor.ExecuteAsync` is the single entry point from the UI; any input
   (with or without an `ai:` prefix) is delegated to `AgentManager.RunAgentAsync`.
 - `AgentEngine` builds the system prompt (rules + tool list + `AltiumContext.md`),
-  runs up to 30 iterations of LLM->tool_calls->tool results, and streams lines via
+  runs up to 40 iterations of LLM->tool_calls->tool results, and streams lines via
   the `@@STEP@@`/`@@RESULT@@`/`@@ANSWER@@`/`@@ERROR@@` protocol to the WPF control.
 - `LLMClient` supports OpenAI-compatible APIs and Anthropic. Local servers
   (Ollama/LM Studio/llama.cpp) are auto-detected by the base URL.
@@ -161,5 +211,6 @@ useful, add a dedicated helper instead of raw navigation.
 - Code comments only where necessary; public API has XML doc comments.
 - Namespace: `AI.Assistant` (plugin), `AI.Assistant.Controls` (WPF controls).
 - Assembly: `AI.Assistant.dll`.
-- Log file: `%ProgramData%\AI Assistant\ai_assistant.log` via `ServerLog`.
+- Log file: `%TEMP%\AI Assistant\ai_assistant.log` via `ServerLog` (kept out of ProgramData because
+  logs are transient diagnostics; profiles/sessions still persist in `%ProgramData%\AI Assistant\`).
 - No Cyrillic in the repository (all source/docs are English).

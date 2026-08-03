@@ -19,10 +19,10 @@ namespace AI.Assistant
         {
             try
             {
-                IDXPDocument doc = DXP.GlobalVars.DXPWorkSpace.DM_FocusedDocument();
+                IDXPDocument doc = DXP.IDXPWorkSpaceHelper.DM_FocusedDocument((DXP.IDXPWorkSpace)DXP.GlobalVars.DXPWorkSpace);
                 return doc?.DM_FileName() ?? "(no document)";
             }
-            catch { return "(no document)"; }
+            catch (Exception ex) { LogCatch("GetCurrentDocumentName", ex); return "(no document)"; }
         }
 
         /// <summary>Full path of the first PCB document in the current project, or null.</summary>
@@ -35,7 +35,7 @@ namespace AI.Assistant
                 int docCount = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.DM_LogicalDocuments(i);
+                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
                     if (doc == null) continue;
                     if (doc.DM_DocumentKind().Equals("PCB", StringComparison.OrdinalIgnoreCase))
                     {
@@ -45,7 +45,7 @@ namespace AI.Assistant
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { LogCatch("GetProjectPcbDocumentPath", ex); }
             return null;
         }
 
@@ -61,7 +61,7 @@ namespace AI.Assistant
                 int docCount = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.DM_LogicalDocuments(i);
+                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
                     if (doc == null) continue;
                     var dict = new Dictionary<string, object>
                     {
@@ -73,7 +73,7 @@ namespace AI.Assistant
                     result.Add(dict);
                 }
             }
-            catch { }
+            catch (Exception ex) { LogCatch("GetProjectDocuments", ex); }
             return result;
         }
 
@@ -88,7 +88,7 @@ namespace AI.Assistant
                 int sheets = 0;
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.DM_LogicalDocuments(i);
+                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
                     if (doc == null) continue;
                     string kind = doc.DM_DocumentKind();
                     if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
@@ -96,7 +96,7 @@ namespace AI.Assistant
                 }
                 return sheets;
             }
-            catch { return 0; }
+            catch (Exception ex) { LogCatch("GetSchematicSheetCount", ex); return 0; }
         }
 
         /// <summary>
@@ -118,7 +118,7 @@ namespace AI.Assistant
                     int schCount = 0, pcbCount = 0;
                     for (int i = 0; i < docCount; i++)
                     {
-                        IDXPDocument doc = prj.DM_LogicalDocuments(i);
+                        IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
                         if (doc == null) continue;
                         string kind = doc.DM_DocumentKind();
                         if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase)) schCount++;
@@ -144,13 +144,8 @@ namespace AI.Assistant
                         info["PCBComponentCount"] = CountComponents(board);
                     }
                 }
-
-                if (IsSchServerRunning)
-                {
-                    info["SCHComponentCount"] = GetSchComponentCount();
-                }
             }
-            catch { }
+            catch (Exception ex) { LogCatch("GetProjectSummary", ex); }
             return info;
         }
     }

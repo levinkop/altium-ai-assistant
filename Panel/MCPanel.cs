@@ -20,7 +20,7 @@ namespace AI.Assistant
             get { return _form; }
         }
 
-        public void Dispose()
+        public new void Dispose()
         {
             _form?.Dispose();
         }

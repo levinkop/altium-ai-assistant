@@ -1,0 +1,300 @@
+using System;
+using System.Globalization;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Input;
+using AI.Assistant.Controls.ViewModels;
+
+namespace AI.Assistant.Controls.Behaviors
+{
+    /// <summary>
+    /// Renders markdown-ish text (bold runs, `backticks` and *emphasis* stripped) into a
+    /// RichTextBox from a bound string. Attached via XAML, so no view code-behind is needed.
+    /// </summary>
+    public static class Markdown
+    {
+        public static readonly DependencyProperty TextProperty = DependencyProperty.RegisterAttached(
+            "Text", typeof(string), typeof(Markdown), new PropertyMetadata(null, OnTextChanged));
+        public static void SetText(DependencyObject o, string v) => o.SetValue(TextProperty, v);
+        public static string GetText(DependencyObject o) => (string)o.GetValue(TextProperty);
+
+        public static readonly DependencyProperty FitToWidthProperty = DependencyProperty.RegisterAttached(
+            "FitToWidth", typeof(bool), typeof(Markdown), new PropertyMetadata(false, OnFitToWidthChanged));
+        public static void SetFitToWidth(DependencyObject o, bool v) => o.SetValue(FitToWidthProperty, v);
+        public static bool GetFitToWidth(DependencyObject o) => (bool)o.GetValue(FitToWidthProperty);
+
+        private static void OnTextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is RichTextBox rtb && rtb.Document != null)
+                Render(rtb, e.NewValue as string);
+        }
+
+        private static void OnFitToWidthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is RichTextBox rtb && (bool)e.NewValue)
+                rtb.SizeChanged += (s, a) =>
+                {
+                    double width = rtb.ActualWidth - 8;
+                    if (width > 0 && rtb.Document != null)
+                        rtb.Document.PageWidth = width;
+                };
+        }
+
+        public static void Render(RichTextBox rtb, string markdown)
+        {
+            var paragraph = new Paragraph();
+            AppendRuns(paragraph, markdown ?? "");
+            rtb.Document.Blocks.Clear();
+            rtb.Document.Blocks.Add(paragraph);
+        }
+
+        private static void AppendRuns(Paragraph paragraph, string markdown)
+        {
+            int i = 0, n = markdown.Length;
+            var plain = new StringBuilder();
+            Action flush = () =>
+            {
+                if (plain.Length == 0) return;
+                paragraph.Inlines.Add(new Run(plain.ToString()));
+                plain.Clear();
+            };
+            while (i < n)
+            {
+                char c = markdown[i];
+                if (c == '\r')
+                {
+                    if (i + 1 < n && markdown[i + 1] == '\n') i++;
+                    c = '\n';
+                }
+                if (c == '\n')
+                {
+                    flush();
+                    paragraph.Inlines.Add(new LineBreak());
+                    i++;
+                    continue;
+                }
+                if (c == '`')
+                {
+                    int close = markdown.IndexOf('`', i + 1);
+                    if (close > i && markdown.IndexOf('\n', i + 1, close - i - 1) < 0)
+                    {
+                        flush();
+                        paragraph.Inlines.Add(new Run(markdown.Substring(i + 1, close - i - 1)) { FontWeight = FontWeights.Bold });
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                else if (c == '*' && i + 2 < n && markdown[i + 1] == '*' && markdown[i + 2] == '*')
+                {
+                    int close = markdown.IndexOf("***", i + 3, StringComparison.Ordinal);
+                    if (close > i && markdown.IndexOf('\n', i + 3, close - i - 3) < 0)
+                    {
+                        flush();
+                        paragraph.Inlines.Add(new Run(markdown.Substring(i + 3, close - i - 3)) { FontWeight = FontWeights.Bold });
+                        i = close + 3;
+                        continue;
+                    }
+                }
+                else if (c == '*' && i + 1 < n && markdown[i + 1] == '*')
+                {
+                    int close = markdown.IndexOf("**", i + 2, StringComparison.Ordinal);
+                    if (close > i && markdown.IndexOf('\n', i + 2, close - i - 2) < 0)
+                    {
+                        flush();
+                        paragraph.Inlines.Add(new Run(markdown.Substring(i + 2, close - i - 2)) { FontWeight = FontWeights.Bold });
+                        i = close + 2;
+                        continue;
+                    }
+                }
+                else if (c == '*')
+                {
+                    int close = markdown.IndexOf('*', i + 1);
+                    if (close > i && markdown.IndexOf('\n', i + 1, close - i - 1) < 0)
+                    {
+                        flush();
+                        paragraph.Inlines.Add(new Run(markdown.Substring(i + 1, close - i - 1)) { FontWeight = FontWeights.Bold });
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                plain.Append(c);
+                i++;
+            }
+            flush();
+        }
+
+        /// <summary>Returns the plain text content of a markdown string (markup symbols stripped).</summary>
+        public static string ToPlain(string markdown)
+        {
+            if (string.IsNullOrEmpty(markdown)) return markdown;
+            var sb = new StringBuilder(markdown.Length);
+            for (int i = 0; i < markdown.Length; i++)
+            {
+                char c = markdown[i];
+                if (c == '`' || c == '*') continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>Scrolls a ScrollViewer to the end whenever its content extent grows.</summary>
+    public static class AutoScroll
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(AutoScroll), new PropertyMetadata(false, OnEnabledChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is ScrollViewer sv)
+            {
+                sv.ScrollChanged -= OnScrollChanged;
+                if ((bool)e.NewValue) sv.ScrollChanged += OnScrollChanged;
+            }
+        }
+
+        private static void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (e.ExtentHeightChange > 0)
+                ((ScrollViewer)sender).ScrollToEnd();
+        }
+    }
+
+    /// <summary>Focuses an element on load and/or whenever a bound trigger value changes.</summary>
+    public static class Focus
+    {
+        public static readonly DependencyProperty OnLoadProperty = DependencyProperty.RegisterAttached(
+            "OnLoad", typeof(bool), typeof(Focus), new PropertyMetadata(false, OnLoadChanged));
+        public static void SetOnLoad(DependencyObject o, bool v) => o.SetValue(OnLoadProperty, v);
+        public static bool GetOnLoad(DependencyObject o) => (bool)o.GetValue(OnLoadProperty);
+
+        public static readonly DependencyProperty OnProperty = DependencyProperty.RegisterAttached(
+            "On", typeof(object), typeof(Focus), new PropertyMetadata(null, OnTriggerChanged));
+        public static void SetOn(DependencyObject o, object v) => o.SetValue(OnProperty, v);
+        public static object GetOn(DependencyObject o) => o.GetValue(OnProperty);
+
+        private static void OnLoadChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is FrameworkElement el)
+            {
+                el.Loaded -= OnLoaded;
+                if ((bool)e.NewValue)
+                    el.Loaded += OnLoaded;
+            }
+        }
+
+        private static void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            ((FrameworkElement)sender).Focus();
+        }
+
+        private static void OnTriggerChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is UIElement el && e.NewValue != null)
+                el.Focus();
+        }
+    }
+
+    /// <summary>Opens the element's ContextMenu on a left click (used for the agent menu).</summary>
+    public static class ContextMenuBehavior
+    {
+        public static readonly DependencyProperty OpenOnClickProperty = DependencyProperty.RegisterAttached(
+            "OpenOnClick", typeof(bool), typeof(ContextMenuBehavior), new PropertyMetadata(false, OnOpenOnClickChanged));
+        public static void SetOpenOnClick(DependencyObject o, bool v) => o.SetValue(OpenOnClickProperty, v);
+        public static bool GetOpenOnClick(DependencyObject o) => (bool)o.GetValue(OpenOnClickProperty);
+
+        private static void OnOpenOnClickChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is Button b)
+            {
+                b.Click -= OnOpen;
+                if ((bool)e.NewValue) b.Click += OnOpen;
+            }
+        }
+
+        private static void OnOpen(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button b && b.ContextMenu != null)
+            {
+                b.ContextMenu.PlacementTarget = b;
+                b.ContextMenu.IsOpen = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Applies the agent-menu <see cref="MenuItem"/> style only to <see cref="AgentMenuItem"/>
+    /// items and leaves <see cref="Separator"/> containers unstyled. Required because a
+    /// ContextMenu.ItemContainerStyle targeting MenuItem throws when applied to a Separator.
+    /// </summary>
+    public sealed class AgentMenuStyleSelector : StyleSelector
+    {
+        public Style ItemStyle { get; set; }
+
+        public override Style SelectStyle(object item, DependencyObject container)
+        {
+            return item is AgentMenuItem ? ItemStyle : null;
+        }
+    }
+
+    /// <summary>
+    /// Attaches a per-element "Copy" context menu to a TextBox/RichTextBox. On right-click,
+    /// selects all text first if nothing is selected, so "Copy" copies the whole content.
+    /// </summary>
+    public static class CopyContext
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(CopyContext), new PropertyMetadata(false, OnEnabledChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (!(d is Control c)) return;
+            if ((bool)e.NewValue)
+            {
+                var menu = new ContextMenu();
+                menu.Items.Add(new MenuItem
+                {
+                    Header = "Copy",
+                    Command = ApplicationCommands.Copy,
+                    CommandTarget = c
+                });
+                c.ContextMenu = menu;
+                c.PreviewMouseRightButtonUp += OnRightUp;
+            }
+            else
+            {
+                c.ContextMenu = null;
+                c.PreviewMouseRightButtonUp -= OnRightUp;
+            }
+        }
+
+        private static void OnRightUp(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is RichTextBox rt)
+            {
+                if (rt.Selection.IsEmpty) rt.SelectAll();
+            }
+            else if (sender is TextBox t)
+            {
+                if (t.SelectionLength == 0) t.SelectAll();
+            }
+        }
+    }
+
+    /// <summary>Converts an empty string to Visible (used for the input placeholder).</summary>
+    public sealed class EmptyToVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            => string.IsNullOrEmpty(value as string) ? Visibility.Visible : Visibility.Collapsed;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            => throw new NotSupportedException();
+    }
+}

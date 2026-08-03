@@ -36,35 +36,26 @@ namespace AI.Assistant
             IPCB_Board board = GetCurrentBoard();
             if (board == null) return result;
 
-            IPCB_BoardIterator it = null;
-            try
+            ForEachComponent(board, "ListComponents", comp =>
             {
-                it = CreateBoardIterator(board, PCB.TObjectId.eComponentObject);
-                if (it == null) return result;
-                IPCB_Component comp = it.FirstPCBObject() as IPCB_Component;
-                while (comp != null)
-                {
-                    string des = "";
-                    string comment = "";
-                    try { des = comp.GetState_Name().GetState_Text(); } catch { }
-                    try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
+                string des = "";
+                string comment = "";
+                try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
 
-                    var dict = new Dictionary<string, object>
-                    {
-                        ["Designator"] = des,
-                        ["Comment"] = comment,
-                        ["Layer"] = ((TV6_Layer)comp.Internal_GetState_Layer()).ToString(),
-                        ["X"] = Utils.CoordToMMs(comp.GetState_XLocation()),
-                        ["Y"] = Utils.CoordToMMs(comp.GetState_YLocation()),
-                        ["Rotation"] = comp.GetState_Rotation(),
-                        ["Description"] = comp.GetState_SourceDescription() ?? ""
-                    };
-                    result.Add(dict);
-                    comp = it.NextPCBObject() as IPCB_Component;
-                }
-            }
-            catch { }
-            finally { DestroyBoardIterator(board, it); }
+                var dict = new Dictionary<string, object>
+                {
+                    ["Designator"] = des,
+                    ["Comment"] = comment,
+                    ["Layer"] = ((TV6_Layer)comp.Internal_GetState_Layer()).ToString(),
+                    ["X"] = CoordToMMs(comp.GetState_XLocation()),
+                    ["Y"] = CoordToMMs(comp.GetState_YLocation()),
+                    ["Rotation"] = comp.GetState_Rotation(),
+                    ["Description"] = comp.GetState_SourceDescription() ?? ""
+                };
+                result.Add(dict);
+                return true;
+            });
             return result;
         }
 
@@ -75,24 +66,13 @@ namespace AI.Assistant
             IPCB_Board board = GetCurrentBoard();
             if (board == null) return result;
 
-            IPCB_BoardIterator it = null;
-            try
+            ForEachPcbObject(board, PCB.TObjectId.eNetObject, "ListNets", prim =>
             {
-                it = CreateBoardIterator(board, PCB.TObjectId.eNetObject);
-                if (it == null) return result;
-                IPCB_Net net = it.FirstPCBObject() as IPCB_Net;
-                while (net != null)
-                {
-                    var dict = new Dictionary<string, object>
-                    {
-                        ["Name"] = net.GetState_Name() ?? ""
-                    };
-                    result.Add(dict);
-                    net = it.NextPCBObject() as IPCB_Net;
-                }
-            }
-            catch { }
-            finally { DestroyBoardIterator(board, it); }
+                var net = prim as IPCB_Net;
+                if (net != null)
+                    result.Add(new Dictionary<string, object> { ["Name"] = net.GetState_Name() ?? "" });
+                return true;
+            });
             return result;
         }
 
@@ -121,7 +101,7 @@ namespace AI.Assistant
                     result.Add(dict);
                 }
             }
-            catch { }
+            catch (Exception ex) { LogCatch("ListLayers", ex); }
             return result;
         }
 
@@ -133,44 +113,28 @@ namespace AI.Assistant
         {
             try
             {
-                IPCB_Board board = GetCurrentBoard();
+                IPCB_Board board = GetBoardOrOpen(out string err);
                 if (board == null)
-                {
-                    string openResult = OpenPcbDocument();
-                    if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
-                        openResult.StartsWith("No PCB", StringComparison.OrdinalIgnoreCase))
-                        return "No PCB document open. " + openResult;
-                    board = GetCurrentBoard();
-                    if (board == null)
-                        return "No PCB document open. Tried to open the project PCB document: " + openResult;
-                }
-
-                IPCB_BoardIterator it = CreateBoardIterator(board, PCB.TObjectId.eComponentObject);
-                if (it == null) return "Cannot create iterator";
+                    return err;
 
                 int selected = 0;
-                try
+                ForEachComponent(board, "SelectComponents", comp =>
                 {
-                    IPCB_Component comp = it.FirstPCBObject() as IPCB_Component;
-                    while (comp != null)
-                    {
-                        string des = "";
-                        string comment = "";
-                        try { des = comp.GetState_Name().GetState_Text(); } catch { }
-                        try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
+                    string des = "";
+                    string comment = "";
+                    try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                    try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
 
-                        bool match = string.IsNullOrEmpty(query) ||
-                                     (des.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                                     (comment.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
-                        if (match)
-                        {
-                            comp.SetState_Selected(true);
-                            selected++;
-                        }
-                        comp = it.NextPCBObject() as IPCB_Component;
+                    bool match = string.IsNullOrEmpty(query) ||
+                                 (des.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                 (comment.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (match)
+                    {
+                        comp.SetState_Selected(true);
+                        selected++;
                     }
-                }
-                finally { DestroyBoardIterator(board, it); }
+                    return true;
+                });
                 return "Selected " + selected + " components";
             }
             catch (Exception ex)
@@ -218,17 +182,9 @@ namespace AI.Assistant
                 if (string.IsNullOrWhiteSpace(designator))
                     return "Designator is empty";
 
-                IPCB_Board board = GetCurrentBoard();
+                IPCB_Board board = GetBoardOrOpen(out string err);
                 if (board == null)
-                {
-                    string openResult = OpenPcbDocument();
-                    if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
-                        openResult.StartsWith("No PCB", StringComparison.OrdinalIgnoreCase))
-                        return "No PCB document open. " + openResult;
-                    board = GetCurrentBoard();
-                    if (board == null)
-                        return "No PCB document open. Tried to open the project PCB document: " + openResult;
-                }
+                    return err;
 
                 IPCB_Component target = FindPcbComponent(board, designator);
                 if (target == null)
@@ -263,43 +219,25 @@ namespace AI.Assistant
             }
             catch { }
 
-            IPCB_BoardIterator it = null;
-            try
+            IPCB_Component result = null;
+            ForEachComponent(board, "FindPcbComponent", comp =>
             {
-                it = CreateBoardIterator(board, PCB.TObjectId.eComponentObject);
-                if (it == null) return null;
-                IPCB_Component comp = it.FirstPCBObject() as IPCB_Component;
-                while (comp != null)
+                string des = "";
+                try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                if (!string.IsNullOrEmpty(des) && des.Equals(designator, StringComparison.OrdinalIgnoreCase))
                 {
-                    string des = "";
-                    try { des = comp.GetState_Name().GetState_Text(); } catch { }
-                    if (!string.IsNullOrEmpty(des) && des.Equals(designator, StringComparison.OrdinalIgnoreCase))
-                        return comp;
-                    comp = it.NextPCBObject() as IPCB_Component;
+                    result = comp;
+                    return false;
                 }
-            }
-            catch { }
-            finally { DestroyBoardIterator(board, it); }
-            return null;
+                return true;
+            });
+            return result;
         }
 
         private static int CountComponents(IPCB_Board board)
         {
             int count = 0;
-            IPCB_BoardIterator it = null;
-            try
-            {
-                it = CreateBoardIterator(board, PCB.TObjectId.eComponentObject);
-                if (it == null) return 0;
-                IPCB_Component comp = it.FirstPCBObject() as IPCB_Component;
-                while (comp != null)
-                {
-                    count++;
-                    comp = it.NextPCBObject() as IPCB_Component;
-                }
-            }
-            catch { }
-            finally { DestroyBoardIterator(board, it); }
+            ForEachComponent(board, "CountComponents", comp => { count++; return true; });
             return count;
         }
 
@@ -310,17 +248,72 @@ namespace AI.Assistant
                 IPCB_BoardOutline outline = board.Internal_GetState_BoardOutline() as IPCB_BoardOutline;
                 if (outline != null) return outline;
             }
-            catch { }
+            catch (Exception ex) { LogCatch("GetBoardOutline.FastPath", ex); }
 
+            IPCB_BoardOutline result = null;
+            ForEachPcbObject(board, PCB.TObjectId.eBoardOutlineObject, "GetBoardOutline.Iterator", prim =>
+            {
+                var outline = prim as IPCB_BoardOutline;
+                if (outline != null)
+                {
+                    result = outline;
+                    return false;
+                }
+                return true;
+            });
+            return result;
+        }
+
+        /// <summary>
+        /// Returns the current PCB board, opening the project's PCB document when none is
+        /// open. On failure returns null and sets error with a user-facing message.
+        /// </summary>
+        private static IPCB_Board GetBoardOrOpen(out string error)
+        {
+            error = null;
+            IPCB_Board board = GetCurrentBoard();
+            if (board != null) return board;
+
+            string openResult = OpenPcbDocument();
+            if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+                openResult.StartsWith("No PCB", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "No PCB document open. " + openResult;
+                return null;
+            }
+
+            board = GetCurrentBoard();
+            if (board == null)
+                error = "No PCB document open. Tried to open the project PCB document: " + openResult;
+            return board;
+        }
+
+        /// <summary>
+        /// Iterates PCB objects of the given type on the board. The action returns false to
+        /// stop iteration early. Failures are logged and swallowed (matches sibling readers).
+        /// </summary>
+        private static void ForEachPcbObject(IPCB_Board board, PCB.TObjectId objectId, string logName, Func<IPCB_Primitive, bool> action)
+        {
             IPCB_BoardIterator it = null;
             try
             {
-                it = CreateBoardIterator(board, PCB.TObjectId.eBoardOutlineObject);
-                if (it == null) return null;
-                return it.FirstPCBObject() as IPCB_BoardOutline;
+                it = CreateBoardIterator(board, objectId);
+                if (it == null) return;
+                object prim = it.FirstPCBObject();
+                while (prim != null)
+                {
+                    if (!action(prim as IPCB_Primitive)) break;
+                    prim = it.NextPCBObject();
+                }
             }
-            catch { return null; }
+            catch (Exception ex) { LogCatch(logName, ex); }
             finally { DestroyBoardIterator(board, it); }
+        }
+
+        /// <summary>Iterates all components on the board; see <see cref="ForEachPcbObject"/>.</summary>
+        private static void ForEachComponent(IPCB_Board board, string logName, Func<IPCB_Component, bool> action)
+        {
+            ForEachPcbObject(board, PCB.TObjectId.eComponentObject, logName, prim => action(prim as IPCB_Component));
         }
 
         private static void AddBoardDimensions(Dictionary<string, object> info, IPCB_Board board)
@@ -351,7 +344,7 @@ namespace AI.Assistant
                         any = true;
                     }
                 }
-                catch { }
+                catch (Exception ex) { LogCatch("AddBoardDimensions.BBox", ex); }
 
                 if (!any)
                 {
@@ -371,7 +364,7 @@ namespace AI.Assistant
                             any = true;
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { LogCatch("AddBoardDimensions.Segments", ex); }
                 }
 
                 if (!any)
@@ -380,8 +373,8 @@ namespace AI.Assistant
                     return;
                 }
 
-                double widthMm = Math.Round(Utils.CoordToMMs((int)Math.Abs(maxX - minX)), 3);
-                double heightMm = Math.Round(Utils.CoordToMMs((int)Math.Abs(maxY - minY)), 3);
+                double widthMm = Math.Round(CoordToMMs((int)Math.Abs(maxX - minX)), 3);
+                double heightMm = Math.Round(CoordToMMs((int)Math.Abs(maxY - minY)), 3);
                 double widthMils = Math.Round(widthMm * 39.37007874, 2);
                 double heightMils = Math.Round(heightMm * 39.37007874, 2);
 
@@ -413,7 +406,7 @@ namespace AI.Assistant
                     haveRect = true;
                 }
             }
-            catch { }
+            catch (Exception ex) { LogCatch("ZoomToPcbComponent.BBoxHelper", ex); }
 
             if (!haveRect)
             {
@@ -426,7 +419,7 @@ namespace AI.Assistant
                         haveRect = true;
                     }
                 }
-                catch { }
+                catch (Exception ex) { LogCatch("ZoomToPcbComponent.BBox", ex); }
             }
 
             if (!haveRect)
@@ -438,7 +431,7 @@ namespace AI.Assistant
                     x1 = x - Margin; y1 = y - Margin; x2 = x + Margin; y2 = y + Margin;
                     haveRect = true;
                 }
-                catch { }
+                catch (Exception ex) { LogCatch("ZoomToPcbComponent.Coords", ex); }
             }
 
             if (haveRect)
@@ -448,7 +441,7 @@ namespace AI.Assistant
                     board.GraphicalView_ZoomOnRect(x1 - Margin, y1 - Margin, x2 + Margin, y2 + Margin);
                     board.GraphicalView_ZoomRedraw();
                 }
-                catch { }
+                catch (Exception ex) { LogCatch("ZoomToPcbComponent.Zoom", ex); }
             }
         }
     }

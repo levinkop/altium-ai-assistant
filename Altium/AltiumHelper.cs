@@ -1,5 +1,7 @@
+extern alias SDKInterfaces;
 using System;
 using System.IO;
+using System.Reflection;
 using DXP;
 using PCB;
 
@@ -13,12 +15,80 @@ namespace AI.Assistant
     /// </summary>
     public static partial class AltiumHelper
     {
+        // ------------------------------------------------------------------ version-neutral SDK access
+        // PCB.GlobalVars / SCH.GlobalVars / EDP.Utils live in version-specific assemblies
+        // (Altium.SDK.dll in AD17, Altium.Edp.Classes.dll in AD21+). They are resolved at
+        // runtime via reflection so the plugin stays compatible with every Altium version.
+
+        private static Type FindSdkType(string fullName)
+        {
+            try
+            {
+                Type t = Type.GetType(fullName, false);
+                if (t != null) return t;
+            }
+            catch { }
+
+            try
+            {
+                foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    try
+                    {
+                        Type t = asm.GetType(fullName, false);
+                        if (t != null) return t;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static object GetSdkStaticProperty(string typeName, string propertyName)
+        {
+            Type t = FindSdkType(typeName);
+            if (t == null) throw new InvalidOperationException("SDK type not found: " + typeName);
+            PropertyInfo p = t.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
+            if (p == null) throw new InvalidOperationException("SDK property not found: " + typeName + "." + propertyName);
+            return p.GetValue(null, null);
+        }
+
+        private static object InvokeSdkStatic(string typeName, string methodName, params object[] args)
+        {
+            Type t = FindSdkType(typeName);
+            if (t == null) throw new InvalidOperationException("SDK type not found: " + typeName);
+            MethodInfo m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
+            if (m == null) throw new InvalidOperationException("SDK method not found: " + typeName + "." + methodName);
+            return m.Invoke(null, args);
+        }
+
+        internal static object GetPcbServerObject()
+        {
+            return GetSdkStaticProperty("PCB.GlobalVars", "PCBServer");
+        }
+
+        internal static object GetSchServerObject()
+        {
+            return GetSdkStaticProperty("SCH.GlobalVars", "SchServer");
+        }
+
+        internal static double CoordToMMs(int coord)
+        {
+            return Convert.ToDouble(InvokeSdkStatic("EDP.Utils", "CoordToMMs", coord));
+        }
+
+        internal static int MMsToCoord(double mm)
+        {
+            return Convert.ToInt32(InvokeSdkStatic("EDP.Utils", "MMsToCoord", mm));
+        }
+
         /// <summary>True when the PCB server is currently running in Altium Designer.</summary>
         public static bool IsPcbServerRunning
         {
             get
             {
-                try { return PCB.GlobalVars.PCBServer != null; }
+                try { return GetPcbServerObject() != null; }
                 catch { return false; }
             }
         }
@@ -28,7 +98,7 @@ namespace AI.Assistant
         {
             get
             {
-                try { return SCH.GlobalVars.SchServer != null; }
+                try { return GetSchServerObject() != null; }
                 catch { return false; }
             }
         }
@@ -51,9 +121,9 @@ namespace AI.Assistant
         public static IPCB_Board GetCurrentBoard()
         {
             StartPcbServer();
-            var pcbSrv = PCB.GlobalVars.PCBServer;
+            var pcbSrv = GetPcbServerObject();
             if (pcbSrv == null) return null;
-            return pcbSrv.GetCurrentPCBBoard();
+            return ((PCB.IPCB_ServerInterface)pcbSrv).Internal_GetCurrentPCBBoard() as PCB.IPCB_Board;
         }
 
         /// <summary>Returns the currently focused project or null.</summary>
@@ -61,9 +131,20 @@ namespace AI.Assistant
         {
             try
             {
-                return DXP.GlobalVars.DXPWorkSpace.DM_FocusedProject();
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                return ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedProject(ws);
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                LogCatch("GetCurrentProject", ex);
+                return null;
+            }
+        }
+
+        /// <summary>Logs an SDK failure with the calling operation name; never throws.</summary>
+        internal static void LogCatch(string context, Exception ex)
+        {
+            ServerLog.Write("SDK", context + ": " + (ex == null ? "unknown error" : ex.Message));
         }
 
         /// <summary>Maps a document extension to the Altium document kind used to open it.</summary>
@@ -90,7 +171,7 @@ namespace AI.Assistant
             object itObj = board.BoardIterator_Create();
             if (itObj == null) return null;
             IPCB_BoardIterator it = (IPCB_BoardIterator)itObj;
-            it.AddFilter_ObjectSet(new PCB.TObjectSet(objectIds));
+            it.AddFilter_ObjectSet(new SDKInterfaces::PCB.TObjectSet(objectIds));
             it.AddFilter_AllLayers();
             it.AddFilter_Method((int)PCB.TIterationMethod.eProcessAll);
             return it;

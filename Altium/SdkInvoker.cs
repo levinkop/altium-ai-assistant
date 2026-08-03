@@ -20,8 +20,8 @@ namespace AI.Assistant
 
         private static readonly Dictionary<string, Func<object>> Roots = new Dictionary<string, Func<object>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["pcbserver"] = () => PCB.GlobalVars.PCBServer,
-            ["schserver"] = () => SCH.GlobalVars.SchServer,
+            ["pcbserver"] = () => AltiumHelper.GetPcbServerObject(),
+            ["schserver"] = () => AltiumHelper.GetSchServerObject(),
             ["client"] = () => DXP.GlobalVars.Client,
             ["workspace"] = () => DXP.GlobalVars.DXPWorkSpace,
             ["board"] = () => AltiumHelper.GetCurrentBoard(),
@@ -461,7 +461,15 @@ namespace AI.Assistant
             if (targetType == typeof(object))
                 return arg;
             if (targetType == typeof(string))
-                return arg.ToString();
+            {
+                if (arg is string str)
+                    return str;
+                if (arg is JToken jt)
+                    return jt.ToString(Newtonsoft.Json.Formatting.None);
+                if (arg is IDictionary || (arg is IEnumerable && !(arg is string)))
+                    return JToken.FromObject(arg).ToString(Newtonsoft.Json.Formatting.None);
+                return Convert.ToString(arg, CultureInfo.InvariantCulture);
+            }
             if (targetType == typeof(Guid))
                 return new Guid(arg.ToString());
             if (targetType.IsEnum)
@@ -579,6 +587,18 @@ namespace AI.Assistant
         {
             if (value == null) return JValue.CreateNull();
             Type type = value.GetType();
+            if (type.FullName == "System.__ComObject")
+            {
+                // Generic COM RCW (e.g. DXP project/board objects): no reflection metadata,
+                // ToString() is just "System.__ComObject" and navigation into it always fails,
+                // so storing it as a ref would be a dead end for the caller.
+                return new JObject
+                {
+                    ["__type"] = "System.__ComObject",
+                    ["__info"] = "Generic COM object: it has no reflection metadata, cannot be inspected and was not stored as a ref. " +
+                        "Call a more specific SDK method that returns a string/number/list/dictionary, or pass a concrete SDK type via 'type' / 'root'."
+                };
+            }
             if (type.IsEnum) return new JValue(value.ToString());
             if (value is bool) return new JValue((bool)value);
             if (value is string) return new JValue((string)value);

@@ -1,0 +1,463 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using AI.Assistant.Controls.Behaviors;
+
+namespace AI.Assistant.Controls.ViewModels
+{
+    /// <summary>
+    /// Root view model of the chat panel: owns sessions, commands, the agent menu,
+    /// streaming/spinner/placeholder timers and the agent execution loop.
+    /// The view (XAML) only binds; no code-behind logic remains in the control.
+    /// </summary>
+    public sealed class AIAssistantViewModel : ViewModelBase
+    {
+        private static readonly string[] SpinnerFrames =
+        {
+            "\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827", "\u2807", "\u280F"
+        };
+
+        private static readonly string[] Placeholders =
+        {
+            "Ask anything", "Ask me anything", "What are you working on?", "Type a command...",
+            "Ask about your design", "How can I help?", "Ask about your PCB", "Describe what you need"
+        };
+
+        private readonly Func<string, Func<string, Task>, CancellationToken, Task> _commandExecutor;
+        private readonly IAgentProviderSource _agentSource;
+        private readonly IAgentSessionSource _sessionSource;
+        private readonly Action _openAgentSettings;
+        private readonly Dispatcher _dispatcher;
+
+        private readonly DispatcherTimer _placeholderTimer;
+        private readonly DispatcherTimer _spinnerTimer;
+        private readonly DispatcherTimer _streamTimer;
+
+        private CancellationTokenSource _cts;
+        private string _inputText = "";
+        private string _placeholderText = Placeholders[0];
+        private string _activeAgentName = "Agent";
+        private bool _isRunning;
+        private SessionViewModel _activeSession;
+        private int _focusRequest;
+        private int _placeholderIndex;
+        private int _spinnerIndex;
+
+        public AIAssistantViewModel(
+            Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
+            IAgentProviderSource agentSource = null,
+            IAgentSessionSource sessionSource = null,
+            Action openAgentSettings = null)
+        {
+            _commandExecutor = commandExecutor;
+            _agentSource = agentSource;
+            _sessionSource = sessionSource;
+            _openAgentSettings = openAgentSettings;
+            _dispatcher = Dispatcher.CurrentDispatcher;
+
+            SendCommand = new RelayCommand(_ => Send(), _ => CanSend());
+            NewSessionCommand = new RelayCommand(_ => NewSession());
+            ResetSessionCommand = new RelayCommand(_ => ResetSession(), _ => ActiveSession != null);
+            StopCommand = new RelayCommand(_ => StopRunning());
+            CopyLastAnswerCommand = new RelayCommand(_ => CopyLastAnswer(), _ => ActiveSession?.CurrentAssistant != null);
+            HistoryUpCommand = new RelayCommand(_ => HistoryUp());
+            HistoryDownCommand = new RelayCommand(_ => HistoryDown());
+            CloseSessionCommand = new RelayCommand(p => CloseSession(p as SessionViewModel));
+            ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
+            SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
+            OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
+
+            RefreshAgentProfiles();
+
+            _placeholderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _placeholderTimer.Tick += (s, e) =>
+            {
+                _placeholderIndex = (_placeholderIndex + 1) % Placeholders.Length;
+                PlaceholderText = Placeholders[_placeholderIndex];
+            };
+            _placeholderTimer.Start();
+
+            _spinnerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _spinnerTimer.Tick += (s, e) => OnSpinnerTick();
+            _spinnerTimer.Start();
+
+            _streamTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            _streamTimer.Tick += (s, e) => OnStreamTick();
+            _streamTimer.Start();
+        }
+
+        public ObservableCollection<SessionViewModel> Sessions { get; } = new ObservableCollection<SessionViewModel>();
+        public ObservableCollection<object> MenuItems { get; } = new ObservableCollection<object>();
+
+        public RelayCommand SendCommand { get; }
+        public RelayCommand NewSessionCommand { get; }
+        public RelayCommand ResetSessionCommand { get; }
+        public RelayCommand StopCommand { get; }
+        public RelayCommand CopyLastAnswerCommand { get; }
+        public RelayCommand HistoryUpCommand { get; }
+        public RelayCommand HistoryDownCommand { get; }
+        public RelayCommand CloseSessionCommand { get; }
+        public RelayCommand ActivateSessionCommand { get; }
+        public RelayCommand SelectAgentCommand { get; }
+        public RelayCommand OpenSettingsCommand { get; }
+
+        public SessionViewModel ActiveSession
+        {
+            get => _activeSession;
+            private set { _activeSession = value; OnPropertyChanged(); }
+        }
+
+        public string InputText
+        {
+            get => _inputText;
+            set
+            {
+                if (_inputText == value) return;
+                _inputText = value ?? "";
+                OnPropertyChanged();
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        public string PlaceholderText
+        {
+            get => _placeholderText;
+            private set { _placeholderText = value; OnPropertyChanged(); }
+        }
+
+        public bool IsRunning
+        {
+            get => _isRunning;
+            private set
+            {
+                if (_isRunning == value) return;
+                _isRunning = value;
+                OnPropertyChanged();
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        public string ActiveAgentName
+        {
+            get => _activeAgentName;
+            private set { _activeAgentName = value; OnPropertyChanged(); }
+        }
+
+        public int FocusRequest
+        {
+            get => _focusRequest;
+            private set { _focusRequest = value; OnPropertyChanged(); }
+        }
+
+        public bool HasSessions => Sessions.Count > 0;
+
+        public Visibility HeroVisibility => HasSessions ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility ChatVisibility => HasSessions ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility AgentSlotVisibility => _agentSource != null ? Visibility.Visible : Visibility.Collapsed;
+
+        // ----- Commands / actions -------------------------------------------------
+
+        private bool CanSend() => !string.IsNullOrWhiteSpace(InputText) && !IsRunning;
+
+        private async void Send()
+        {
+            string cmd = InputText?.Trim();
+            if (string.IsNullOrEmpty(cmd) || IsRunning) return;
+
+            if (Sessions.Count == 0)
+                NewSession();
+
+            var session = ActiveSession;
+            if (session == null) return;
+
+            session.History.Add(cmd);
+            session.HistoryIndex = session.History.Count;
+            InputText = "";
+            await RunSessionAsync(session, cmd);
+        }
+
+        private async Task RunSessionAsync(SessionViewModel session, string cmd)
+        {
+            if (cmd.Equals("clear", StringComparison.OrdinalIgnoreCase))
+            {
+                session.Reset();
+                return;
+            }
+
+            session.SetName(cmd);
+            session.ResetRun();
+            session.AddUserMessage(cmd);
+            session.BeginReasoning();
+
+            _cts?.Dispose();
+            _cts = new CancellationTokenSource();
+            CancellationToken ct = _cts.Token;
+
+            IsRunning = true;
+            try
+            {
+                if (_commandExecutor != null)
+                    await _commandExecutor(cmd, line => EmitOutput(session, line), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                session.AddError("Stopped.");
+            }
+            catch (Exception ex)
+            {
+                session.AddError("Error: " + ex.Message);
+            }
+            finally
+            {
+                _cts?.Dispose();
+                _cts = null;
+                IsRunning = false;
+            }
+
+            session.FinishReasoning();
+            session.FlushAll();
+        }
+
+        private void NewSession()
+        {
+            AgentSessionInfo info = _sessionSource != null
+                ? _sessionSource.CreateSession()
+                : new AgentSessionInfo { Id = Guid.NewGuid().ToString("N"), Name = "Session " + (Sessions.Count + 1) };
+
+            var session = new SessionViewModel(info.Id, info.Name);
+            Sessions.Add(session);
+            ActivateSession(session);
+            UpdateViewMode();
+        }
+
+        private void ActivateSession(SessionViewModel session)
+        {
+            if (session == null) return;
+            ActiveSession = session;
+            _sessionSource?.ActivateSession(session.Id);
+            foreach (var s in Sessions)
+                s.IsActive = (s == session);
+            FocusRequest++;
+        }
+
+        private void CloseSession(SessionViewModel session)
+        {
+            if (session == null) return;
+            _sessionSource?.CloseSession(session.Id);
+            int idx = Sessions.IndexOf(session);
+            bool wasActive = (session == ActiveSession);
+            Sessions.Remove(session);
+            if (wasActive)
+            {
+                if (Sessions.Count > 0)
+                {
+                    ActivateSession(Sessions[Math.Min(idx, Sessions.Count - 1)]);
+                }
+                else
+                {
+                    ActiveSession = null;
+                    _cts?.Dispose();
+                    _cts = null;
+                    IsRunning = false;
+                    FocusRequest++;
+                }
+            }
+            UpdateViewMode();
+        }
+
+        private void ResetSession()
+        {
+            if (ActiveSession == null) return;
+            _sessionSource?.ResetSession(ActiveSession.Id);
+            ActiveSession.Reset();
+            FocusRequest++;
+        }
+
+        private void StopRunning()
+        {
+            try { _cts?.Cancel(); } catch { }
+        }
+
+        private void CopyLastAnswer()
+        {
+            var message = ActiveSession?.CurrentAssistant;
+            if (message == null) return;
+            string text = Markdown.ToPlain(message.Markdown);
+            if (string.IsNullOrWhiteSpace(text)) return;
+            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch { }
+        }
+
+        private void HistoryUp()
+        {
+            var s = ActiveSession;
+            if (s == null || s.History.Count == 0) return;
+            if (s.HistoryIndex > 0)
+            {
+                s.HistoryIndex--;
+                InputText = s.History[s.HistoryIndex];
+            }
+        }
+
+        private void HistoryDown()
+        {
+            var s = ActiveSession;
+            if (s == null) return;
+            if (s.HistoryIndex < s.History.Count - 1)
+            {
+                s.HistoryIndex++;
+                InputText = s.History[s.HistoryIndex];
+            }
+            else
+            {
+                s.HistoryIndex = s.History.Count;
+                InputText = "";
+            }
+        }
+
+        private void SelectAgent(string id)
+        {
+            if (_agentSource == null) return;
+            _agentSource.SelectAgent(id);
+            RefreshAgentProfiles();
+        }
+
+        private void OpenSettings()
+        {
+            if (_openAgentSettings == null) return;
+            try { _openAgentSettings(); }
+            finally { RefreshAgentProfiles(); }
+        }
+
+        private void RefreshAgentProfiles()
+        {
+            MenuItems.Clear();
+            string activeId = _agentSource?.ActiveAgentId;
+            if (_agentSource != null)
+            {
+                foreach (var a in _agentSource.Agents)
+                    MenuItems.Add(new AgentMenuItem { Id = a.Id, Name = a.Name, IsActive = (a.Id == activeId) });
+                if (_openAgentSettings != null)
+                {
+                    MenuItems.Add(new Separator());
+                    MenuItems.Add(new AgentMenuItem { Id = null, Name = "Settings... (API keys / local model)", IsSettings = true });
+                }
+            }
+
+            string name = _agentSource != null && !string.IsNullOrEmpty(_agentSource.ActiveAgentName)
+                ? _agentSource.ActiveAgentName
+                : "Agent";
+            if (name.Length > 32)
+                name = name.Substring(0, 29) + "...";
+            ActiveAgentName = name;
+        }
+
+        // ----- Agent output line protocol -----------------------------------------
+
+        private Task EmitOutput(SessionViewModel session, string line)
+        {
+            if (_dispatcher.CheckAccess())
+            {
+                HandleOutputLine(session, line);
+                return Task.CompletedTask;
+            }
+
+            var tcs = new TaskCompletionSource<object>();
+            _dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    HandleOutputLine(session, line);
+                    tcs.SetResult(null);
+                }
+                catch (Exception ex)
+                {
+                    tcs.SetException(ex);
+                }
+            }));
+            return tcs.Task;
+        }
+
+        private void HandleOutputLine(SessionViewModel session, string line)
+        {
+            string kind, text;
+            AgentOutput.Parse(line, out kind, out text);
+            switch (kind)
+            {
+                case AgentOutput.Step:
+                    session.AddStep(text);
+                    break;
+                case AgentOutput.Result:
+                    session.MarkLastStep(!text.StartsWith("Error", StringComparison.OrdinalIgnoreCase));
+                    session.AddStepDetail(text);
+                    break;
+                case AgentOutput.Plan:
+                    session.ShowPlan(text);
+                    break;
+                case AgentOutput.Answer:
+                    session.FinishReasoning();
+                    session.AppendAnswer(text);
+                    break;
+                case AgentOutput.Error:
+                    HandleError(session, text);
+                    break;
+                default:
+                    session.AddReasoningLine(text);
+                    break;
+            }
+        }
+
+        private void HandleError(SessionViewModel session, string text)
+        {
+            session.MarkLastStep(false);
+            session.FinishReasoning();
+            session.FlushAll();
+            session.AddError(text);
+        }
+
+        // ----- Public API used by the host (MCPanelForm) ---------------------------
+
+        public void Log(string message)
+        {
+            if (_dispatcher.CheckAccess())
+                LogCore(message);
+            else
+                _dispatcher.BeginInvoke(new Action(() => LogCore(message)));
+        }
+
+        private void LogCore(string message)
+        {
+            if (ActiveSession == null)
+                NewSession();
+            ActiveSession?.AddInfo($"[{DateTime.Now:HH:mm:ss}] {message}");
+        }
+
+        // ----- Timers ---------------------------------------------------------------
+
+        private void OnSpinnerTick()
+        {
+            _spinnerIndex = (_spinnerIndex + 1) % SpinnerFrames.Length;
+            string frame = SpinnerFrames[_spinnerIndex];
+            foreach (var s in Sessions)
+                s.UpdateSpinner(frame);
+        }
+
+        private void OnStreamTick()
+        {
+            foreach (var s in Sessions)
+                s.FlushChunk();
+        }
+
+        private void UpdateViewMode()
+        {
+            OnPropertyChanged(nameof(HasSessions));
+            OnPropertyChanged(nameof(HeroVisibility));
+            OnPropertyChanged(nameof(ChatVisibility));
+        }
+    }
+}

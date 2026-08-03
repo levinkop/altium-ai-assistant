@@ -8,11 +8,12 @@ Never guess design data — always read it first with a tool.
 - Altium Designer with PCB and SCH servers; the current DXP project is the working scope.
 - Tools that need the board (get_board_info, list_components, list_nets, show_pcb_component,
   select_components) open the project's PCB document automatically when none is open.
-  Schematic tools (list_schematic_components, show_schematic_component) scan all project sheets.
 - PCB coordinates and dimensions from the helpers are in millimeters (mm). Raw SDK values
   are in internal Altium units (EDP.Utils.CoordToMMs converts; 1 mm = 1,000,000 EDP units).
   Report sizes in mm (and mils when useful: 1 mm = 39.37 mil).
 - Rotation is in degrees; components usually sit at 0/90/180/270.
+- Plugin diagnostics are logged to `%TEMP%\AI Assistant\ai_assistant.log` (MCP/LLM/SDK lines).
+  If a tool or LLM call fails, check that log for the actual reason.
 
 ## Altium concepts to respect
 - Designator: unique component reference, e.g. "R1", "C5", "U2". Match case-insensitively.
@@ -24,9 +25,8 @@ Never guess design data — always read it first with a tool.
 
 ## Tool selection guide
 - Status/overview: get_project_summary, get_board_info, get_project_documents.
-- Lists: list_components, list_nets, list_layers, list_schematic_components.
-- Locate in UI: show_pcb_component(designator) selects and zooms on the board;
-  show_schematic_component(designator) opens the sheet and highlights the part.
+- Lists: list_components, list_nets, list_layers.
+- Locate in UI: show_pcb_component(designator) selects and zooms on the board.
 - Bulk select on the board: select_components(filter) — designator/comment substring.
 - Documents: open_pcb_document, open_document(full_path).
 - UI commands: run_command(cmd_id, params) e.g. "PCB:Zoom" / "Action=Board"; zoom_to_board;
@@ -54,6 +54,10 @@ can be called; calls run on Altium's main thread automatically.
   `SchIterator_Create` -> `AddFilter_ObjectSet` -> `FirstSchObject`/`NextSchObject`).
 - After every call that resolves to a compound object, check `__ref` in the JSON and
   continue from it instead of re-resolving from a root.
+- Generic COM objects (`System.__ComObject`, e.g. a raw DXP `Project`/`Board` object) have
+  no reflection metadata: `sdk_invoke` returns an informational `__info` note for them and does
+  NOT store a `__ref`. Read such objects through concrete properties/roots
+  (`property`/`path` on a root, or `GetState_*` methods) instead of storing the object itself.
 
 ## Creating new design objects
 - Use the dedicated creation tools; never rely on dialogs and never invent SDK method names.
@@ -61,12 +65,9 @@ can be called; calls run on Altium's main thread automatically.
   to use the current user's Documents\AI Projects folder. Create the project first, then the sheets.
 - create_schematic_sheet(fullPath) creates and saves a .SchDoc and adds it to the current project.
 - create_pcb_document(fullPath) creates and saves a .PcbDoc and adds it to the current project.
-- create_sch_library(fullPath) / create_pcb_library(fullPath) create empty libraries.
+- create_pcb_library(fullPath) creates an empty PCB library.
 - save_document(fullPath?) saves the focused document; with fullPath it saves (as) to that exact
   path — use it to save the design into the project folder.
-- place_schematic_component(libReference, libraryName, locationMm) loads a part from an installed
-  library and drops it onto the currently open schematic sheet; locationMm is "x,y" in mm
-  (e.g. "100,80"). The SCH document must be open (create/open it first).
 - Coordinate conversion: mm -> internal units via EDP.Utils.MMsToCoord (1 mm = 1,000,000 EDP units).
 
 ## Running UI commands
@@ -74,9 +75,9 @@ can be called; calls run on Altium's main thread automatically.
   (e.g. "PCB:Zoom" with "Action=Board", "PCB:DeSelect", "PCB:RunQuery", "Sch:FilterSelect").
   Give both the command id and its parameters string.
 - Ready-made helper calls on AI.Assistant.AltiumHelper (prefer over low-level navigation):
-  ShowSchematicComponent, ShowPcbComponent, SelectComponents, ClearSelection, ZoomToBoard,
+  ShowPcbComponent, SelectComponents, ClearSelection, ZoomToBoard,
   RunCommand, ShowMessage, GetBoardInfo, ListComponents, ListNets, ListLayers,
-  ListSchematicComponents, GetProjectSummary, GetProjectDocuments, OpenDocument,
+  GetProjectSummary, GetProjectDocuments, OpenDocument,
   OpenPcbDocument.
 
 ## Modifying the design (safety)

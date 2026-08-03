@@ -53,8 +53,7 @@ namespace AI.Assistant
                 "- STOPPING: if the request cannot be fulfilled with the available tools (no open project, no open document, no matching library), say so plainly in one short sentence and stop. Do NOT keep calling tools or exploring the SDK.\n" +
                 "- SAVING: to save the current document use save_document. To save it into the project folder pass fullPath (use get_project_documents / get_current_document_name to learn the project folder first). If no document is open, say so and stop.\n" +
                 "- The low-level sdk_invoke tool is NOT available to you. Use only the listed dedicated tools.\n" +
-                "- Use the create_* and place_* tools (create_project, create_schematic_sheet, create_pcb_document, create_sch_library, create_pcb_library, save_document, place_schematic_component) to actually create objects. Never rely on run_command with dialogs for creation, and never claim success unless a tool returned 'Created'/'Placed'.\n" +
-                "- To show/find/highlight a component on the schematic, use show_schematic_component with its designator.\n" +
+                "- Use the create_* tools (create_project, create_schematic_sheet, create_pcb_document, create_pcb_library, save_document) to actually create objects. Never rely on run_command with dialogs for creation, and never claim success unless a tool returned 'Created'/'Placed'.\n" +
                 "- To show/find/highlight a component on the PCB board, use show_pcb_component with its designator (it selects the component and zooms to it on the board).\n" +
                 "- If the user asks for a PCB operation but no PCB document is open, first call open_pcb_document (or get_project_documents + open_document with the PCB file path) to open the project's PCB board, then retry the operation.\n" +
                 "- show_pcb_component and select_components open the project's PCB document automatically when none is open.\n" +
@@ -87,9 +86,7 @@ namespace AI.Assistant
                 return;
             }
 
-            bool isLocal = profile.Base != null &&
-                (profile.Base.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 profile.Base.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0);
+            bool isLocal = AgentProfile.IsLocalUrl(profile.Base);
             if (string.IsNullOrWhiteSpace(profile.Key) && !isLocal)
                 await output(AgentOutput.Info + "Hint: agent key is empty for '" + profile.Name + "'. Set it in agents.json if the provider requires one.");
 
@@ -215,19 +212,15 @@ namespace AI.Assistant
 
         private static Dictionary<string, object> ParseArguments(string arguments)
         {
-            var dict = new Dictionary<string, object>();
-            if (string.IsNullOrWhiteSpace(arguments)) return dict;
-
+            if (string.IsNullOrWhiteSpace(arguments)) return new Dictionary<string, object>();
             try
             {
-                var obj = JObject.Parse(arguments);
-                foreach (var prop in obj.Properties())
-                    dict[prop.Name] = ConvertToken(prop.Value);
+                return JsonUtil.ToDictionary(JObject.Parse(arguments));
             }
             catch
             {
+                return new Dictionary<string, object>();
             }
-            return dict;
         }
 
         private static bool ContainsCyrillic(string text)
@@ -237,28 +230,6 @@ namespace AI.Assistant
                 if (c >= '\u0400' && c <= '\u04FF')
                     return true;
             return false;
-        }
-
-        private static object ConvertToken(JToken token)
-        {
-            switch (token.Type)
-            {
-                case JTokenType.Object:
-                    var dict = new Dictionary<string, object>();
-                    foreach (var prop in ((JObject)token).Properties())
-                        dict[prop.Name] = ConvertToken(prop.Value);
-                    return dict;
-                case JTokenType.Array:
-                    var list = new List<object>();
-                    foreach (var item in (JArray)token)
-                        list.Add(ConvertToken(item));
-                    return list;
-                case JTokenType.Integer: return token.Value<long>();
-                case JTokenType.Float: return token.Value<double>();
-                case JTokenType.Boolean: return token.Value<bool>();
-                case JTokenType.Null: return null;
-                default: return token.ToString();
-            }
         }
     }
 }

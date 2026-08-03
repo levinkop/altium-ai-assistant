@@ -1,10 +1,8 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using DXP;
 using EDP;
-using SCH;
 
 namespace AI.Assistant
 {
@@ -126,14 +124,6 @@ namespace AI.Assistant
         }
 
         /// <summary>
-        /// Creates a new schematic library (.SchLib) at <paramref name="fullPath"/> and opens it.
-        /// </summary>
-        public static string CreateSchLibrary(string fullPath)
-        {
-            return CreateDocumentFile(fullPath, "SCHLIB");
-        }
-
-        /// <summary>
         /// Creates a new PCB library (.PcbLib) at <paramref name="fullPath"/> and opens it.
         /// </summary>
         public static string CreatePcbLibrary(string fullPath)
@@ -159,7 +149,7 @@ namespace AI.Assistant
                 if (!string.IsNullOrEmpty(dir))
                     Directory.CreateDirectory(dir);
 
-                IServerDocument doc = DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
+                RT_ClientServerInterface.IServerDocument doc = DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
                 if (doc == null)
                     return "Error: Altium could not create a '" + kind + "' document.";
                 doc.SetFileName(fullPath);
@@ -184,8 +174,9 @@ namespace AI.Assistant
                 if (prj != null && !string.IsNullOrEmpty(fullPath) && File.Exists(fullPath))
                     prj.DM_AddSourceDocument(fullPath);
             }
-            catch
+            catch (Exception ex)
             {
+                LogCatch("AddToCurrentProject", ex);
             }
         }
 
@@ -197,15 +188,14 @@ namespace AI.Assistant
         {
             try
             {
-                IDXPDocument doc = DXP.GlobalVars.DXPWorkSpace.DM_FocusedDocument();
+                RT_ClientServerInterface.IDXPDocument doc = DXP.GlobalVars.DXPWorkSpace.DM_FocusedDocument();
                 if (doc == null)
                     return "Error: no document is focused.";
                 string file = doc.DM_FileName();
                 string kind = doc.DM_DocumentKind() ?? "";
                 string current = doc.DM_FullPath();
 
-                object sdObj = DXP.GlobalVars.Client.Internal_GetDocumentByPath(current);
-                IServerDocument serverDoc = sdObj as IServerDocument;
+                RT_ClientServerInterface.IServerDocument serverDoc = DXP.GlobalVars.Client.GetDocumentByPath(current);
                 if (serverDoc == null)
                     return "Error: could not access the focused document.";
 
@@ -229,66 +219,6 @@ namespace AI.Assistant
             {
                 return "Error saving document: " + ex.Message;
             }
-        }
-
-        /// <summary>
-        /// Places a component from an installed library onto the currently open schematic sheet.
-        /// <paramref name="locationMm"/> is "x,y" in millimeters (e.g. "100,80").
-        /// </summary>
-        public static string PlaceSchematicComponent(string libReference, string libraryName, string locationMm)
-        {
-            if (string.IsNullOrWhiteSpace(libReference))
-                return "Error: libReference is required.";
-            if (string.IsNullOrWhiteSpace(libraryName))
-                return "Error: libraryName is required.";
-
-            try
-            {
-                StartSchServer();
-                var srv = SCH.GlobalVars.SchServer;
-                if (srv == null)
-                    return "Error: schematic server is not running.";
-
-                var doc = srv.Internal_GetCurrentSchDocument() as SCH.ISch_Document;
-                if (doc == null)
-                    return "Error: no schematic document is open. Create/open a sheet first (create_schematic_sheet / open_document).";
-
-                var comp = srv.Internal_LoadComponentFromLibrary(libReference, libraryName) as SCH.ISch_Component;
-                if (comp == null)
-                    return "Error: component '" + libReference + "' not found in library '" + libraryName + "'. " +
-                           "Try list_schematic_components or pick another library reference.";
-
-                if (!string.IsNullOrWhiteSpace(locationMm))
-                {
-                    if (!TryParseLocationMm(locationMm, out int xCoord, out int yCoord))
-                        return "Error: locationMm must be 'x,y' in mm (e.g. '100,80').";
-                    comp.SetState_Location(new DXP.Point { X = xCoord, Y = yCoord });
-                }
-
-                doc.RegisterSchObjectInContainer(comp);
-                comp.GraphicallyInvalidate();
-                return "Placed " + libReference + " (" + libraryName + ") at " + locationMm + " mm on " + doc.GetState_DocumentName();
-            }
-            catch (Exception ex)
-            {
-                return "Error placing schematic component: " + ex.Message;
-            }
-        }
-
-        private static bool TryParseLocationMm(string locationMm, out int xCoord, out int yCoord)
-        {
-            xCoord = 0;
-            yCoord = 0;
-            string[] parts = locationMm.Split(',');
-            if (parts.Length != 2)
-                return false;
-            if (!double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double x))
-                return false;
-            if (!double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
-                return false;
-            xCoord = EDP.Utils.MMsToCoord(x);
-            yCoord = EDP.Utils.MMsToCoord(y);
-            return true;
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using DXP;
 using PCB;
+using RT_ClientServerInterface;
 
 namespace AI.Assistant
 {
@@ -22,21 +23,21 @@ namespace AI.Assistant
                     return "Error: file not found: " + documentPath;
 
                 string kind = GetDocumentKind(documentPath);
-                object srvDoc = null;
+                RT_ClientServerInterface.IServerDocument srvDoc = null;
                 try
                 {
                     if (DXP.GlobalVars.Client.IsDocumentOpen(documentPath))
-                        srvDoc = DXP.GlobalVars.Client.Internal_GetDocumentByPath(documentPath);
+                        srvDoc = DXP.GlobalVars.Client.GetDocumentByPath(documentPath);
                 }
                 catch { }
                 if (srvDoc == null)
                 {
-                    try { srvDoc = DXP.GlobalVars.Client.Internal_OpenDocument(kind, documentPath); } catch { }
+                    try { srvDoc = DXP.GlobalVars.Client.OpenDocument(kind, documentPath); } catch { }
                 }
                 if (srvDoc == null)
                     return "Error: Altium failed to open '" + name + "'";
                 try { DXP.GlobalVars.Client.ShowDocument(srvDoc); } catch { }
-                try { ((IServerDocument)srvDoc).Focus(); } catch { }
+                try { srvDoc.Focus(); } catch { }
                 return "Opened document: " + name;
             }
             catch (Exception ex)
@@ -71,21 +72,22 @@ namespace AI.Assistant
             try { path = board.GetState_FileName(); } catch { }
             if (string.IsNullOrEmpty(path)) return;
 
-            object srvDoc = null;
+            object srvDocObj = null;
             try
             {
                 if (DXP.GlobalVars.Client.IsDocumentOpen(path))
-                    srvDoc = DXP.GlobalVars.Client.Internal_GetDocumentByPath(path);
+                    srvDocObj = DXP.GlobalVars.Client.GetDocumentByPath(path);
             }
             catch { }
+            RT_ClientServerInterface.IServerDocument srvDoc = srvDocObj as RT_ClientServerInterface.IServerDocument;
             if (srvDoc == null)
             {
-                try { srvDoc = DXP.GlobalVars.Client.Internal_OpenDocument("PCB", path); } catch { }
+                try { srvDoc = DXP.GlobalVars.Client.OpenDocument("PCB", path); } catch { }
             }
             if (srvDoc != null)
             {
                 try { DXP.GlobalVars.Client.ShowDocument(srvDoc); } catch { }
-                try { ((IServerDocument)srvDoc).Focus(); } catch { }
+                try { srvDoc.Focus(); } catch { }
             }
         }
     }

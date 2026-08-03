@@ -6,13 +6,13 @@ namespace CSharpPlugin
 {
     public interface IPluginFactory
     {
-        object InvokePluginFactory(IClient client);
+        object InvokePluginFactory(RT_ClientServerInterface.IClient client);
     }
 
     [ClassInterface(ClassInterfaceType.None)]
     public class PluginFactory : IPluginFactory
     {
-        public object InvokePluginFactory(IClient client)
+        public object InvokePluginFactory(RT_ClientServerInterface.IClient client)
         {
             return new AI.Assistant.AIAssistantServerModule(client, "AI.Assistant");
         }
@@ -24,8 +24,8 @@ namespace AI.Assistant
     [ClassInterface(ClassInterfaceType.AutoDispatch)]
     public class AIAssistantServerModule : ServerModule
     {
-        public AIAssistantServerModule(IClient argClient, string argModuleName)
-            : base(argClient, argModuleName)
+        public AIAssistantServerModule(RT_ClientServerInterface.IClient argClient, string argModuleName)
+            : base(argModuleName)
         {
             try
             {
@@ -54,7 +54,7 @@ namespace AI.Assistant
             }
         }
 
-        protected override IServerDocument NewDocumentInstance(string kind, string fileName)
+        protected override RT_ClientServerInterface.IServerDocument NewDocumentInstance(string kind, string fileName)
         {
             return null;
         }

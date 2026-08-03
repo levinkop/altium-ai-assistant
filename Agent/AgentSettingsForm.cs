@@ -1,19 +1,34 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Windows.Forms;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
 
 namespace AI.Assistant
 {
-    public class AgentSettingsForm : Form
+    /// <summary>
+    /// WPF dialog to edit agent profiles. The static layout and dark styles live in
+    /// <c>AgentSettingsForm.xaml</c> (embedded resource, loaded at runtime via
+    /// <see cref="XamlReader"/>); this code-behind wires events and data.
+    /// </summary>
+    public partial class AgentSettingsForm : Window
     {
+        private const string XamlResource = "AI.Assistant.Agent.AgentSettingsForm.xaml";
+
         private readonly List<AgentProfile> _profiles;
         private ListBox _agentList;
+        private Button _addButton;
+        private Button _deleteButton;
+        private Button _saveButton;
         private TextBox _nameBox;
         private ComboBox _typeBox;
         private TextBox _baseBox;
         private ComboBox _modelBox;
         private TextBox _keyBox;
+        private TextBlock _configPathLabel;
         private bool _loading;
 
         private static readonly string[] OpenCodeModels =
@@ -41,117 +56,78 @@ namespace AI.Assistant
 
         public static void Open()
         {
-            using (var form = new AgentSettingsForm())
+            var dialog = new AgentSettingsForm();
+            try
             {
-                Form owner = Form.ActiveForm;
+                var owner = System.Windows.Forms.Form.ActiveForm;
                 if (owner != null)
-                    form.ShowDialog(owner);
-                else
-                    form.ShowDialog();
+                {
+                    new WindowInteropHelper(dialog).Owner = owner.Handle;
+                    dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                }
             }
+            catch
+            {
+            }
+            dialog.ShowDialog();
         }
 
         private AgentSettingsForm()
         {
             _profiles = AgentManager.Instance.GetProfiles();
             BuildUi();
-            LoadList();
+            Loaded += (s, e) => LoadList();
         }
 
         private void BuildUi()
         {
-            Text = "AI Assistant - Agent Settings";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 560);
+            Title = "AI Assistant - Agent Settings";
+            ResizeMode = ResizeMode.NoResize;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Width = 560;
+            SizeToContent = SizeToContent.Height;
+            Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
+            FontFamily = new FontFamily("Consolas");
+            FontSize = 12;
+            Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
 
-            _agentList = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-            _agentList.SelectedIndexChanged += (s, e) => LoadSelected();
-
-            var listPanel = new Panel { Dock = DockStyle.Top, Height = 210, Padding = new Padding(0, 0, 0, 6) };
-            listPanel.Controls.Add(_agentList);
-
-            var btnPanel = new FlowLayoutPanel
+            using (var stream = GetType().Assembly.GetManifestResourceStream(XamlResource))
             {
-                Dock = DockStyle.Top,
-                Height = 42,
-                FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(0, 6, 0, 6)
-            };
-            var saveBtn = new Button { Text = "Save", Width = 90, Height = 28 };
-            saveBtn.Click += (s, e) => Save();
-            var delBtn = new Button { Text = "Delete", Width = 90, Height = 28 };
-            delBtn.Click += (s, e) => DeleteAgent();
-            var addBtn = new Button { Text = "Add", Width = 90, Height = 28 };
-            addBtn.Click += (s, e) => AddAgent();
-            btnPanel.Controls.Add(saveBtn);
-            btnPanel.Controls.Add(delBtn);
-            btnPanel.Controls.Add(addBtn);
+                if (stream == null)
+                    throw new InvalidOperationException("Missing embedded resource: " + XamlResource);
+                using (var reader = new StreamReader(stream))
+                {
+                    var root = (Grid)XamlReader.Parse(reader.ReadToEnd());
+                    Resources = root.Resources;
+                    Content = root;
 
-            var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(0, 4, 0, 4) };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 5; i++)
-                table.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                    _agentList = (ListBox)root.FindName("_agentList");
+                    _addButton = (Button)root.FindName("_addButton");
+                    _deleteButton = (Button)root.FindName("_deleteButton");
+                    _saveButton = (Button)root.FindName("_saveButton");
+                    _nameBox = (TextBox)root.FindName("_nameBox");
+                    _typeBox = (ComboBox)root.FindName("_typeBox");
+                    _baseBox = (TextBox)root.FindName("_baseBox");
+                    _modelBox = (ComboBox)root.FindName("_modelBox");
+                    _keyBox = (TextBox)root.FindName("_keyBox");
+                    _configPathLabel = (TextBlock)root.FindName("_configPathLabel");
 
-            _nameBox = new TextBox { Dock = DockStyle.Fill };
-            _typeBox = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+                    _agentList.SelectionChanged += (s, e) => LoadSelected();
+                    _typeBox.SelectionChanged += (s, e) => OnTypeChanged();
+                    _addButton.Click += (s, e) => AddAgent();
+                    _deleteButton.Click += (s, e) => DeleteAgent();
+                    _saveButton.Click += (s, e) => Save();
+                }
+            }
+
             _typeBox.Items.Add("OpenAI-compatible");
             _typeBox.Items.Add("Anthropic (Claude)");
             _typeBox.Items.Add("Local (Ollama/LM Studio)");
             _typeBox.Items.Add("OpenCode (Zen/Go)");
-            _typeBox.SelectedIndexChanged += (s, e) => OnTypeChanged();
-            _baseBox = new TextBox { Dock = DockStyle.Fill };
-            _modelBox = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
-            _modelBox.Items.AddRange(OpenCodeModels);
-            _keyBox = new TextBox { Dock = DockStyle.Fill };
-
-            table.Controls.Add(LabelFor("Name"), 0, 0);
-            table.Controls.Add(_nameBox, 1, 0);
-            table.Controls.Add(LabelFor("Type"), 0, 1);
-            table.Controls.Add(_typeBox, 1, 1);
-            table.Controls.Add(LabelFor("Base URL"), 0, 2);
-            table.Controls.Add(_baseBox, 1, 2);
-            table.Controls.Add(LabelFor("Model"), 0, 3);
-            table.Controls.Add(_modelBox, 1, 3);
-            table.Controls.Add(LabelFor("API Key (empty for local)"), 0, 4);
-            table.Controls.Add(_keyBox, 1, 4);
-
-            var bottom = new Panel { Dock = DockStyle.Fill };
-            var hint = new Label
-            {
-                Text = "OpenCode (Zen): base https://opencode.ai/zen/v1 (e.g. big-pickle).\r\n" +
-                       "OpenCode Go: base https://opencode.ai/zen/go/v1 (deepseek-v4-flash, kimi, glm...). API key from opencode.ai/auth.\r\n" +
-                       "Local model: choose 'Local (Ollama/LM Studio)' - API key not required.\r\n" +
-                       "llama.cpp: http://localhost:8080/v1     Ollama: http://localhost:11434/v1     LM Studio: http://localhost:1234/v1",
-                Dock = DockStyle.Top,
-                Height = 56,
-                ForeColor = Color.DimGray
-            };
-            var path = new Label
-            {
-                Text = "Config: " + AgentManager.Instance.ConfigPath,
-                Dock = DockStyle.Bottom,
-                Height = 22,
-                ForeColor = Color.DimGray,
-                AutoEllipsis = true
-            };
-            bottom.Controls.Add(hint);
-            bottom.Controls.Add(path);
-            table.Controls.Add(bottom, 0, 5);
-            table.SetColumnSpan(bottom, 2);
-
-            Controls.Add(table);
-            Controls.Add(btnPanel);
-            Controls.Add(listPanel);
-        }
-
-        private static Label LabelFor(string text)
-        {
-            return new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            foreach (var m in OpenCodeModels)
+                _modelBox.Items.Add(m);
+            _configPathLabel.Text = "Config: " + AgentManager.Instance.ConfigPath +
+                "\nNote: API keys are stored in this file as plain text.";
         }
 
         private void LoadList()
@@ -255,7 +231,8 @@ namespace AI.Assistant
             int idx = _agentList.SelectedIndex;
             if (idx < 0 || idx >= _profiles.Count)
             {
-                MessageBox.Show("Select an agent to edit first.", "Agent Settings");
+                MessageBox.Show(this, "Select an agent to edit first.", "Agent Settings",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var p = _profiles[idx];
@@ -266,7 +243,7 @@ namespace AI.Assistant
             p.Model = _modelBox.Text.Trim();
             p.Key = _keyBox.Text.Trim();
             AgentManager.Instance.SaveProfiles(_profiles);
-            DialogResult = DialogResult.OK;
+            DialogResult = true;
             Close();
         }
     }

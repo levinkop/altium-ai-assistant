@@ -40,8 +40,7 @@ namespace AI.Assistant
         {
             get
             {
-                string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-                string dir = Path.Combine(appData, "AI Assistant");
+                string dir = Path.Combine(Path.GetTempPath(), "AI Assistant");
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
                 return Path.Combine(dir, "ai_assistant.log");

@@ -1,5 +1,7 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:vm="clr-namespace:AI.Assistant.Controls.ViewModels;assembly=AI.Assistant"
+      xmlns:beh="clr-namespace:AI.Assistant.Controls.Behaviors;assembly=AI.Assistant">
 
   <Grid.Resources>
 
@@ -8,6 +10,7 @@
     <SolidColorBrush x:Key="InputBgBrush" Color="#2C2C2C" />
     <SolidColorBrush x:Key="InputBorderBrush" Color="#3C3C3C" />
     <SolidColorBrush x:Key="TextBrush" Color="#D8D8D8" />
+    <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="PromptBrush" Color="#666666" />
     <SolidColorBrush x:Key="PlaceholderBrush" Color="#6E6E6E" />
     <SolidColorBrush x:Key="DimBrush" Color="#7A7A7A" />
@@ -40,6 +43,10 @@
       <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
     </ControlTemplate>
 
+    <ControlTemplate x:Key="LinkToggleTemplate" TargetType="{x:Type ToggleButton}">
+      <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+    </ControlTemplate>
+
     <ControlTemplate x:Key="AgentTextButtonTemplate" TargetType="{x:Type Button}">
       <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="8,2,8,2">
         <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
@@ -51,15 +58,29 @@
       </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- YouTube-style pill button (like Share / Save): icon glyph + label, rounded, hover/pressed states.
-         Icon glyph is supplied via Button.Tag (Segoe MDL2 Assets), label via Button.Content. -->
+    <!-- Model/agent selector button: no pill background, gray fill only on hover. -->
+    <ControlTemplate x:Key="AgentButtonTemplate" TargetType="{x:Type Button}">
+      <Border x:Name="Bd" CornerRadius="15" Background="Transparent" Padding="10,0,10,0">
+        <ContentPresenter VerticalAlignment="Center" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#3D3D3D" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#4D4D4D" />
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- YouTube-style pill button (icon glyph + label, rounded, hover/pressed states). -->
     <ControlTemplate x:Key="YoutubeButtonTemplate" TargetType="{x:Type Button}">
-      <Border x:Name="Bd" CornerRadius="18" Background="#272727" Padding="12,0,12,0">
+      <Border x:Name="Bd" CornerRadius="15" Background="#272727" Padding="10,0,10,0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock x:Name="Icon" Text="{TemplateBinding Tag}"
-                     FontFamily="Segoe MDL2 Assets" FontSize="13"
+                     FontFamily="Segoe MDL2 Assets" FontSize="11"
                      Foreground="{TemplateBinding Foreground}"
-                     VerticalAlignment="Center" Margin="0,0,8,0" />
+                     VerticalAlignment="Center" Margin="0,0,7,0" />
           <ContentPresenter VerticalAlignment="Center" />
         </StackPanel>
       </Border>
@@ -111,6 +132,225 @@
       </Setter>
     </Style>
 
+    <!-- Converters -->
+    <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    <beh:EmptyToVisibilityConverter x:Key="EmptyToVis" />
+
+    <!-- Selectable text styles: attached Copy context menu via behavior (no code-behind). -->
+    <Style x:Key="CopyableTextStyle" TargetType="{x:Type Control}">
+      <Setter Property="beh:CopyContext.Enabled" Value="True" />
+    </Style>
+    <Style x:Key="UserTextStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource CopyableTextStyle}">
+      <Setter Property="Foreground" Value="{StaticResource UserTextBrush}" />
+    </Style>
+    <Style x:Key="InfoTextStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource CopyableTextStyle}">
+      <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsError}" Value="True">
+          <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="AssistantTextStyle" TargetType="{x:Type RichTextBox}" BasedOn="{StaticResource CopyableTextStyle}">
+      <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+    </Style>
+    <Style x:Key="StepTextStyle" TargetType="{x:Type RichTextBox}" BasedOn="{StaticResource CopyableTextStyle}">
+      <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+    </Style>
+    <Style x:Key="PlanTextStyle" TargetType="{x:Type RichTextBox}" BasedOn="{StaticResource CopyableTextStyle}">
+      <Setter Property="Foreground" Value="{StaticResource PlanBrush}" />
+    </Style>
+
+    <!-- Session tab -->
+    <DataTemplate DataType="{x:Type vm:SessionViewModel}">
+      <Border Margin="0,0,6,0" CornerRadius="6" Padding="6,0,2,0"
+              VerticalAlignment="Center" Height="20">
+        <Border.Style>
+          <Style TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{StaticResource InputBgBrush}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsActive}" Value="True">
+                <Setter Property="Background" Value="{StaticResource ActiveTabBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <DockPanel LastChildFill="False" VerticalAlignment="Center">
+          <Button DockPanel.Dock="Right" Content="&#x00D7;"
+                  Command="{Binding DataContext.CloseSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  CommandParameter="{Binding}"
+                  Foreground="{StaticResource DimBrush}" Background="Transparent" BorderThickness="0"
+                  FontFamily="Consolas" FontSize="10" Padding="2,0,4,0" Cursor="Hand"
+                  VerticalAlignment="Center" Template="{StaticResource PlainButtonTemplate}" />
+          <Button Content="{Binding NameLabel}" ToolTip="{Binding TooltipName}"
+                  Command="{Binding DataContext.ActivateSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  CommandParameter="{Binding}"
+                  Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
+                  FontFamily="Consolas" FontSize="10" Padding="8,0,2,0" Cursor="Hand"
+                  VerticalAlignment="Center" Template="{StaticResource PlainButtonTemplate}" />
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- Chat output items: messages, reasoning and plan sections -->
+    <DataTemplate DataType="{x:Type vm:MessageItem}">
+      <Grid Margin="0,6,0,6">
+        <RichTextBox Style="{StaticResource AssistantTextStyle}"
+                     Visibility="{Binding IsAssistant, Converter={StaticResource BoolToVis}}"
+                     beh:Markdown.Text="{Binding Markdown}"
+                     beh:Markdown.FitToWidth="True"
+                     FontFamily="Consolas" FontSize="12"
+                     Background="Transparent" BorderThickness="0" Padding="0"
+                     IsReadOnly="True" IsReadOnlyCaretVisible="False" IsDocumentEnabled="True"
+                     SelectionBrush="{StaticResource SelectionBrushColor}"
+                     VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" />
+        <Border Visibility="{Binding IsUser, Converter={StaticResource BoolToVis}}"
+                Background="{StaticResource UserBubbleBrush}" CornerRadius="10"
+                Padding="8,5,8,5" MaxWidth="480" HorizontalAlignment="Right"
+                Margin="48,0,0,0">
+          <TextBox Style="{StaticResource UserTextStyle}"
+                   Text="{Binding Text}"
+                   FontFamily="Consolas" FontSize="12"
+                   Background="Transparent" BorderThickness="0" Padding="0"
+                   TextWrapping="Wrap" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                   SelectionBrush="{StaticResource SelectionBrushColor}" />
+        </Border>
+        <TextBox Style="{StaticResource InfoTextStyle}"
+                 Visibility="{Binding IsInfo, Converter={StaticResource BoolToVis}}"
+                 Text="{Binding Text}"
+                 FontFamily="Consolas" FontSize="12"
+                 Background="Transparent" BorderThickness="0" Padding="0"
+                 TextWrapping="Wrap" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                 SelectionBrush="{StaticResource SelectionBrushColor}" />
+      </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:StepItem}">
+      <DockPanel Margin="{Binding Indent}">
+        <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}"
+                   Visibility="{Binding GlyphVisibility}"
+                   FontFamily="Consolas" FontSize="11" VerticalAlignment="Top"
+                   Margin="2,2,6,0">
+          <TextBlock.Style>
+            <Style TargetType="{x:Type TextBlock}">
+              <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSuccess}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource OkBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <RichTextBox Style="{StaticResource StepTextStyle}"
+                     beh:Markdown.Text="{Binding Text}"
+                     beh:Markdown.FitToWidth="True"
+                     FontFamily="Consolas" FontSize="12"
+                     Background="Transparent" BorderThickness="0" Padding="0"
+                     IsReadOnly="True" IsReadOnlyCaretVisible="False" IsDocumentEnabled="True"
+                     SelectionBrush="{StaticResource SelectionBrushColor}"
+                     VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" />
+      </DockPanel>
+    </DataTemplate>
+
+    <!-- Reasoning section. While the agent runs, a bright gradient band sweeps
+         across the header text (shimmer); at rest the band sits off-text
+         (TranslateTransform.X=-2, pad fill) so the header looks solid dim. -->
+    <DataTemplate DataType="{x:Type vm:ReasoningSection}">
+      <StackPanel Margin="0,2,0,2">
+        <ToggleButton IsChecked="{Binding IsExpanded}"
+                      Background="Transparent" BorderThickness="0"
+                      FontFamily="Consolas" FontSize="10" Padding="0,2,0,2"
+                      Cursor="Hand" HorizontalAlignment="Left"
+                      Template="{StaticResource LinkToggleTemplate}">
+          <TextBlock x:Name="ReasoningHeaderText" Text="{Binding HeaderText}">
+            <TextBlock.Foreground>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                <LinearGradientBrush.Transform>
+                  <TranslateTransform X="-2" />
+                </LinearGradientBrush.Transform>
+                <GradientStop Color="#7A7A7A" Offset="0" />
+                <GradientStop Color="#7A7A7A" Offset="0.42" />
+                <GradientStop Color="#F0F0F0" Offset="0.5" />
+                <GradientStop Color="#7A7A7A" Offset="0.58" />
+                <GradientStop Color="#7A7A7A" Offset="1" />
+              </LinearGradientBrush>
+            </TextBlock.Foreground>
+          </TextBlock>
+        </ToggleButton>
+        <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
+          <ItemsControl ItemsSource="{Binding Steps}" />
+        </Border>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsRunning}" Value="True">
+          <DataTrigger.EnterActions>
+            <BeginStoryboard x:Name="ReasoningShimmerStoryboard">
+              <Storyboard RepeatBehavior="Forever">
+                <DoubleAnimation Storyboard.TargetName="ReasoningHeaderText"
+                                 Storyboard.TargetProperty="(TextBlock.Foreground).(LinearGradientBrush.Transform).(TranslateTransform.X)"
+                                 From="-2" To="2" Duration="0:0:1.6" />
+              </Storyboard>
+            </BeginStoryboard>
+          </DataTrigger.EnterActions>
+          <DataTrigger.ExitActions>
+            <StopStoryboard BeginStoryboardName="ReasoningShimmerStoryboard" />
+          </DataTrigger.ExitActions>
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:PlanSection}">
+      <StackPanel Margin="0,4,0,0">
+        <ToggleButton IsChecked="{Binding IsExpanded}"
+                      Content="{Binding HeaderText}"
+                      Foreground="{StaticResource PlanBrush}" FontWeight="Bold"
+                      Background="Transparent" BorderThickness="0"
+                      FontFamily="Consolas" FontSize="10" Padding="0,4,0,2"
+                      Cursor="Hand" HorizontalAlignment="Left"
+                      Template="{StaticResource LinkToggleTemplate}" />
+        <RichTextBox Style="{StaticResource PlanTextStyle}"
+                     Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
+                     beh:Markdown.Text="{Binding Markdown}"
+                     beh:Markdown.FitToWidth="True"
+                     FontFamily="Consolas" FontSize="12"
+                     Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6"
+                     IsReadOnly="True" IsReadOnlyCaretVisible="False" IsDocumentEnabled="True"
+                     SelectionBrush="{StaticResource SelectionBrushColor}"
+                     VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" />
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- Agent switch menu: hosted by the ContextMenu so item clicks auto-close it.
+         Shared by the hero and chat agent buttons (only one is open at a time).
+         The ItemContainerStyleSelector applies the MenuItem style only to AgentMenuItem
+         entries; Separator entries are left unstyled (a MenuItem style on a Separator
+         container throws InvalidOperationException). -->
+    <Style x:Key="AgentMenuItemStyle" TargetType="{x:Type MenuItem}">
+      <Setter Property="Header" Value="{Binding Name}" />
+      <Setter Property="IsCheckable" Value="True" />
+      <Setter Property="IsChecked" Value="{Binding IsActive}" />
+      <Setter Property="Command" Value="{Binding DataContext.SelectAgentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+      <Setter Property="CommandParameter" Value="{Binding Id}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsSettings}" Value="True">
+          <Setter Property="Header" Value="Settings... (API keys / local model)" />
+          <Setter Property="IsCheckable" Value="False" />
+          <Setter Property="IsChecked" Value="False" />
+          <Setter Property="Command" Value="{Binding DataContext.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <Setter Property="CommandParameter" Value="{x:Null}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <ContextMenu x:Key="AgentMenu" Placement="Bottom" ItemsSource="{Binding MenuItems}">
+      <ContextMenu.ItemContainerStyleSelector>
+        <beh:AgentMenuStyleSelector ItemStyle="{StaticResource AgentMenuItemStyle}" />
+      </ContextMenu.ItemContainerStyleSelector>
+    </ContextMenu>
+
   </Grid.Resources>
 
   <Grid.RowDefinitions>
@@ -118,99 +358,153 @@
     <RowDefinition Height="*" />
   </Grid.RowDefinitions>
 
-  <!-- Top bar: reset + tabs + new session -->
-  <Border x:Name="_topBar" Grid.Row="0" Height="36"
-          Background="{StaticResource TopBarBrush}"
+  <!-- Top bar: tabs + new session -->
+  <Border Grid.Row="0" Height="30" Visibility="{Binding ChatVisibility}"
+          Background="Black"
           BorderBrush="{StaticResource TopBarBorderBrush}"
           BorderThickness="0,0,0,1">
     <DockPanel Margin="8,0,8,0" LastChildFill="False">
-      <Button x:Name="_resetButton" DockPanel.Dock="Left" Content="&#x21BB;"
+      <Button DockPanel.Dock="Left" Content="+"
+              Command="{Binding NewSessionCommand}"
               Foreground="{StaticResource TextBrush}" Background="Transparent"
-              BorderThickness="0" FontFamily="Corbel" FontSize="14" Padding="0"
-              Width="28" Height="24" Cursor="Hand" VerticalAlignment="Center"
-              ToolTip="Reset session" Template="{StaticResource PlainButtonTemplate}" />
-      <Button x:Name="_newSessionButton" DockPanel.Dock="Right" Content="+"
-              Foreground="{StaticResource TextBrush}" Background="Transparent"
-              BorderThickness="0" FontFamily="Corbel" FontSize="14" Padding="0"
-              Width="28" Height="24" Cursor="Hand" VerticalAlignment="Center"
+              BorderThickness="0" FontFamily="Consolas" FontSize="12" Padding="0"
+              Width="24" Height="20" Cursor="Hand" VerticalAlignment="Center"
               ToolTip="New session" Template="{StaticResource PlainButtonTemplate}" />
-      <StackPanel x:Name="_tabBar" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,4,0" />
+      <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Sessions}"
+                    VerticalAlignment="Center" Margin="4,0,4,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
     </DockPanel>
   </Border>
 
   <Grid Grid.Row="1">
 
     <!-- Hero view -->
-    <Grid x:Name="_heroView" Background="{StaticResource BgBrush}">
+    <Grid Background="{StaticResource BgBrush}" Visibility="{Binding HeroVisibility}">
       <StackPanel MaxWidth="600" Margin="32,0,32,0"
                   VerticalAlignment="Center" HorizontalAlignment="Stretch">
         <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
-                   FontFamily="Corbel" FontSize="54" FontWeight="Bold" Opacity="0.55"
+                   FontFamily="Corbel" FontSize="46" FontWeight="Bold" Opacity="0.55"
                    HorizontalAlignment="Center" Margin="0,0,0,24" />
-        <Border MaxWidth="600" Height="42" Background="{StaticResource InputBgBrush}"
-                BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
-                CornerRadius="10" Effect="{StaticResource InputShadow}">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
-                       FontFamily="Corbel" FontSize="14" VerticalAlignment="Center"
-                       Margin="14,0,8,0" />
-            <TextBox x:Name="_heroInputBox" Grid.Column="1"
-                     Background="Transparent" BorderThickness="0"
-                     Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                     FontFamily="Corbel" FontSize="14" Padding="0"
-                     VerticalContentAlignment="Center" MaxLength="2000" />
-            <TextBlock x:Name="_heroPlaceholder" Grid.Column="1" Text="Ask anything"
-                       Foreground="{StaticResource PlaceholderBrush}"
-                       FontFamily="Corbel" FontSize="14" VerticalAlignment="Center"
-                       HorizontalAlignment="Left" IsHitTestVisible="False" />
-          </Grid>
-        </Border>
-        <StackPanel x:Name="_heroAgentSlot" Orientation="Horizontal" Margin="0,10,2,0" />
+        <Grid MaxWidth="600" Height="36">
+          <Border Background="{StaticResource InputBgBrush}"
+                  BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
+                  CornerRadius="10" Effect="{StaticResource InputShadow}" />
+          <Border Background="{StaticResource InputBgBrush}"
+                  BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
+                  CornerRadius="10">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
+                         FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                         Margin="12,0,7,0" />
+              <TextBox Grid.Column="1" Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"
+                       beh:Focus.OnLoad="True" beh:Focus.On="{Binding FocusRequest}"
+                       Background="Transparent" BorderThickness="0"
+                       Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
+                       FontFamily="Consolas" FontSize="12" Padding="0"
+                       VerticalContentAlignment="Center" MaxLength="2000">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Return" Command="{Binding SendCommand}" />
+                  <KeyBinding Key="Up" Command="{Binding HistoryUpCommand}" />
+                  <KeyBinding Key="Down" Command="{Binding HistoryDownCommand}" />
+                </TextBox.InputBindings>
+              </TextBox>
+              <TextBlock Grid.Column="1" Text="{Binding PlaceholderText}"
+                         Visibility="{Binding InputText, Converter={StaticResource EmptyToVis}}"
+                         Foreground="{StaticResource PlaceholderBrush}"
+                         FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                         HorizontalAlignment="Left" IsHitTestVisible="False" />
+            </Grid>
+          </Border>
+        </Grid>
+        <StackPanel Orientation="Horizontal" Visibility="{Binding AgentSlotVisibility}"
+                    Margin="0,10,2,0">
+          <Button Tag="&#xE77B;" Content="{Binding ActiveAgentName}"
+                  ToolTip="Switch agent / settings"
+                  beh:ContextMenuBehavior.OpenOnClick="True"
+                  ContextMenu="{StaticResource AgentMenu}"
+                  Foreground="{StaticResource TextBrush}" Background="Transparent"
+                  BorderThickness="0" FontFamily="Consolas" FontSize="11" Height="30"
+                  Padding="0" Cursor="Hand" VerticalAlignment="Center"
+                  Template="{StaticResource AgentButtonTemplate}" />
+        </StackPanel>
       </StackPanel>
     </Grid>
 
     <!-- Chat view -->
-    <Grid x:Name="_chatView" Visibility="Collapsed" Background="{StaticResource BgBrush}">
+    <Grid Visibility="{Binding ChatVisibility}" Background="{StaticResource BgBrush}">
       <Grid.RowDefinitions>
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
-      <Grid x:Name="_chatHost" Grid.Row="0" />
-      <StackPanel Grid.Row="1" Margin="16,4,16,10" MaxWidth="700" HorizontalAlignment="Stretch">
-        <Border MaxWidth="700" Height="42" Background="{StaticResource InputBgBrush}"
-                BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
-                CornerRadius="10" Effect="{StaticResource InputShadow}">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
-                       FontFamily="Corbel" FontSize="14" VerticalAlignment="Center"
-                       Margin="14,0,8,0" />
-            <TextBox x:Name="_inputBox" Grid.Column="1"
-                     Background="Transparent" BorderThickness="0"
-                     Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                     FontFamily="Corbel" FontSize="14" Padding="0"
-                     VerticalContentAlignment="Center" MaxLength="2000" />
-            <TextBlock x:Name="_chatPlaceholder" Grid.Column="1" Text="Ask anything"
-                       Foreground="{StaticResource PlaceholderBrush}"
-                       FontFamily="Corbel" FontSize="14" VerticalAlignment="Center"
-                       HorizontalAlignment="Left" IsHitTestVisible="False" />
-            <Button x:Name="_stopButton" Grid.Column="2" Content="&#x25A0;"
-                    Foreground="{StaticResource ErrorBrush}" Background="Transparent"
-                    BorderThickness="0" FontFamily="Corbel" FontSize="13" Padding="0"
-                    Width="22" Height="22" Cursor="Hand" Margin="6,0,10,0"
-                    VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Stop"
-                    Template="{StaticResource PlainButtonTemplate}" />
-          </Grid>
-        </Border>
-        <StackPanel x:Name="_chatAgentSlot" Orientation="Horizontal" Margin="0,10,2,0" />
+      <ScrollViewer Grid.Row="0" beh:AutoScroll.Enabled="True"
+                    VerticalScrollBarVisibility="Auto" Background="Transparent"
+                    BorderThickness="0">
+        <ItemsControl ItemsSource="{Binding ActiveSession.Items}" Margin="14,6,14,6" />
+      </ScrollViewer>
+      <StackPanel Grid.Row="1" Margin="8,4,8,10" MaxWidth="700" HorizontalAlignment="Stretch">
+        <Grid MaxWidth="700" Height="36">
+          <Border Background="{StaticResource InputBgBrush}"
+                  BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
+                  CornerRadius="10" Effect="{StaticResource InputShadow}" />
+          <Border Background="{StaticResource InputBgBrush}"
+                  BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
+                  CornerRadius="10">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
+                         FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                         Margin="12,0,7,0" />
+              <TextBox Grid.Column="1" Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"
+                       beh:Focus.On="{Binding FocusRequest}"
+                       Background="Transparent" BorderThickness="0"
+                       Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
+                       FontFamily="Consolas" FontSize="12" Padding="0"
+                       VerticalContentAlignment="Center" MaxLength="2000">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Return" Command="{Binding SendCommand}" />
+                  <KeyBinding Key="Up" Command="{Binding HistoryUpCommand}" />
+                  <KeyBinding Key="Down" Command="{Binding HistoryDownCommand}" />
+                </TextBox.InputBindings>
+              </TextBox>
+              <TextBlock Grid.Column="1" Text="{Binding PlaceholderText}"
+                         Visibility="{Binding InputText, Converter={StaticResource EmptyToVis}}"
+                         Foreground="{StaticResource PlaceholderBrush}"
+                         FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                         HorizontalAlignment="Left" IsHitTestVisible="False" />
+              <Button Grid.Column="2" Content="&#x25A0;" Command="{Binding StopCommand}"
+                      Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
+                      Foreground="#C8C8C8" Background="Transparent"
+                      BorderThickness="0" FontFamily="Consolas" FontSize="11" Padding="0"
+                      Width="18" Height="18" Cursor="Hand" Margin="6,0,10,0"
+                      VerticalAlignment="Center" ToolTip="Stop"
+                      Template="{StaticResource PlainButtonTemplate}" />
+            </Grid>
+          </Border>
+        </Grid>
+        <StackPanel Orientation="Horizontal" Visibility="{Binding AgentSlotVisibility}"
+                    Margin="0,10,2,0">
+          <Button Tag="&#xE77B;" Content="{Binding ActiveAgentName}"
+                  ToolTip="Switch agent / settings"
+                  beh:ContextMenuBehavior.OpenOnClick="True"
+                  ContextMenu="{StaticResource AgentMenu}"
+                  Foreground="{StaticResource TextBrush}" Background="Transparent"
+                  BorderThickness="0" FontFamily="Consolas" FontSize="11" Height="30"
+                  Padding="0" Cursor="Hand" VerticalAlignment="Center"
+                  Template="{StaticResource AgentButtonTemplate}" />
+        </StackPanel>
       </StackPanel>
     </Grid>
 

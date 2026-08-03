@@ -1,5 +1,6 @@
 using System;
 using DXP;
+using RT_ClientServerInterface;
 
 namespace AI.Assistant
 {
@@ -34,16 +35,16 @@ namespace AI.Assistant
         }
 
         /// <summary>Returns the currently focused server document view (or null).</summary>
-        private static IServerDocumentView GetCurrentView()
+        private static RT_ClientServerInterface.IServerDocumentView GetCurrentView()
         {
-            try { return GlobalVars.Client.Internal_GetCurrentView() as IServerDocumentView; }
-            catch { return null; }
+            try { return GlobalVars.Client.GetCurrentView(); }
+            catch (Exception ex) { LogCatch("GetCurrentView", ex); return null; }
         }
 
         /// <summary>Runs a UI command against the current view when available.</summary>
         private static void RunOnView(string cmdId, string cmdParams)
         {
-            IServerDocumentView view = GetCurrentView();
+            RT_ClientServerInterface.IServerDocumentView view = GetCurrentView();
             if (view != null)
                 DXP.Utils.RunCommand(cmdId, cmdParams, view);
             else

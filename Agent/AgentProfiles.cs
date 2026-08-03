@@ -16,6 +16,14 @@ namespace AI.Assistant
         public string Base { get; set; }
         public string Key { get; set; }
         public string Model { get; set; }
+
+        /// <summary>True when the base URL points at a local LLM server (Ollama/LM Studio/llama.cpp).</summary>
+        public static bool IsLocalUrl(string baseUrl)
+        {
+            if (string.IsNullOrEmpty(baseUrl)) return false;
+            return baseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   baseUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
     }
 
     public sealed class AgentConversation
@@ -38,6 +46,7 @@ namespace AI.Assistant
         private string _activeSessionId;
         private DateTime _configWriteTime;
         private readonly object _profilesLock = new object();
+        private readonly object _sessionsLock = new object();
 
         private AgentManager()
         {
@@ -109,13 +118,16 @@ namespace AI.Assistant
 
         public void SelectAgent(string id)
         {
-            foreach (var p in _profiles)
+            lock (_profilesLock)
             {
-                if (p.Id == id)
+                foreach (var p in _profiles)
                 {
-                    _activeId = id;
-                    try { File.WriteAllText(_statePath, id); } catch { }
-                    return;
+                    if (p.Id == id)
+                    {
+                        _activeId = id;
+                        try { File.WriteAllText(_statePath, id); } catch { }
+                        return;
+                    }
                 }
             }
         }
@@ -130,10 +142,13 @@ namespace AI.Assistant
         {
             get
             {
-                var list = new List<AgentSessionInfo>();
-                foreach (var c in _conversations)
-                    list.Add(new AgentSessionInfo { Id = c.Id, Name = c.Name });
-                return list;
+                lock (_sessionsLock)
+                {
+                    var list = new List<AgentSessionInfo>();
+                    foreach (var c in _conversations)
+                        list.Add(new AgentSessionInfo { Id = c.Id, Name = c.Name });
+                    return list;
+                }
             }
         }
 
@@ -141,56 +156,71 @@ namespace AI.Assistant
 
         public AgentSessionInfo CreateSession()
         {
-            var conv = new AgentConversation
+            lock (_sessionsLock)
             {
-                Id = Guid.NewGuid().ToString("N"),
-                Name = "Session " + (_conversations.Count + 1)
-            };
-            _conversations.Add(conv);
-            _activeSessionId = conv.Id;
-            return new AgentSessionInfo { Id = conv.Id, Name = conv.Name };
+                var conv = new AgentConversation
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = "Session " + (_conversations.Count + 1)
+                };
+                _conversations.Add(conv);
+                _activeSessionId = conv.Id;
+                return new AgentSessionInfo { Id = conv.Id, Name = conv.Name };
+            }
         }
 
         public void ActivateSession(string id)
         {
-            foreach (var c in _conversations)
-                if (c.Id == id)
-                    _activeSessionId = id;
+            lock (_sessionsLock)
+            {
+                foreach (var c in _conversations)
+                    if (c.Id == id)
+                        _activeSessionId = id;
+            }
         }
 
         public void CloseSession(string id)
         {
-            int idx = _conversations.FindIndex(c => c.Id == id);
-            if (idx < 0) return;
-            _conversations.RemoveAt(idx);
-            if (_activeSessionId == id)
+            lock (_sessionsLock)
             {
-                _activeSessionId = _conversations.Count > 0
-                    ? _conversations[Math.Max(0, Math.Min(idx, _conversations.Count - 1))].Id
-                    : null;
+                int idx = _conversations.FindIndex(c => c.Id == id);
+                if (idx < 0) return;
+                _conversations.RemoveAt(idx);
+                if (_activeSessionId == id)
+                {
+                    _activeSessionId = _conversations.Count > 0
+                        ? _conversations[Math.Max(0, Math.Min(idx, _conversations.Count - 1))].Id
+                        : null;
+                }
             }
         }
 
         public void ResetSession(string id)
         {
-            var c = _conversations.Find(x => x.Id == id);
-            c?.Messages.Clear();
+            lock (_sessionsLock)
+            {
+                var c = _conversations.Find(x => x.Id == id);
+                c?.Messages.Clear();
+            }
         }
 
         public AgentConversation GetOrCreateActiveConversation()
         {
-            var c = _conversations.Find(x => x.Id == _activeSessionId);
-            if (c == null)
+            lock (_sessionsLock)
             {
-                c = new AgentConversation
+                var c = _conversations.Find(x => x.Id == _activeSessionId);
+                if (c == null)
                 {
-                    Id = Guid.NewGuid().ToString("N"),
-                    Name = "Session " + (_conversations.Count + 1)
-                };
-                _conversations.Add(c);
-                _activeSessionId = c.Id;
+                    c = new AgentConversation
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        Name = "Session " + (_conversations.Count + 1)
+                    };
+                    _conversations.Add(c);
+                    _activeSessionId = c.Id;
+                }
+                return c;
             }
-            return c;
         }
 
         private DateTime SafeGetWriteTime()

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 
 namespace AI.Assistant
@@ -7,7 +6,7 @@ namespace AI.Assistant
     /// <summary>
     /// Locates and loads the Altium Designer domain context file (altium_context.md)
     /// that is injected into the agent system prompt and exposed as an MCP resource.
-    /// Search order: ProgramData\AI Assistant, plugin assembly folder, base directory.
+    /// See <see cref="AgentFileLocator"/> for the search order.
     /// </summary>
     public static class AgentContext
     {
@@ -25,29 +24,7 @@ namespace AI.Assistant
 
         public static string FindPath()
         {
-            var candidates = new List<string>
-            {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AI Assistant", FileName)
-            };
-            try
-            {
-                string asmDir = Path.GetDirectoryName(typeof(AgentContext).Assembly.Location);
-                if (!string.IsNullOrEmpty(asmDir))
-                    candidates.Add(Path.Combine(asmDir, FileName));
-            }
-            catch { }
-            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName));
-
-            foreach (string path in candidates)
-            {
-                try
-                {
-                    if (File.Exists(path))
-                        return path;
-                }
-                catch { }
-            }
-            return null;
+            return AgentFileLocator.Find(FileName);
         }
     }
 }

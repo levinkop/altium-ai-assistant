@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("")]
 [assembly: AssemblyProduct("AI Assistant")]
-[assembly: AssemblyCopyright("Copyright 2026")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Levin Ilya (@levinkop)")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 [assembly: ComVisible(true)]
