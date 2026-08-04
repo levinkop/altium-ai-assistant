@@ -66,6 +66,7 @@ namespace AI.Assistant.Controls.ViewModels
             ResetSessionCommand = new RelayCommand(_ => ResetSession(), _ => ActiveSession != null);
             StopCommand = new RelayCommand(_ => StopRunning());
             CopyLastAnswerCommand = new RelayCommand(_ => CopyLastAnswer(), _ => ActiveSession?.CurrentAssistant != null);
+            CopyConversationCommand = new RelayCommand(_ => CopyConversation(), _ => ActiveSession?.Items.Count > 0);
             HistoryUpCommand = new RelayCommand(_ => HistoryUp());
             HistoryDownCommand = new RelayCommand(_ => HistoryDown());
             CloseSessionCommand = new RelayCommand(p => CloseSession(p as SessionViewModel));
@@ -100,6 +101,7 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand ResetSessionCommand { get; }
         public RelayCommand StopCommand { get; }
         public RelayCommand CopyLastAnswerCommand { get; }
+        public RelayCommand CopyConversationCommand { get; }
         public RelayCommand HistoryUpCommand { get; }
         public RelayCommand HistoryDownCommand { get; }
         public RelayCommand CloseSessionCommand { get; }
@@ -289,6 +291,15 @@ namespace AI.Assistant.Controls.ViewModels
             var message = ActiveSession?.CurrentAssistant;
             if (message == null) return;
             string text = Markdown.ToPlain(message.Markdown);
+            if (string.IsNullOrWhiteSpace(text)) return;
+            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch { }
+        }
+
+        private void CopyConversation()
+        {
+            var session = ActiveSession;
+            if (session == null || session.Items.Count == 0) return;
+            string text = session.ToPlainText();
             if (string.IsNullOrWhiteSpace(text)) return;
             try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch { }
         }

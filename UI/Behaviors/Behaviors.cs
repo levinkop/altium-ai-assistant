@@ -297,4 +297,14 @@ namespace AI.Assistant.Controls.Behaviors
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
             => throw new NotSupportedException();
     }
+
+    /// <summary>Inverse of BooleanToVisibilityConverter: true -> Collapsed, false -> Visible.</summary>
+    public sealed class BoolToVisibilityInverseConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            => value is bool b && b ? Visibility.Collapsed : Visibility.Visible;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            => value is Visibility v && v == Visibility.Collapsed;
+    }
 }

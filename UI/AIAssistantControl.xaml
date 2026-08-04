@@ -134,6 +134,7 @@
 
     <!-- Converters -->
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    <beh:BoolToVisibilityInverseConverter x:Key="BoolToVisInverse" />
     <beh:EmptyToVisibilityConverter x:Key="EmptyToVis" />
 
     <!-- Selectable text styles: attached Copy context menu via behavior (no code-behind). -->
@@ -256,64 +257,60 @@
       </DockPanel>
     </DataTemplate>
 
-    <!-- Reasoning section. While the agent runs, a bright gradient band sweeps
-         across the header text (shimmer); at rest the band sits off-text
-         (TranslateTransform.X=-2, pad fill) so the header looks solid dim. -->
+    <!-- Reasoning section. Collapsible: the header row has a show/hide toggle and a
+         Copy button; the step list is combined into one selectable RichTextBox so the
+         whole reasoning text can be selected and copied in a single gesture. -->
     <DataTemplate DataType="{x:Type vm:ReasoningSection}">
       <StackPanel Margin="0,2,0,2">
-        <ToggleButton IsChecked="{Binding IsExpanded}"
-                      Background="Transparent" BorderThickness="0"
-                      FontFamily="Consolas" FontSize="10" Padding="0,2,0,2"
-                      Cursor="Hand" HorizontalAlignment="Left"
-                      Template="{StaticResource LinkToggleTemplate}">
-          <TextBlock x:Name="ReasoningHeaderText" Text="{Binding HeaderText}">
-            <TextBlock.Foreground>
-              <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                <LinearGradientBrush.Transform>
-                  <TranslateTransform X="-2" />
-                </LinearGradientBrush.Transform>
-                <GradientStop Color="#7A7A7A" Offset="0" />
-                <GradientStop Color="#7A7A7A" Offset="0.42" />
-                <GradientStop Color="#F0F0F0" Offset="0.5" />
-                <GradientStop Color="#7A7A7A" Offset="0.58" />
-                <GradientStop Color="#7A7A7A" Offset="1" />
-              </LinearGradientBrush>
-            </TextBlock.Foreground>
-          </TextBlock>
-        </ToggleButton>
-        <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
-          <ItemsControl ItemsSource="{Binding Steps}" />
-        </Border>
+        <DockPanel Margin="0,2,0,2" LastChildFill="False">
+          <Button DockPanel.Dock="Right" Content="Copy"
+                  Command="{Binding CopyCommand}"
+                  Foreground="{StaticResource DimBrush}" Background="Transparent"
+                  BorderThickness="0" FontFamily="Consolas" FontSize="10" Padding="4,0"
+                  Cursor="Hand" VerticalAlignment="Center"
+                  ToolTip="Copy reasoning text"
+                  Template="{StaticResource PlainButtonTemplate}" />
+          <ToggleButton IsChecked="{Binding IsExpanded}"
+                        ToolTip="Show / hide reasoning">
+            <ToggleButton.Style>
+              <Style TargetType="{x:Type ToggleButton}">
+                <Setter Property="Template" Value="{StaticResource LinkToggleTemplate}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+                <Setter Property="FontFamily" Value="Consolas" />
+                <Setter Property="FontSize" Value="10" />
+                <Setter Property="Cursor" Value="Hand" />
+              </Style>
+            </ToggleButton.Style>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#x25B8;" Margin="0,0,5,0"
+                         Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisInverse}}" />
+              <TextBlock Text="&#x25BE;" Margin="0,0,5,0"
+                         Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}" />
+              <TextBlock Text="{Binding HeaderText}" />
+            </StackPanel>
+          </ToggleButton>
+        </DockPanel>
+        <RichTextBox Style="{StaticResource StepTextStyle}"
+                     Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
+                     beh:Markdown.Text="{Binding FullText}"
+                     beh:Markdown.FitToWidth="True"
+                     FontFamily="Consolas" FontSize="12"
+                     Background="Transparent" BorderThickness="0" Padding="0"
+                     IsReadOnly="True" IsReadOnlyCaretVisible="False" IsDocumentEnabled="True"
+                     SelectionBrush="{StaticResource SelectionBrushColor}"
+                     VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" />
       </StackPanel>
-      <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding IsRunning}" Value="True">
-          <DataTrigger.EnterActions>
-            <BeginStoryboard x:Name="ReasoningShimmerStoryboard">
-              <Storyboard RepeatBehavior="Forever">
-                <DoubleAnimation Storyboard.TargetName="ReasoningHeaderText"
-                                 Storyboard.TargetProperty="(TextBlock.Foreground).(LinearGradientBrush.Transform).(TranslateTransform.X)"
-                                 From="-2" To="2" Duration="0:0:1.6" />
-              </Storyboard>
-            </BeginStoryboard>
-          </DataTrigger.EnterActions>
-          <DataTrigger.ExitActions>
-            <StopStoryboard BeginStoryboardName="ReasoningShimmerStoryboard" />
-          </DataTrigger.ExitActions>
-        </DataTrigger>
-      </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!-- Plan card. Always visible plain text, no collapse toggle. -->
     <DataTemplate DataType="{x:Type vm:PlanSection}">
       <StackPanel Margin="0,4,0,0">
-        <ToggleButton IsChecked="{Binding IsExpanded}"
-                      Content="{Binding HeaderText}"
-                      Foreground="{StaticResource PlanBrush}" FontWeight="Bold"
-                      Background="Transparent" BorderThickness="0"
-                      FontFamily="Consolas" FontSize="10" Padding="0,4,0,2"
-                      Cursor="Hand" HorizontalAlignment="Left"
-                      Template="{StaticResource LinkToggleTemplate}" />
+        <TextBlock Text="Plan" FontWeight="Bold"
+                   Foreground="{StaticResource PlanBrush}"
+                   FontFamily="Consolas" FontSize="10" Margin="0,4,0,2" />
         <RichTextBox Style="{StaticResource PlanTextStyle}"
-                     Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
                      beh:Markdown.Text="{Binding Markdown}"
                      beh:Markdown.FitToWidth="True"
                      FontFamily="Consolas" FontSize="12"
@@ -387,9 +384,11 @@
     <Grid Background="{StaticResource BgBrush}" Visibility="{Binding HeroVisibility}">
       <StackPanel MaxWidth="600" Margin="32,0,32,0"
                   VerticalAlignment="Center" HorizontalAlignment="Stretch">
-        <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
-                   FontFamily="Corbel" FontSize="46" FontWeight="Bold" Opacity="0.55"
-                   HorizontalAlignment="Center" Margin="0,0,0,24" />
+        <Viewbox Stretch="Uniform" Height="110" MaxWidth="600" Margin="0,0,0,6">
+          <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
+                     FontFamily="Corbel" FontSize="80" FontWeight="Bold" Opacity="0.15"
+                     HorizontalAlignment="Center" />
+        </Viewbox>
         <Grid MaxWidth="600" Height="36">
           <Border Background="{StaticResource InputBgBrush}"
                   BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
@@ -495,7 +494,7 @@
           </Border>
         </Grid>
         <StackPanel Orientation="Horizontal" Visibility="{Binding AgentSlotVisibility}"
-                    Margin="0,10,2,0">
+                    Margin="0,6,2,0">
           <Button Tag="&#xE77B;" Content="{Binding ActiveAgentName}"
                   ToolTip="Switch agent / settings"
                   beh:ContextMenuBehavior.OpenOnClick="True"

@@ -1,5 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Text;
 using System.Windows;
+using System.Windows.Input;
+using AI.Assistant.Controls.Behaviors;
 
 namespace AI.Assistant.Controls.ViewModels
 {
@@ -95,20 +99,52 @@ namespace AI.Assistant.Controls.ViewModels
         }
     }
 
-    /// <summary>Collapsible reasoning section: a header (spinner / chevron) and the step list.</summary>
+    /// <summary>
+    /// Reasoning section. Renders as a collapsible block: a dim header line with a
+    /// show/hide toggle and a Copy button, and the step list combined into one
+    /// selectable RichTextBox so the whole reasoning text can be selected and copied
+    /// in a single gesture.
+    /// </summary>
     public sealed class ReasoningSection : ViewModelBase
     {
-        private bool _expanded;
         private bool _running;
-        private string _headerText = "\u25B6 Reasoning";
+        private bool _isExpanded = true;
+        private string _headerText = "Reasoning";
+
+        public ReasoningSection()
+        {
+            Steps.CollectionChanged += OnStepsChanged;
+            CopyCommand = new RelayCommand(_ => CopyToClipboard(), _ => StepCount > 0);
+        }
 
         public ObservableCollection<StepItem> Steps { get; } = new ObservableCollection<StepItem>();
         public int StepCount { get; set; }
 
+        public RelayCommand CopyCommand { get; }
+
+        /// <summary>Whether the step list is currently shown (collapsible via the header toggle).</summary>
         public bool IsExpanded
         {
-            get => _expanded;
-            set { if (_expanded != value) { _expanded = value; OnPropertyChanged(); UpdateHeader(); } }
+            get => _isExpanded;
+            set { if (_isExpanded != value) { _isExpanded = value; OnPropertyChanged(); } }
+        }
+
+        /// <summary>
+        /// All reasoning steps flattened into one plain-text block (glyph prefix where a
+        /// glyph exists, step text on each line) so it can be copied in a single action.
+        /// </summary>
+        public string FullText
+        {
+            get
+            {
+                var sb = new StringBuilder();
+                foreach (StepItem s in Steps)
+                {
+                    if (s.HasGlyph) sb.Append(s.Glyph).Append(' ');
+                    sb.AppendLine(Markdown.ToPlain(s.Text));
+                }
+                return sb.ToString().TrimEnd('\r', '\n');
+            }
         }
 
         public bool IsRunning
@@ -129,6 +165,19 @@ namespace AI.Assistant.Controls.ViewModels
                 HeaderText = frame + " Reasoning\u2026";
         }
 
+        private void OnStepsChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            OnPropertyChanged(nameof(FullText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void CopyToClipboard()
+        {
+            string text = FullText;
+            if (string.IsNullOrWhiteSpace(text)) return;
+            try { Clipboard.SetText(text); } catch { }
+        }
+
         private void UpdateHeader()
         {
             if (IsRunning)
@@ -136,37 +185,23 @@ namespace AI.Assistant.Controls.ViewModels
                 UpdateSpinner("\u280B");
                 return;
             }
-            string chevron = IsExpanded ? "\u25BC " : "\u25B6 ";
-            HeaderText = chevron + "Reasoning" + (StepCount > 0 ? " (" + StepCount + ")" : "");
+            HeaderText = "Reasoning" + (StepCount > 0 ? " (" + StepCount + ")" : "");
         }
     }
 
-    /// <summary>Collapsible plan card shown when the agent emits a step-by-step plan.</summary>
+    /// <summary>
+    /// Agent plan card shown when the agent emits a step-by-step plan. Always visible
+    /// (no collapse toggle), rendered as plain text for easy selection/copying.
+    /// </summary>
     public sealed class PlanSection : ViewModelBase
     {
-        private bool _expanded = true;
         private string _markdown = "";
-        private string _headerText = "\u25BC Plan";
-
-        public bool IsExpanded
-        {
-            get => _expanded;
-            set { if (_expanded != value) { _expanded = value; OnPropertyChanged(); UpdateHeader(); } }
-        }
 
         public string Markdown
         {
             get => _markdown;
             set { _markdown = value ?? ""; OnPropertyChanged(); }
         }
-
-        public string HeaderText
-        {
-            get => _headerText;
-            private set { _headerText = value; OnPropertyChanged(); }
-        }
-
-        private void UpdateHeader() => HeaderText = IsExpanded ? "\u25BC Plan" : "\u25B6 Plan";
     }
 
     /// <summary>

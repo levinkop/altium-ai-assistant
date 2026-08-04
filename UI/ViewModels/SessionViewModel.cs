@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Text;
 using System.Windows;
 using AI.Assistant.Controls;
+using AI.Assistant.Controls.Behaviors;
 
 namespace AI.Assistant.Controls.ViewModels
 {
@@ -109,7 +111,6 @@ namespace AI.Assistant.Controls.ViewModels
         {
             EnsureReasoning();
             _reasoning.IsRunning = true;
-            _reasoning.IsExpanded = false;
         }
 
         public void AddStep(string text)
@@ -150,9 +151,7 @@ namespace AI.Assistant.Controls.ViewModels
             {
                 Items.Remove(_reasoning);
                 _reasoning.Steps.Clear();
-                return;
             }
-            _reasoning.IsExpanded = false;
         }
 
         public void ShowPlan(string text)
@@ -160,7 +159,6 @@ namespace AI.Assistant.Controls.ViewModels
             Items.Remove(_plan);
             Items.Add(_plan);
             _plan.Markdown = text;
-            _plan.IsExpanded = true;
         }
 
         public void AppendAnswer(string text)
@@ -174,6 +172,44 @@ namespace AI.Assistant.Controls.ViewModels
         }
 
         public bool HasPendingAnswer => _currentAssistant != null && !string.IsNullOrEmpty(_pendingAnswer);
+
+        /// <summary>
+        /// Builds the whole conversation (user messages, answers, reasoning steps and
+        /// the plan) as one plain-text block so it can be copied to the clipboard.
+        /// </summary>
+        public string ToPlainText()
+        {
+            var sb = new StringBuilder();
+            foreach (object item in Items)
+            {
+                switch (item)
+                {
+                    case MessageItem m:
+                        switch (m.Kind)
+                        {
+                            case MessageItem.MessageKind.User:
+                                sb.Append("You: ").AppendLine(m.Text);
+                                break;
+                            case MessageItem.MessageKind.Assistant:
+                                sb.AppendLine(Markdown.ToPlain(m.Markdown));
+                                break;
+                            default:
+                                sb.AppendLine(m.Text);
+                                break;
+                        }
+                        break;
+                    case ReasoningSection r:
+                        foreach (StepItem s in r.Steps)
+                            sb.AppendLine(Markdown.ToPlain(s.Text));
+                        break;
+                    case PlanSection p:
+                        sb.AppendLine(Markdown.ToPlain(p.Markdown));
+                        break;
+                }
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
 
         /// <summary>Moves a chunk of the pending answer into the rendered bubble (streaming pacing).</summary>
         public void FlushChunk()
