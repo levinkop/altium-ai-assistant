@@ -1,3 +1,4 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Text;
@@ -108,7 +109,7 @@ namespace AI.Assistant.Controls.ViewModels
     public sealed class ReasoningSection : ViewModelBase
     {
         private bool _running;
-        private bool _isExpanded = true;
+        private bool _isExpanded = false;
         private string _headerText = "Reasoning";
 
         public ReasoningSection()
@@ -175,7 +176,7 @@ namespace AI.Assistant.Controls.ViewModels
         {
             string text = FullText;
             if (string.IsNullOrWhiteSpace(text)) return;
-            try { Clipboard.SetText(text); } catch { }
+            try { Clipboard.SetText(text); } catch (Exception ex) { Catch.Log(ex); }
         }
 
         private void UpdateHeader()

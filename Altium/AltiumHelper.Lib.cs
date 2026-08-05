@@ -78,7 +78,7 @@ namespace AI.Assistant
             catch (Exception ex) { LogCatch("SchLibListSymbols", ex); }
             finally
             {
-                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch { } }
+                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch (Exception ex) { Catch.Log(ex); } }
             }
             return result;
         }
@@ -121,13 +121,13 @@ namespace AI.Assistant
                 comp.SetState_LibReference(name);
                 if (!string.IsNullOrWhiteSpace(description))
                 {
-                    try { comp.SetState_ComponentDescription(description); } catch { }
+                    try { comp.SetState_ComponentDescription(description); } catch (Exception ex) { Catch.Log(ex); }
                 }
 
                 var rect = (ISch_Rectangle)SchCreate(SCH.TObjectId.eRectangle);
                 (rect as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = pinLen, Y = 0 });
                 rect.SetState_Corner(new DXP.Point { X = pinLen + bodyW, Y = bodyH });
-                try { rect.SetState_Transparent(true); } catch { }
+                try { rect.SetState_Transparent(true); } catch (Exception ex) { Catch.Log(ex); }
                 ISch_BasicContainerHelper.AddSchObject(comp, rect);
 
                 for (int i = 0; i < left.Count; i++)
@@ -163,9 +163,9 @@ namespace AI.Assistant
             string electrical = DesignJson.Str(pd, "electrical", "passive") ?? "passive";
 
             var pin = (ISch_Pin)SchCreate(SCH.TObjectId.ePin);
-            try { pin.SetState_Designator(designator); } catch { }
-            try { pin.SetState_Name(name); } catch { }
-            try { pin.SetState_PinLength(pinLen); } catch { }
+            try { pin.SetState_Designator(designator); } catch (Exception ex) { Catch.Log(ex); }
+            try { pin.SetState_Name(name); } catch (Exception ex) { Catch.Log(ex); }
+            try { pin.SetState_PinLength(pinLen); } catch (Exception ex) { Catch.Log(ex); }
             (pin as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = x, Y = y });
             TrySetPinElectrical(pin, electrical);
             if (rightSide)
@@ -200,7 +200,7 @@ namespace AI.Assistant
                 MethodInfo m = pin.GetType().GetMethod("SetState_Electrical", new[] { typeof(int) });
                 if (m != null) m.Invoke(pin, new object[] { code });
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
         }
 
         // ------------------------------------------------------------------ PcbLib
@@ -222,7 +222,7 @@ namespace AI.Assistant
             catch (Exception ex) { LogCatch("GetOpenPcbLibrary.Load", ex); }
 
             string r = OpenDocument(libraryPath);
-            if (r.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) { error = r; return null; }
+            if (ToolResult.From(r).IsError) { error = r; return null; }
             try
             {
                 return ((IPCB_ServerInterface)srv).Internal_GetCurrentPCBLibrary() as IPCB_Library;
@@ -281,7 +281,7 @@ namespace AI.Assistant
                         var owner = IPCB_PrimitiveHelper.GetState_Component(pad);
                         if (owner != null && ReferenceEquals(owner, comp)) count++;
                     }
-                    catch { }
+                    catch (Exception ex) { Catch.Log(ex); }
                     return true;
                 });
                 return count;
@@ -349,7 +349,7 @@ namespace AI.Assistant
         private static string PcbLibBuildFootprint(string libraryPath, string footprintName, List<PadSpec> specs)
         {
             string openResult = OpenDocument(libraryPath);
-            if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return openResult;
+            if (ToolResult.From(openResult).IsError) return openResult;
 
             StartPcbServer();
             object srv = GetPcbServerObject();
@@ -373,7 +373,7 @@ namespace AI.Assistant
                 foreach (PadSpec spec in specs)
                     AddLibraryPad(board, spec);
 
-                try { lib.RefreshView(); } catch { }
+                try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SaveDocument(null);
                 return "Added footprint '" + footprintName + "' (" + specs.Count + " pads) to "
                     + System.IO.Path.GetFileName(libraryPath) + ". " + save;

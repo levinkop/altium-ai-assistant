@@ -229,7 +229,7 @@ namespace AI.Assistant
         {
             Type type = target.GetType();
             PropertyInfo prop = null;
-            try { prop = type.GetProperty(name); } catch { }
+            try { prop = type.GetProperty(name); } catch (Exception ex) { Catch.Log(ex); }
             if (prop == null)
             {
                 try
@@ -240,7 +240,7 @@ namespace AI.Assistant
                         if (prop != null) break;
                     }
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
             if (prop != null && prop.CanRead)
                 return prop.GetValue(target, null);
@@ -353,7 +353,7 @@ namespace AI.Assistant
                 foreach (MethodInfo m in type.GetMethods())
                     if (MatchNameAndArity(m, name, args.Count) && seen.Add(m.ToString())) candidates.Add(m);
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
 
             try
             {
@@ -361,7 +361,7 @@ namespace AI.Assistant
                     foreach (MethodInfo m in itf.GetMethods())
                         if (MatchNameAndArity(m, name, args.Count) && seen.Add(m.ToString())) candidates.Add(m);
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
 
             if (_methods.TryGetValue(name.ToLowerInvariant(), out List<MethodInfo> fromIndex))
             {
@@ -376,7 +376,7 @@ namespace AI.Assistant
                     converted = ConvertArgs(m, args);
                     return m;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
 
             // Altium.SDK helper extension methods: static method whose first parameter
@@ -396,7 +396,7 @@ namespace AI.Assistant
                         prependTarget = true;
                         return m;
                     }
-                    catch { }
+                    catch (Exception ex) { Catch.Log(ex); }
                 }
             }
             return null;

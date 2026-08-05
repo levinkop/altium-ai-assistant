@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -65,13 +67,187 @@ namespace AI.Assistant
 
         public async Task<LLMChatResult> ChatAsync(List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct)
         {
-            var profile = AgentManager.Instance.Active;
+            var profile = App.Agents?.Active;
             if (profile == null)
                 return new LLMChatResult { Error = "No active agent provider configured" };
 
             return string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase)
                 ? await ChatAnthropicAsync(profile, messages, tools, ct)
                 : await ChatOpenAIAsync(profile, messages, tools, ct);
+        }
+
+        /// <summary>
+        /// Chat completion with real token streaming for OpenAI-compatible providers.
+        /// Text deltas are delivered to <paramref name="onText"/> as they arrive; the
+        /// full accumulated assistant message (including tool calls) is returned when
+        /// the stream ends. Cancelling <paramref name="ct"/> aborts the in-flight HTTP
+        /// request, so "stop" works mid-generation. Anthropic stays non-streaming.
+        /// </summary>
+        public async Task<LLMChatResult> ChatStreamAsync(List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText)
+        {
+            var profile = App.Agents?.Active;
+            if (profile == null)
+                return new LLMChatResult { Error = "No active agent provider configured" };
+
+            if (string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase) || onText == null)
+                return string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase)
+                    ? await ChatAnthropicAsync(profile, messages, tools, ct)
+                    : await ChatOpenAIAsync(profile, messages, tools, ct);
+
+            return await ChatOpenAIStreamAsync(profile, messages, tools, ct, onText);
+        }
+
+        private async Task<LLMChatResult> ChatOpenAIStreamAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText)
+        {
+            try
+            {
+                string url = profile.Base.TrimEnd('/') + "/chat/completions";
+                var body = new JObject
+                {
+                    ["model"] = profile.Model,
+                    ["stream"] = true,
+                    ["messages"] = new JArray()
+                };
+                foreach (var m in messages) ((JArray)body["messages"]).Add(m.ToJson());
+
+                if (tools != null && tools.Count > 0)
+                {
+                    var arr = new JArray();
+                    foreach (var t in tools)
+                    {
+                        arr.Add(new JObject
+                        {
+                            ["type"] = "function",
+                            ["function"] = new JObject
+                            {
+                                ["name"] = t.Name,
+                                ["description"] = t.Description ?? "",
+                                ["parameters"] = t.InputSchema ?? new JObject
+                                {
+                                    ["type"] = "object",
+                                    ["properties"] = new JObject(),
+                                    ["required"] = new JArray()
+                                }
+                            }
+                        });
+                    }
+                    body["tools"] = arr;
+                    body["tool_choice"] = "auto";
+                    body["max_tokens"] = 8192;
+                }
+
+                Log("stream -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
+
+                var contentSb = new StringBuilder();
+                var reasoningSb = new StringBuilder();
+                var toolCalls = new Dictionary<int, ToolCallInfo>();
+
+                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                    if (!string.IsNullOrEmpty(profile.Key))
+                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + profile.Key);
+
+                    using (HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                    {
+                        if (!resp.IsSuccessStatusCode)
+                        {
+                            string errBody = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            return new LLMChatResult { Error = $"HTTP {(int)resp.StatusCode}: {Truncate(errBody, 400)}" };
+                        }
+
+                        using (Stream stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var reader = new StreamReader(stream, Encoding.UTF8))
+                        using (ct.Register(() => { try { stream.Dispose(); } catch (Exception ex) { Catch.Log("ChatStream.Cancel", ex); } }))
+                        {
+                            // Aborting the underlying stream breaks the pending read, which
+                            // turns a cancellation into a fast OperationCanceledException.
+                            string line;
+                            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                            {
+                                if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                                string data = line.Substring(5).Trim();
+                                if (data == "[DONE]") break;
+
+                                JObject chunk;
+                                try { chunk = JObject.Parse(data); }
+                                catch (Exception ex) { Catch.Log("ChatStream.Parse", ex); continue; }
+
+                                var choice = chunk["choices"]?[0];
+                                if (choice == null) continue;
+                                var delta = choice["delta"];
+                                if (delta == null) continue;
+
+                                string content = delta["content"]?.Value<string>();
+                                if (!string.IsNullOrEmpty(content))
+                                {
+                                    contentSb.Append(content);
+                                    await onText(content);
+                                }
+
+                                string reasoning = delta["reasoning_content"]?.Value<string>();
+                                if (!string.IsNullOrEmpty(reasoning))
+                                    reasoningSb.Append(reasoning);
+
+                                if (delta["tool_calls"] is JArray tcs)
+                                {
+                                    foreach (var tc in tcs)
+                                    {
+                                        int idx = tc["index"]?.Value<int>() ?? 0;
+                                        if (!toolCalls.TryGetValue(idx, out ToolCallInfo slot))
+                                        {
+                                            slot = new ToolCallInfo();
+                                            toolCalls[idx] = slot;
+                                        }
+                                        if (slot.Id == null) slot.Id = tc["id"]?.Value<string>();
+                                        if (slot.FunctionName == null) slot.FunctionName = tc["function"]?["name"]?.Value<string>();
+                                        string argDelta = tc["function"]?["arguments"]?.Value<string>();
+                                        if (!string.IsNullOrEmpty(argDelta))
+                                            slot.FunctionArguments = (slot.FunctionArguments ?? "") + argDelta;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (ct.IsCancellationRequested)
+                    ct.ThrowIfCancellationRequested();
+
+                string assistantContent = contentSb.ToString();
+                if (string.IsNullOrWhiteSpace(assistantContent) && reasoningSb.Length > 0)
+                    assistantContent = reasoningSb.ToString();
+
+                var result = new ChatMessage { Role = "assistant", Content = assistantContent };
+                if (toolCalls.Count > 0)
+                {
+                    result.ToolCalls = new List<ToolCallInfo>();
+                    foreach (var kvp in toolCalls.OrderBy(k => k.Key))
+                    {
+                        var tc = kvp.Value;
+                        if (string.IsNullOrEmpty(tc.Id)) tc.Id = "call_" + kvp.Key;
+                        if (string.IsNullOrEmpty(tc.FunctionArguments)) tc.FunctionArguments = "{}";
+                        result.ToolCalls.Add(tc);
+                        Log("tool_call(stream) " + tc.FunctionName + "(" + Truncate(tc.FunctionArguments, 300) + ")");
+                    }
+                }
+                else if (string.IsNullOrEmpty(result.Content))
+                {
+                    Log("response empty (no content, no tool_calls)");
+                }
+                return new LLMChatResult { Message = result };
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested)
+                    throw new OperationCanceledException(ct);
+                Log("stream error " + ex.Message);
+                return new LLMChatResult { Error = ex.Message };
+            }
         }
 
         private async Task<LLMChatResult> ChatOpenAIAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct)
@@ -416,7 +592,7 @@ namespace AI.Assistant
                     return names.Count > 0 ? string.Join(", ", names) : null;
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return null;
         }
 
@@ -463,7 +639,7 @@ namespace AI.Assistant
                     result.Add(new ToolCallInfo { Id = "call_" + n, FunctionName = name, FunctionArguments = argsStr });
                     n++;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
             return result;
         }

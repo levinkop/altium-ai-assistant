@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AI.Assistant.Controls;
@@ -91,7 +92,6 @@ namespace AI.Assistant
                 "- If a tool result does not contain the requested data, say plainly that it is unavailable; do not guess.\n" +
                 "- After a modification, verify with a read tool when possible.\n" +
                 "- Summarize JSON tool output concisely; keep units and numbers.\n" +
-                "- Reply in the same language as the user's latest message (Russian if the user writes in Russian, English if English).\n" +
                 "- Keep answers brief: a few short sentences or a compact bullet list. Include only what the user asked for; no fluff.\n" +
                 "- Only claim an action was completed if a tool actually succeeded.\n" +
                 "- Do not echo tool arguments back at length; a short note is enough.";
@@ -108,7 +108,7 @@ namespace AI.Assistant
 
         public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct)
         {
-            var profile = AgentManager.Instance.Active;
+            var profile = App.Agents?.Active;
             if (profile == null)
             {
                 await output(AgentOutput.Error + "No agent provider configured. Edit agents.json and restart Altium.");
@@ -138,7 +138,10 @@ namespace AI.Assistant
                 {
                     ct.ThrowIfCancellationRequested();
                     CompactMessages(messages);
-                    var result = await client.ChatAsync(messages, GetAgentTools(), ct);
+
+                    // Stream the model's answer text live (first token arrives fast, stop works mid-token).
+                    var stream = new StreamAssembler(output);
+                    var result = await client.ChatStreamAsync(messages, GetAgentTools(), ct, stream.AppendAsync);
                     if (result.Error != null)
                     {
                         await output(AgentOutput.Error + "LLM error: " + result.Error);
@@ -150,7 +153,10 @@ namespace AI.Assistant
 
                     if (msg.ToolCalls == null || msg.ToolCalls.Count == 0)
                     {
-                        if (!string.IsNullOrEmpty(msg.Content))
+                        await stream.FinishAsync();
+                        // Fallback for non-streaming providers (Anthropic) or an empty stream:
+                        // emit plan/answer in one shot as before.
+                        if (!stream.StreamedAny && !string.IsNullOrEmpty(msg.Content))
                         {
                             string planText, answerText;
                             SplitPlan(msg.Content, out planText, out answerText);
@@ -176,28 +182,29 @@ namespace AI.Assistant
                         string args = LLMClient.Truncate(call.FunctionArguments ?? "", 200);
                         await output(AgentOutput.Step + call.FunctionName + "(" + args + ")");
 
-                        string toolResult;
+                        ToolResult toolResult;
                         try
                         {
                             var tool = MCPToolRegistry.GetTool(call.FunctionName);
                             if (tool == null)
-                                toolResult = "Error: unknown tool '" + call.FunctionName + "'";
+                                toolResult = ToolResult.Failure("unknown tool '" + call.FunctionName + "'");
                             else
-                                toolResult = tool.Handler(ParseArguments(call.FunctionArguments)) ?? "";
+                                toolResult = tool.Handler(ParseArguments(call.FunctionArguments));
                         }
                         catch (Exception ex)
                         {
-                            toolResult = "Error: " + ex.Message;
+                            toolResult = ToolResult.Failure("Error: " + ex.Message);
                         }
 
-                        toolResult = LLMClient.Truncate(toolResult, MaxToolResultChars);
-                        if (toolResult.Length > 0)
+                        string resultText = toolResult.ToString();
+                        resultText = LLMClient.Truncate(resultText, MaxToolResultChars);
+                        if (resultText.Length > 0)
                         {
-                            string oneLine = toolResult.Replace("\r\n", " ").Replace("\n", " ");
-                            await output(AgentOutput.Result + LLMClient.Truncate(oneLine, 600));
+                            string oneLine = resultText.Replace("\r\n", " ").Replace("\n", " ");
+                            await output(AgentOutput.Result + (toolResult.IsError ? "err:" : "ok:") + LLMClient.Truncate(oneLine, 600));
                         }
 
-                        messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = toolResult });
+                        messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = resultText });
                     }
                 }
 
@@ -282,6 +289,84 @@ namespace AI.Assistant
                 if (c >= '\u0400' && c <= '\u04FF')
                     return true;
             return false;
+        }
+
+        /// <summary>
+        /// Turns a stream of LLM text deltas into plan/answer output lines. Delimits on
+        /// newlines so @@PLAN@@-prefixed lines are routed to the plan card and the rest
+        /// to the answer bubble; the answer is flushed in chunks for smooth pacing. The
+        /// full accumulated text is returned by the client for the conversation history.
+        /// </summary>
+        private sealed class StreamAssembler
+        {
+            private readonly Func<string, Task> _output;
+            private readonly StringBuilder _lineBuf = new StringBuilder();
+            private readonly StringBuilder _answerBuf = new StringBuilder();
+            private readonly StringBuilder _planBuf = new StringBuilder();
+            private const int FlushThreshold = 120;
+
+            public bool StreamedAny { get; private set; }
+
+            public StreamAssembler(Func<string, Task> output)
+            {
+                _output = output;
+            }
+
+            public async Task AppendAsync(string delta)
+            {
+                if (string.IsNullOrEmpty(delta)) return;
+                _lineBuf.Append(delta);
+                string s = _lineBuf.ToString();
+                int lastNl = s.LastIndexOf('\n');
+                if (lastNl < 0) return;
+                string complete = s.Substring(0, lastNl);
+                _lineBuf.Clear();
+                _lineBuf.Append(s.Substring(lastNl + 1));
+                foreach (string rawLine in complete.Replace("\r\n", "\n").Split('\n'))
+                    Route(rawLine);
+                await FlushAnswerAsync();
+            }
+
+            private void Route(string rawLine)
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0)
+                {
+                    if (_answerBuf.Length > 0) _answerBuf.Append('\n');
+                    return;
+                }
+                if (line.StartsWith(AgentOutput.Plan, StringComparison.Ordinal))
+                    _planBuf.AppendLine(line.Substring(AgentOutput.Plan.Length).Trim());
+                else
+                    _answerBuf.AppendLine(rawLine);
+                StreamedAny = true;
+            }
+
+            private async Task FlushAnswerAsync()
+            {
+                if (_answerBuf.Length < FlushThreshold) return;
+                string chunk = _answerBuf.ToString();
+                _answerBuf.Clear();
+                await _output(AgentOutput.Answer + chunk);
+            }
+
+            /// <summary>Flushes the trailing partial line, the remaining answer and the plan card.</summary>
+            public async Task FinishAsync()
+            {
+                if (_lineBuf.Length > 0)
+                {
+                    Route(_lineBuf.ToString());
+                    _lineBuf.Clear();
+                }
+                if (_answerBuf.Length > 0)
+                {
+                    string chunk = _answerBuf.ToString();
+                    _answerBuf.Clear();
+                    await _output(AgentOutput.Answer + chunk);
+                }
+                if (_planBuf.Length > 0)
+                    await _output(AgentOutput.Plan + _planBuf.ToString().Trim('\n'));
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using AI.Assistant.Controls.ViewModels;
 
 namespace AI.Assistant.Controls.Behaviors
@@ -285,6 +286,58 @@ namespace AI.Assistant.Controls.Behaviors
             {
                 if (t.SelectionLength == 0) t.SelectAll();
             }
+        }
+    }
+
+    /// <summary>
+    /// Scales a TextBlock's FontSize down proportionally to its current width so the text
+    /// always fits the panel and never shrinks below a readable minimum. Used for the hero
+    /// title which otherwise becomes invisible when the panel is narrow.
+    /// </summary>
+    public static class FitTitle
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(FitTitle), new PropertyMetadata(false, OnEnabledChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        public static readonly DependencyProperty BaseFontSizeProperty = DependencyProperty.RegisterAttached(
+            "BaseFontSize", typeof(double), typeof(FitTitle), new PropertyMetadata(80.0));
+        public static void SetBaseFontSize(DependencyObject o, double v) => o.SetValue(BaseFontSizeProperty, v);
+        public static double GetBaseFontSize(DependencyObject o) => (double)o.GetValue(BaseFontSizeProperty);
+
+        public static readonly DependencyProperty MinFontSizeProperty = DependencyProperty.RegisterAttached(
+            "MinFontSize", typeof(double), typeof(FitTitle), new PropertyMetadata(24.0));
+        public static void SetMinFontSize(DependencyObject o, double v) => o.SetValue(MinFontSizeProperty, v);
+        public static double GetMinFontSize(DependencyObject o) => (double)o.GetValue(MinFontSizeProperty);
+
+        private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is TextBlock tb)
+            {
+                tb.SizeChanged -= OnSizeChanged;
+                if ((bool)e.NewValue) tb.SizeChanged += OnSizeChanged;
+            }
+        }
+
+        private static void OnSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var tb = (TextBlock)sender;
+            double width = tb.ActualWidth;
+            if (width <= 0 || string.IsNullOrEmpty(tb.Text)) return;
+
+            double max = (double)tb.GetValue(BaseFontSizeProperty);
+            var typeface = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);
+            var dpi = VisualTreeHelper.GetDpi(tb);
+            double natural = new FormattedText(tb.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                typeface, max, Brushes.Black, dpi.PixelsPerDip).Width;
+            if (natural <= 0) return;
+
+            double scale = Math.Min(1.0, width / natural);
+            double size = Math.Max((double)tb.GetValue(MinFontSizeProperty), max * scale);
+            size = Math.Round(size, 1);
+            if (Math.Abs(size - tb.FontSize) > 0.05)
+                tb.FontSize = size;
         }
     }
 

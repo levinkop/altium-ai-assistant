@@ -58,7 +58,7 @@ namespace AI.Assistant
                 var index = m?.Invoke(null, null) as Dictionary<string, DocsIndexEntry>;
                 count = index?.Count ?? 0;
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return "Docs cache: " + count + " articles in " + MCPSettings.DocsDir;
         }
 

@@ -84,6 +84,7 @@ namespace AI.Assistant
             ["Web"] = "Web",
             ["Datasheet"] = "Datasheets",
             ["Pdf"] = "Datasheets",
+            ["PdfRead"] = "Documents",
             ["Memory"] = "Agent",
             ["Skill"] = "Agent",
             ["Project"] = "Project",
@@ -116,7 +117,7 @@ namespace AI.Assistant
                     Description = BuildDescription(m, ps),
                     Category = ResolveCategory(m.Name),
                     InputSchema = BuildSchema(ps),
-                    Handler = (args) => InvokeHelper(m, ps, args)
+                    Handler = (args) => ToolResult.From(InvokeHelper(m, ps, args))
                 });
             }
         }

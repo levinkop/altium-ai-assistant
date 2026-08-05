@@ -27,7 +27,7 @@ namespace AI.Assistant
                 Type t = Type.GetType(fullName, false);
                 if (t != null) return t;
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
 
             try
             {
@@ -38,10 +38,10 @@ namespace AI.Assistant
                         Type t = asm.GetType(fullName, false);
                         if (t != null) return t;
                     }
-                    catch { }
+                    catch (Exception ex) { Catch.Log(ex); }
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return null;
         }
 
@@ -181,7 +181,7 @@ namespace AI.Assistant
         internal static void DestroyBoardIterator(IPCB_Board board, IPCB_BoardIterator it)
         {
             if (it == null) return;
-            try { board.BoardIterator_Destroy(ref it); } catch { }
+            try { board.BoardIterator_Destroy(ref it); } catch (Exception ex) { Catch.Log(ex); }
         }
     }
 }

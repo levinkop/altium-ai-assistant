@@ -58,6 +58,29 @@
       </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!-- Microphone toggle for voice input: dim normally, red while listening,
+         hidden when no speech recognizer is installed. -->
+    <Style x:Key="MicButtonStyle" TargetType="{x:Type Button}">
+      <Setter Property="Template" Value="{StaticResource PlainButtonTemplate}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="ToolTip" Value="Start voice input" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsListening}" Value="True">
+          <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+          <Setter Property="ToolTip" Value="Stop voice input" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsVoiceSupported}" Value="False">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <!-- Model/agent selector button: no pill background, gray fill only on hover. -->
     <ControlTemplate x:Key="AgentButtonTemplate" TargetType="{x:Type Button}">
       <Border x:Name="Bd" CornerRadius="15" Background="Transparent" Padding="10,0,10,0">
@@ -384,11 +407,10 @@
     <Grid Background="{StaticResource BgBrush}" Visibility="{Binding HeroVisibility}">
       <StackPanel MaxWidth="600" Margin="32,0,32,0"
                   VerticalAlignment="Center" HorizontalAlignment="Stretch">
-        <Viewbox Stretch="Uniform" Height="110" MaxWidth="600" Margin="0,0,0,6">
-          <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
-                     FontFamily="Corbel" FontSize="80" FontWeight="Bold" Opacity="0.15"
-                     HorizontalAlignment="Center" />
-        </Viewbox>
+        <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
+                   FontFamily="Corbel" FontSize="80" FontWeight="Bold" Opacity="0.35"
+                   HorizontalAlignment="Center" Margin="0,0,0,6"
+                   beh:FitTitle.Enabled="True" beh:FitTitle.BaseFontSize="80" beh:FitTitle.MinFontSize="24" />
         <Grid MaxWidth="600" Height="36">
           <Border Background="{StaticResource InputBgBrush}"
                   BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
@@ -400,6 +422,7 @@
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
@@ -421,6 +444,10 @@
                          Foreground="{StaticResource PlaceholderBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
                          HorizontalAlignment="Left" IsHitTestVisible="False" />
+              <Button Grid.Column="2" Content="&#xE720;"
+                      Command="{Binding ToggleVoiceCommand}"
+                      Style="{StaticResource MicButtonStyle}"
+                      Margin="0,0,10,0" />
             </Grid>
           </Border>
         </Grid>
@@ -462,6 +489,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
@@ -483,7 +511,10 @@
                          Foreground="{StaticResource PlaceholderBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
                          HorizontalAlignment="Left" IsHitTestVisible="False" />
-              <Button Grid.Column="2" Content="&#x25A0;" Command="{Binding StopCommand}"
+              <Button Grid.Column="2" Content="&#xE720;"
+                      Command="{Binding ToggleVoiceCommand}"
+                      Style="{StaticResource MicButtonStyle}" />
+              <Button Grid.Column="3" Content="&#x25A0;" Command="{Binding StopCommand}"
                       Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                       Foreground="#C8C8C8" Background="Transparent"
                       BorderThickness="0" FontFamily="Consolas" FontSize="11" Padding="0"

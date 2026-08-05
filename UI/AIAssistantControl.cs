@@ -38,6 +38,11 @@ namespace AI.Assistant.Controls
             _viewModel?.Log(message);
         }
 
+        public void DisposeViewModel()
+        {
+            _viewModel?.Dispose();
+        }
+
         private void LoadXaml()
         {
             using (var stream = GetType().Assembly.GetManifestResourceStream(XamlResource))

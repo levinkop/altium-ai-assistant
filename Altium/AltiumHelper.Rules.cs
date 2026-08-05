@@ -100,7 +100,7 @@ namespace AI.Assistant
                     m.Invoke(target, new object[] { value });
                     return true;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
             return false;
         }
@@ -143,7 +143,7 @@ namespace AI.Assistant
             if (board == null) return "Error: " + err;
 
             string reportPath = Path.Combine(MCPSettings.DocsDir, "..", "drc_report.html");
-            try { reportPath = Path.GetFullPath(reportPath); } catch { }
+            try { reportPath = Path.GetFullPath(reportPath); } catch (Exception ex) { Catch.Log(ex); }
 
             bool ok = false;
             try { ok = board.RunBatchDesignRuleCheck(reportPath, 0, false, false); }

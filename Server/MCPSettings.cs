@@ -47,12 +47,74 @@ namespace AI.Assistant
             }
         }
 
+        /// <summary>Directory containing the plugin DLL. Read-only plugin content
+        /// (skills, system_prompt.md, altium_context.md) is loaded from here.</summary>
+        public static string PluginDir
+        {
+            get
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(typeof(MCPSettings).Assembly.Location);
+                    if (!string.IsNullOrEmpty(dir)) return dir;
+                }
+                catch (Exception ex) { Catch.Log(ex); }
+                return AppDomain.CurrentDomain.BaseDirectory;
+            }
+        }
+
+        private static string _dataDir;
+        private static readonly object _dataDirLock = new object();
+
+        /// <summary>
+        /// Writable directory for plugin state (agents.json, active_agent.txt, memory.md,
+        /// docs/cache). Prefers the plugin folder (next to the DLL); when the user has no
+        /// write access there (e.g. ProgramData\Altium\&lt;GUID&gt;\Extensions), falls back to
+        /// %LOCALAPPDATA%\AI Assistant so the plugin keeps working.
+        /// </summary>
+        public static string DataDir
+        {
+            get
+            {
+                if (_dataDir == null)
+                {
+                    lock (_dataDirLock)
+                    {
+                        if (_dataDir == null)
+                            _dataDir = ResolveDataDir();
+                    }
+                }
+                return _dataDir;
+            }
+        }
+
+        private static string ResolveDataDir()
+        {
+            if (IsWritable(PluginDir))
+                return PluginDir;
+            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI Assistant");
+            try { Directory.CreateDirectory(local); } catch (Exception ex) { Catch.Log(ex); }
+            return local;
+        }
+
+        private static bool IsWritable(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string probe = Path.Combine(dir, ".wtest_" + Guid.NewGuid().ToString("N"));
+                File.WriteAllText(probe, "test");
+                File.Delete(probe);
+                return true;
+            }
+            catch { return false; }
+        }
+
         public static string DocsDir
         {
             get
             {
-                string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-                string dir = Path.Combine(appData, "AI Assistant", "docs");
+                string dir = Path.Combine(DataDir, "docs");
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
                 return dir;
@@ -105,11 +167,10 @@ namespace AI.Assistant
         {
             get
             {
-                string baseDir = Path.GetDirectoryName(typeof(MCPSettings).Assembly.Location);
-                string dir = Path.Combine(baseDir, "Skills");
+                string dir = Path.Combine(PluginDir, "Skills");
                 if (!Directory.Exists(dir))
                 {
-                    try { Directory.CreateDirectory(dir); } catch { }
+                    try { Directory.CreateDirectory(dir); } catch (Exception ex) { Catch.Log(ex); }
                 }
                 return dir;
             }
@@ -120,8 +181,7 @@ namespace AI.Assistant
         {
             get
             {
-                string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-                string dir = Path.Combine(appData, "AI Assistant", "cache");
+                string dir = Path.Combine(DataDir, "cache");
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
                 return dir;

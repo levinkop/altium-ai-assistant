@@ -29,7 +29,7 @@ namespace AI.Assistant
         {
             try
             {
-                MCPServer.Instance.Initialize();
+                App.Initialize();
 
                 MCPanelForm panelForm = new MCPanelForm();
                 MCPanel panel = new MCPanel(panelForm, MCPanel.PanelName);
@@ -42,7 +42,7 @@ namespace AI.Assistant
                 }
 
                 if (MCPSettings.AutoStart)
-                    MCPServer.Instance.Start();
+                    App.Server.Start();
             }
             catch (Exception ex)
             {

@@ -101,6 +101,7 @@ namespace AI.Assistant
             h["DatasheetFetch"] = "Download/extract a PDF datasheet: page count + first pages of text (cached locally). Example: {\"urlOrPath\": \"https://www.ti.com/lit/ds/symlink/...pdf\", \"maxChars\": 8000}.";
             h["DatasheetPinTable"] = "Extract pin-table pages from a PDF datasheet — build the pins JSON for schlib_add_symbol from them. Example: {\"urlOrPath\": \"C:\\\\Datasheets\\\\myic.pdf\", \"maxPages\": 8}.";
             h["DatasheetPinParse"] = "Heuristic first-pass pin extraction from a datasheet PDF: structured {designator, name, type} JSON. Verify before building a symbol. Example: {\"urlOrPath\": \"C:\\\\Datasheets\\\\myic.pdf\", \"maxPages\": 8}.";
+            h["PdfRead"] = "Read any PDF file (local path or http URL): text page by page with optional page range. Use for datasheets, manuals, application notes, reports. Example: {\"urlOrPath\": \"C:\\\\Docs\\\\manual.pdf\", \"fromPage\": 1, \"toPage\": 5, \"maxChars\": 12000}.";
 
             // ---- Routing ----
             h["PcbNetTopology"] = "Routing plan input: pads of a net (positions, layers, SMD) + routed segment count. Example: {\"netName\": \"CLK\"}.";

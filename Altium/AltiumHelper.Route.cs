@@ -113,19 +113,19 @@ namespace AI.Assistant
                             new List<object> { pts[i + 1][0], pts[i + 1][1] }
                         }
                     };
-                    string r = PcbAddTrackCore(a);
-                    if (r.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return r;
+                    ToolResult tr = PcbAddTrackCore(a);
+                    if (!tr.Ok) return tr.ToString();
                     tracks++;
 
                     if (!string.Equals(curLayer, nextLayer, StringComparison.OrdinalIgnoreCase))
                     {
-                        string vr = PcbAddViaCore(new Dictionary<string, object>
+                        ToolResult vr = PcbAddViaCore(new Dictionary<string, object>
                         {
                             ["x_mm"] = pts[i + 1][0],
                             ["y_mm"] = pts[i + 1][1],
                             ["net"] = netName
                         });
-                        if (vr.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return vr;
+                        if (!vr.Ok) return vr.ToString();
                         vias++;
                         curLayer = nextLayer;
                     }
@@ -188,7 +188,7 @@ namespace AI.Assistant
                     double width = Math.Min(CoordToMMs(pad.GetState_TopXSize()), CoordToMMs(pad.GetState_TopYSize()));
                     if (width <= 0.05) width = 0.25;
 
-                    string tr = PcbAddTrackCore(new Dictionary<string, object>
+                    ToolResult tr = PcbAddTrackCore(new Dictionary<string, object>
                     {
                         ["layer"] = layer,
                         ["width_mm"] = width,
@@ -199,7 +199,7 @@ namespace AI.Assistant
                             new List<object> { ex, ey }
                         }
                     });
-                    string vr = PcbAddViaCore(new Dictionary<string, object>
+                    ToolResult vr = PcbAddViaCore(new Dictionary<string, object>
                     {
                         ["x_mm"] = ex,
                         ["y_mm"] = ey,
@@ -207,7 +207,7 @@ namespace AI.Assistant
                         ["hole_mm"] = viaHole_mm,
                         ["net"] = netName
                     });
-                    if (tr.StartsWith("Error", StringComparison.OrdinalIgnoreCase) || vr.StartsWith("Error", StringComparison.OrdinalIgnoreCase))
+                    if (tr.IsError || vr.IsError)
                         failed++;
                     else done++;
                 }
@@ -252,7 +252,7 @@ namespace AI.Assistant
                     if (string.Equals(IPCB_FromToHelper.GetNet(ft)?.GetState_Name(), netName, StringComparison.OrdinalIgnoreCase))
                         unrouted++;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
                 return true;
             });
 
@@ -291,8 +291,8 @@ namespace AI.Assistant
             if (pair == null) return "Error: differential pair '" + pairName + "' not found. Create it in Altium or check pcb_list_diff_pairs.";
 
             string posNet = "", negNet = "";
-            try { posNet = (pair.Internal_GetState_PositiveNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch { }
-            try { negNet = (pair.Internal_GetState_NegativeNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch { }
+            try { posNet = (pair.Internal_GetState_PositiveNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+            try { negNet = (pair.Internal_GetState_NegativeNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
             if (string.IsNullOrEmpty(posNet) || string.IsNullOrEmpty(negNet))
                 return "Error: pair '" + pairName + "' has no positive/negative nets assigned.";
 
@@ -329,9 +329,9 @@ namespace AI.Assistant
             }
 
             string r1 = RouteNet(posNet, Newtonsoft.Json.JsonConvert.SerializeObject(posPts), width_mm);
-            if (r1.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return r1;
+            if (ToolResult.From(r1).IsError) return r1;
             string r2 = RouteNet(negNet, Newtonsoft.Json.JsonConvert.SerializeObject(negPts), width_mm);
-            if (r2.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return r2;
+            if (ToolResult.From(r2).IsError) return r2;
             return "Routed diff pair '" + pairName + "' (" + posNet + "/" + negNet + "): " + r1 + " " + r2;
         }
 

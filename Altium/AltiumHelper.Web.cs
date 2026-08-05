@@ -218,6 +218,41 @@ namespace AI.Assistant
             });
         }
 
+        /// <summary>
+        /// Reads any PDF file (local path or http URL) and returns its text page by
+        /// page. Optional fromPage/toPage select a page range; maxChars caps the
+        /// response. General-purpose: datasheets, manuals, application notes, reports.
+        /// </summary>
+        public static string PdfRead(string urlOrPath, int fromPage = 1, int toPage = 0, int maxChars = 12000)
+        {
+            string path;
+            string err;
+            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+
+            var pageTexts = PdfExtractPages(path, out string pdfErr);
+            if (pageTexts == null) return pdfErr;
+
+            int pages = pageTexts.Count;
+            if (fromPage < 1) fromPage = 1;
+            if (toPage <= 0 || toPage > pages) toPage = pages;
+            if (fromPage > toPage)
+                return "Error: fromPage (" + fromPage + ") is after toPage (" + toPage + ").";
+
+            var sb = new StringBuilder();
+            sb.Append("PDF: ").Append(Path.GetFileName(path)).Append(" (").Append(pages)
+              .Append(" pages, pages ").Append(fromPage).Append("-").Append(toPage).Append(")\n\n");
+            for (int p = fromPage; p <= toPage; p++)
+            {
+                sb.Append("=== PAGE ").Append(p).Append(" ===\n").Append(pageTexts[p - 1]).Append("\n\n");
+                if (sb.Length > maxChars) break;
+            }
+            string result = sb.ToString().TrimEnd();
+            if (result.Length > maxChars)
+                result = result.Substring(0, maxChars)
+                    + "\n... (truncated; read the rest with pdf_read using a narrower fromPage/toPage range)";
+            return result;
+        }
+
         private static int ParseInt(string s)
         {
             int n;
@@ -309,29 +344,38 @@ namespace AI.Assistant
         {
             error = null;
             Assembly asm = PdfAssembly();
-            if (asm == null) { error = PdfMissing; return null; }
-            try
+            if (asm != null)
             {
-                Type docType = asm.GetType("UglyToad.PdfPig.PdfDocument");
-                MethodInfo open = docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
-                if (open == null) { error = "Error: incompatible PdfPig assembly (no PdfDocument.Open)."; return null; }
-
-                using (IDisposable doc = (IDisposable)open.Invoke(null, new object[] { path }))
+                try { return PdfExtractPagesPdfPig(asm, path); }
+                catch (Exception ex)
                 {
-                    var texts = new List<string>();
-                    MethodInfo getPages = docType.GetMethod("GetPages", BindingFlags.Public | BindingFlags.Instance);
-                    foreach (object page in (System.Collections.IEnumerable)getPages.Invoke(doc, null))
-                    {
-                        string text = page.GetType().GetProperty("Text")?.GetValue(page, null) as string ?? "";
-                        texts.Add(text);
-                    }
-                    return texts;
+                    ServerLog.Write("PDF", "PdfPig extraction failed, using built-in parser: " + ex.Message);
                 }
             }
-            catch (Exception ex)
+
+            List<string> builtin;
+            if (PdfTextExtractor.TryExtract(path, out builtin, out error))
+                return builtin;
+            if (error == null) error = PdfMissing;
+            return null;
+        }
+
+        private static List<string> PdfExtractPagesPdfPig(Assembly asm, string path)
+        {
+            Type docType = asm.GetType("UglyToad.PdfPig.PdfDocument");
+            MethodInfo open = docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
+            if (open == null) throw new InvalidOperationException("incompatible PdfPig assembly (no PdfDocument.Open)");
+
+            using (IDisposable doc = (IDisposable)open.Invoke(null, new object[] { path }))
             {
-                error = "Error: PDF extraction failed: " + ex.Message;
-                return null;
+                var texts = new List<string>();
+                MethodInfo getPages = docType.GetMethod("GetPages", BindingFlags.Public | BindingFlags.Instance);
+                foreach (object page in (System.Collections.IEnumerable)getPages.Invoke(doc, null))
+                {
+                    string text = page.GetType().GetProperty("Text")?.GetValue(page, null) as string ?? "";
+                    texts.Add(text);
+                }
+                return texts;
             }
         }
     }

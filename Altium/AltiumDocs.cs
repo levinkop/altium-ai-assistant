@@ -184,7 +184,7 @@ namespace AI.Assistant
             {
                 if (!index.TryGetValue(url, out DocsIndexEntry e)) continue;
                 string file = Path.Combine(MCPSettings.DocsDir, e.File);
-                try { if (File.Exists(file)) File.Delete(file); } catch { }
+                try { if (File.Exists(file)) File.Delete(file); } catch (Exception ex) { Catch.Log(ex); }
                 index.Remove(url);
             }
             SaveIndex(index);
@@ -203,7 +203,7 @@ namespace AI.Assistant
                         return JsonConvert.DeserializeObject<Dictionary<string, DocsIndexEntry>>(File.ReadAllText(IndexPath))
                                ?? new Dictionary<string, DocsIndexEntry>();
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
                 return new Dictionary<string, DocsIndexEntry>();
             }
         }
@@ -212,7 +212,7 @@ namespace AI.Assistant
         {
             lock (_lock)
             {
-                try { File.WriteAllText(IndexPath, JsonConvert.SerializeObject(index, Formatting.Indented)); } catch { }
+                try { File.WriteAllText(IndexPath, JsonConvert.SerializeObject(index, Formatting.Indented)); } catch (Exception ex) { Catch.Log(ex); }
             }
         }
 
@@ -323,7 +323,7 @@ namespace AI.Assistant
             {
                 if (fetched >= maxPages) break;
                 string r = GetArticle(u);
-                if (r.StartsWith("Error")) failed++;
+                if (ToolResult.From(r).IsError) failed++;
                 else { fetched++; fetchedUrls.Add(u); }
             }
 
@@ -393,7 +393,7 @@ namespace AI.Assistant
                     count++;
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return results;
         }
 
@@ -402,7 +402,7 @@ namespace AI.Assistant
             var m = Regex.Match(href, @"uddg=([^&]+)");
             if (m.Success)
             {
-                try { return WebUtility.UrlDecode(m.Groups[1].Value); } catch { }
+                try { return WebUtility.UrlDecode(m.Groups[1].Value); } catch (Exception ex) { Catch.Log(ex); }
             }
             return href;
         }

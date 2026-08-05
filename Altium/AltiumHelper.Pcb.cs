@@ -40,8 +40,8 @@ namespace AI.Assistant
             {
                 string des = "";
                 string comment = "";
-                try { des = comp.GetState_Name().GetState_Text(); } catch { }
-                try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
+                try { des = comp.GetState_Name().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
+                try { comment = comp.GetState_Comment().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
 
                 var dict = new Dictionary<string, object>
                 {
@@ -122,8 +122,8 @@ namespace AI.Assistant
                 {
                     string des = "";
                     string comment = "";
-                    try { des = comp.GetState_Name().GetState_Text(); } catch { }
-                    try { comment = comp.GetState_Comment().GetState_Text(); } catch { }
+                    try { des = comp.GetState_Name().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
+                    try { comment = comp.GetState_Comment().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
 
                     bool match = string.IsNullOrEmpty(query) ||
                                  (des.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
@@ -192,15 +192,15 @@ namespace AI.Assistant
 
                 FocusPcbBoard(board);
 
-                try { RunOnView("PCB:DeSelect", ""); } catch { }
-                try { target.SetState_Selected(true); } catch { }
-                try { board.ViewManager_GraphicallyInvalidatePrimitive(target); } catch { }
-                try { board.Update_PCBGraphicalView(false, true); } catch { }
+                try { RunOnView("PCB:DeSelect", ""); } catch (Exception ex) { Catch.Log(ex); }
+                try { target.SetState_Selected(true); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(target); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
 
                 ZoomToPcbComponent(board, target);
 
-                try { RunOnView("PCB:RunQuery", "Apply=True|Expr=IsSelected|Mask=True|Select=True"); } catch { }
-                try { RunOnView("PCB:Zoom", "Action=Redraw"); } catch { }
+                try { RunOnView("PCB:RunQuery", "Apply=True|Expr=IsSelected|Mask=True|Select=True"); } catch (Exception ex) { Catch.Log(ex); }
+                try { RunOnView("PCB:Zoom", "Action=Redraw"); } catch (Exception ex) { Catch.Log(ex); }
 
                 return "Found '" + designator + "' on the PCB; component selected and zoomed.";
             }
@@ -217,13 +217,13 @@ namespace AI.Assistant
                 object byRef = board.Internal_GetPcbComponentByRefDes(designator);
                 if (byRef is IPCB_Component found) return found;
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
 
             IPCB_Component result = null;
             ForEachComponent(board, "FindPcbComponent", comp =>
             {
                 string des = "";
-                try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                try { des = comp.GetState_Name().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
                 if (!string.IsNullOrEmpty(des) && des.Equals(designator, StringComparison.OrdinalIgnoreCase))
                 {
                     result = comp;
@@ -275,7 +275,7 @@ namespace AI.Assistant
             if (board != null) return board;
 
             string openResult = OpenPcbDocument();
-            if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+            if (ToolResult.From(openResult).IsError ||
                 openResult.StartsWith("No PCB", StringComparison.OrdinalIgnoreCase))
             {
                 error = "No PCB document open. " + openResult;

@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using AI.Assistant.Controls;
 using AI.Assistant.Controls.Behaviors;
 
 namespace AI.Assistant.Controls.ViewModels
@@ -16,7 +17,7 @@ namespace AI.Assistant.Controls.ViewModels
     /// streaming/spinner/placeholder timers and the agent execution loop.
     /// The view (XAML) only binds; no code-behind logic remains in the control.
     /// </summary>
-    public sealed class AIAssistantViewModel : ViewModelBase
+    public sealed class AIAssistantViewModel : ViewModelBase, IDisposable
     {
         private static readonly string[] SpinnerFrames =
         {
@@ -38,6 +39,10 @@ namespace AI.Assistant.Controls.ViewModels
         private readonly DispatcherTimer _placeholderTimer;
         private readonly DispatcherTimer _spinnerTimer;
         private readonly DispatcherTimer _streamTimer;
+
+        private VoiceInput _voiceInput;
+        private bool _isListening;
+        private readonly bool _isVoiceSupported = VoiceInput.IsSupported;
 
         private CancellationTokenSource _cts;
         private string _inputText = "";
@@ -69,6 +74,7 @@ namespace AI.Assistant.Controls.ViewModels
             CopyConversationCommand = new RelayCommand(_ => CopyConversation(), _ => ActiveSession?.Items.Count > 0);
             HistoryUpCommand = new RelayCommand(_ => HistoryUp());
             HistoryDownCommand = new RelayCommand(_ => HistoryDown());
+            ToggleVoiceCommand = new RelayCommand(_ => ToggleVoice());
             CloseSessionCommand = new RelayCommand(p => CloseSession(p as SessionViewModel));
             ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
@@ -104,6 +110,7 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand CopyConversationCommand { get; }
         public RelayCommand HistoryUpCommand { get; }
         public RelayCommand HistoryDownCommand { get; }
+        public RelayCommand ToggleVoiceCommand { get; }
         public RelayCommand CloseSessionCommand { get; }
         public RelayCommand ActivateSessionCommand { get; }
         public RelayCommand SelectAgentCommand { get; }
@@ -144,6 +151,19 @@ namespace AI.Assistant.Controls.ViewModels
                 CommandManager.InvalidateRequerySuggested();
             }
         }
+
+        public bool IsListening
+        {
+            get => _isListening;
+            private set
+            {
+                if (_isListening == value) return;
+                _isListening = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool IsVoiceSupported => _isVoiceSupported;
 
         public string ActiveAgentName
         {
@@ -283,7 +303,53 @@ namespace AI.Assistant.Controls.ViewModels
 
         private void StopRunning()
         {
-            try { _cts?.Cancel(); } catch { }
+            try { _cts?.Cancel(); } catch (Exception ex) { Catch.Log(ex); }
+        }
+
+        private void ToggleVoice()
+        {
+            if (!_isVoiceSupported)
+            {
+                ActiveSession?.AddInfo("Voice input unavailable: no Windows speech recognizer installed.");
+                return;
+            }
+
+            if (IsListening)
+            {
+                _voiceInput?.Stop();
+                return;
+            }
+
+            if (_voiceInput == null)
+            {
+                _voiceInput = new VoiceInput();
+                _voiceInput.SpeechRecognized += OnVoiceRecognized;
+                _voiceInput.Stopped += OnVoiceStopped;
+                _voiceInput.Error += OnVoiceError;
+            }
+
+            if (_voiceInput.Start())
+                IsListening = true;
+        }
+
+        private void OnVoiceRecognized(string text)
+        {
+            string current = InputText ?? "";
+            string sep = (current.Length > 0 && !current.EndsWith(" ", StringComparison.Ordinal))
+                ? " "
+                : "";
+            InputText = (current + sep + text).TrimStart();
+        }
+
+        private void OnVoiceStopped()
+        {
+            IsListening = false;
+        }
+
+        private void OnVoiceError(string message)
+        {
+            IsListening = false;
+            ActiveSession?.AddInfo(message);
         }
 
         private void CopyLastAnswer()
@@ -292,7 +358,7 @@ namespace AI.Assistant.Controls.ViewModels
             if (message == null) return;
             string text = Markdown.ToPlain(message.Markdown);
             if (string.IsNullOrWhiteSpace(text)) return;
-            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch { }
+            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch (Exception ex) { Catch.Log(ex); }
         }
 
         private void CopyConversation()
@@ -301,7 +367,7 @@ namespace AI.Assistant.Controls.ViewModels
             if (session == null || session.Items.Count == 0) return;
             string text = session.ToPlainText();
             if (string.IsNullOrWhiteSpace(text)) return;
-            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch { }
+            try { Clipboard.SetText(text.TrimEnd('\n', '\r')); } catch (Exception ex) { Catch.Log(ex); }
         }
 
         private void HistoryUp()
@@ -404,7 +470,12 @@ namespace AI.Assistant.Controls.ViewModels
                     session.AddStep(text);
                     break;
                 case AgentOutput.Result:
-                    session.MarkLastStep(!text.StartsWith("Error", StringComparison.OrdinalIgnoreCase));
+                    bool stepOk = !text.StartsWith("err:", StringComparison.Ordinal);
+                    if (text.StartsWith("ok:", StringComparison.Ordinal))
+                        text = text.Substring(3);
+                    else if (text.StartsWith("err:", StringComparison.Ordinal))
+                        text = text.Substring(4);
+                    session.MarkLastStep(stepOk);
                     session.AddStepDetail(text);
                     break;
                 case AgentOutput.Plan:
@@ -469,6 +540,18 @@ namespace AI.Assistant.Controls.ViewModels
             OnPropertyChanged(nameof(HasSessions));
             OnPropertyChanged(nameof(HeroVisibility));
             OnPropertyChanged(nameof(ChatVisibility));
+        }
+
+        public void Dispose()
+        {
+            if (_voiceInput != null)
+            {
+                _voiceInput.SpeechRecognized -= OnVoiceRecognized;
+                _voiceInput.Stopped -= OnVoiceStopped;
+                _voiceInput.Error -= OnVoiceError;
+                _voiceInput.Dispose();
+                _voiceInput = null;
+            }
         }
     }
 }

@@ -50,7 +50,7 @@ namespace AI.Assistant
                 if (doc == null || !PathEquals(doc, path))
                 {
                     string r = OpenDocument(path);
-                    if (r.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) { error = r; return null; }
+                    if (ToolResult.From(r).IsError) { error = r; return null; }
                     try { doc = ISch_ServerInterfaceHelper.GetSchDocumentByPath(srv, path); } catch (Exception ex) { LogCatch("GetSchDocument.ByPath", ex); }
                 }
                 if (doc == null) error = "Could not access schematic document: " + path;
@@ -145,7 +145,7 @@ namespace AI.Assistant
             {
                 if (it != null)
                 {
-                    try { ISch_BasicContainerHelper.SchIterator_Destroy(container, ref it); } catch { }
+                    try { ISch_BasicContainerHelper.SchIterator_Destroy(container, ref it); } catch (Exception ex) { Catch.Log(ex); }
                 }
             }
         }
@@ -329,10 +329,10 @@ namespace AI.Assistant
                 var impl = obj as ISch_Implementation;
                 if (impl == null) return true;
                 string modelType = "";
-                try { modelType = impl.GetState_ModelType() ?? ""; } catch { }
+                try { modelType = impl.GetState_ModelType() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 if (modelType.IndexOf("PCB", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    try { fp = impl.GetState_ModelName() ?? ""; } catch { }
+                    try { fp = impl.GetState_ModelName() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                     if (!string.IsNullOrEmpty(fp)) return false;
                 }
                 return true;
@@ -498,7 +498,7 @@ namespace AI.Assistant
             {
                 var poly = obj as ISch_Polygon;
                 int vCount = 0;
-                try { vCount = poly == null ? 0 : poly.GetState_VerticesCount(); } catch { }
+                try { vCount = poly == null ? 0 : poly.GetState_VerticesCount(); } catch (Exception ex) { Catch.Log(ex); }
                 SchLocation(obj, out double x, out double y);
                 result.Add(new Dictionary<string, object>
                 {

@@ -71,10 +71,10 @@ version-neutral).
 - AD21+ (default): `dotnet build "AI.Assistant.sln"`
 - AD17: build with `-p:AltiumSDKPath="C:\Program Files (x86)\Altium\AD17\System"`
   and copy the output to the AD17 extension folder.
-- **`deploy.ps1` automates both**: builds AD21+ and AD17 into
-  `__out__\standalone` and `__out__\ad17` and copies each into the matching
-  `%ProgramData%\Altium\<install>\Extensions\AI.Assistant` folders. Close all
-  Altium instances before running it.
+- **Multi-version deploy**: build each version against its own SDK and copy the
+  matching output into the version's `%ProgramData%\Altium\<install>\Extensions\AI.Assistant`
+  folder(s). Close all Altium Designer instances before copying - a running instance
+  locks the plugin DLL and the copy will fail.
 
 > Reference only version-neutral SDK assemblies from `$(AltiumSDKPath)`
 > (`Altium.SDK.Interfaces`, `Altium.Dxp.*`; **not** `Altium.Edp.*`), all
@@ -83,25 +83,25 @@ version-neutral).
 ## Repository layout
 
 ```
-Agent\          Agent loop, LLM clients, profiles/sessions, skills, memory
+Agent\          Agent loop, LLM clients (streaming), profiles/sessions, skills, memory
 Altium\         AltiumHelper facade + domain partials, sdk_invoke, tool generator
 Design\         ECO engine, footprint generator, design JSON
 Main.cs         Altium plugin entry point (IPluginFactory / PluginFactory)
 Panel\          Panel registration (MCPanel, MCPanelForm)
-SDK\            Legacy Altium.SDK.dll copy + capability probe / thread marshalling
-Server\         MCP server (HTTP/SSE/JSON-RPC), tool registry, settings, logging
-Shared\         JSON util, agent file locator
+Server\         MCP server (async HTTP/SSE/JSON-RPC), tool registry, settings, logging
+Shared\         Composition root (App), thread marshalling, capability probe,
+                tool-result model, JSON util, agent file locator
 Skills\         Agent skills (design review, BOM review, routing, datasheets)
 UI\             WPF chat panel (MVVM, runtime-loaded XAML)
 agents.json     LLM provider profiles (deployed alongside the plugin)
-deploy.ps1      Per-version build + deploy
 ```
 
 ## Adding an MCP tool
 
 1. Add a public static method to the right `AltiumHelper.*` partial file
    (params must be simple: string/number/bool/enum, at most 3).
-2. Add a `Hints[m.Name]` description in `Altium/SdkToolGenerator.cs`.
+2. Add a `Hints[m.Name]` description in `Altium/SdkToolGenerator.cs` (core hints)
+   or `Altium/SdkToolHints.cs` (extended per-domain hints).
 3. The tool name becomes the snake_case of the method name (e.g. `ShowPcbComponent`
    -> `show_pcb_component`).
 4. Rebuild, restart Altium, check `tools/list` over the MCP endpoint.
@@ -109,9 +109,10 @@ deploy.ps1      Per-version build + deploy
 ## Configuration
 
 - `App.config` — port, autostart, LLM defaults.
-- Agent profiles and sessions persist in `%ProgramData%\AI Assistant\`
-  (`agents.json`, `active_agent.txt`).
-- Logs: `%TEMP%\AI Assistant\ai_assistant.log` (kept out of ProgramData).
+- Agent profiles and sessions persist in the plugin data folder
+  (`agents.json`, `active_agent.txt`): next to the plugin DLL when writable,
+  otherwise `%LOCALAPPDATA%\AI Assistant\`.
+- Logs: `%TEMP%\AI Assistant\ai_assistant.log`.
 
 ## License
 

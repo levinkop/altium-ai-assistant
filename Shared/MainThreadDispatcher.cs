@@ -55,7 +55,7 @@ namespace AI.Assistant
                         }));
                         if (!done.Wait(timeoutMs))
                         {
-                            try { form.EndInvoke(ar); } catch { }
+                            try { form.EndInvoke(ar); } catch (Exception ex) { Catch.Log(ex); }
                             return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms");
                         }
                     }

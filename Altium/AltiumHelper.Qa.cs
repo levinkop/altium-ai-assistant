@@ -23,7 +23,7 @@ namespace AI.Assistant
         public static string DesignHealthReport()
         {
             var report = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-            try { report["Project"] = GetCurrentProjectName(); } catch { }
+            try { report["Project"] = GetCurrentProjectName(); } catch (Exception ex) { Catch.Log(ex); }
 
             try
             {
@@ -111,10 +111,10 @@ namespace AI.Assistant
                 var r = ComponentRectMm(comp);
                 if (r == null) return true;
                 string des = "";
-                try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                try { des = comp.GetState_Name().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
                 if (string.IsNullOrEmpty(des)) return true;
                 r.Designator = des;
-                try { r.Layer = LayerShortName((TV6_Layer)comp.Internal_GetState_Layer()); } catch { }
+                try { r.Layer = LayerShortName((TV6_Layer)comp.Internal_GetState_Layer()); } catch (Exception ex) { Catch.Log(ex); }
                 comps.Add(r);
                 return true;
             });
@@ -196,7 +196,7 @@ namespace AI.Assistant
                 var ft = prim as IPCB_FromTo;
                 if (ft == null) return true;
                 string net = "";
-                try { net = IPCB_FromToHelper.GetNet(ft)?.GetState_Name() ?? ""; } catch { }
+                try { net = IPCB_FromToHelper.GetNet(ft)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 if (string.IsNullOrEmpty(net)) return true;
                 byNet[net] = byNet.TryGetValue(net, out int c) ? c + 1 : 1;
                 total++;
@@ -234,10 +234,10 @@ namespace AI.Assistant
             ForEachComponent(board, "PcbBomAlignment", comp =>
             {
                 string des = "";
-                try { des = comp.GetState_Name().GetState_Text(); } catch { }
+                try { des = comp.GetState_Name().GetState_Text(); } catch (Exception ex) { Catch.Log(ex); }
                 if (string.IsNullOrEmpty(des)) return true;
                 string fp = "";
-                try { fp = comp.GetState_Pattern() ?? ""; } catch { }
+                try { fp = comp.GetState_Pattern() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 if (!pcb.ContainsKey(des)) pcb[des] = fp;
                 return true;
             });

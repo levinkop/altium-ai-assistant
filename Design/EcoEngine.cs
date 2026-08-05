@@ -14,12 +14,19 @@ namespace AI.Assistant
     /// </summary>
     public static class EcoEngine
     {
-        private static readonly Dictionary<string, Func<Dictionary<string, object>, string>> _ops =
-            new Dictionary<string, Func<Dictionary<string, object>, string>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Func<Dictionary<string, object>, ToolResult>> _ops =
+            new Dictionary<string, Func<Dictionary<string, object>, ToolResult>>(StringComparer.OrdinalIgnoreCase);
         private static bool _defaultsRegistered;
 
-        /// <summary>Registers a named ECO op handler. Returns an "Error: ..." string on failure.</summary>
+        /// <summary>Registers a named ECO op handler (string-returning, wrapped into a ToolResult).</summary>
         public static void RegisterOp(string name, Func<Dictionary<string, object>, string> handler)
+        {
+            if (string.IsNullOrEmpty(name) || handler == null) return;
+            _ops[name] = (args) => ToolResult.From(handler(args));
+        }
+
+        /// <summary>Registers a named ECO op handler returning a structured <see cref="ToolResult"/>.</summary>
+        public static void RegisterOpResult(string name, Func<Dictionary<string, object>, ToolResult> handler)
         {
             if (string.IsNullOrEmpty(name) || handler == null) return;
             _ops[name] = handler;
@@ -99,10 +106,10 @@ namespace AI.Assistant
 
             IPCB_Board board = AltiumHelper.GetCurrentBoard();
             object pcbServer = null;
-            try { pcbServer = AltiumHelper.GetPcbServerObject(); } catch { }
+            try { pcbServer = AltiumHelper.GetPcbServerObject(); } catch (Exception ex) { Catch.Log(ex); }
 
-            try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PreProcess(); } catch { }
-            try { if (board != null) board.NewUndo(); } catch { }
+            try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
+            try { if (board != null) board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
 
             for (int i = 0, k = 0; i < results.Count && !aborted; i++)
             {
@@ -113,32 +120,33 @@ namespace AI.Assistant
                 if (stopOnError && r["status"].ToString() == "error") aborted = true;
             }
 
-            try { if (board != null) board.EndUndo(); } catch { }
-            try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PostProcess(); } catch { }
+            try { if (board != null) board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
+            try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
             if (board != null)
             {
-                try { board.ViewManager_FullUpdate(); } catch { }
-                try { board.Update_PCBGraphicalView(false, true); } catch { }
+                try { board.ViewManager_FullUpdate(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
             }
 
             return Report(results, false, aborted);
         }
 
-        private static JObject RunOne(Func<Dictionary<string, object>, string> handler, Dictionary<string, object> od, bool dry)
+        private static JObject RunOne(Func<Dictionary<string, object>, ToolResult> handler, Dictionary<string, object> od, bool dry)
         {
             var args = new Dictionary<string, object>(od, StringComparer.OrdinalIgnoreCase);
             if (dry) args["__dry"] = true;
             string name = DesignJson.Str(od, "op");
             try
             {
-                string r = handler(args) ?? "";
-                bool isErr = r.StartsWith("Error", StringComparison.OrdinalIgnoreCase);
-                ServerLog.Write("ECO", (dry ? "[dry] " : "") + name + " -> " + (r.Length > 300 ? r.Substring(0, 300) + "..." : r));
+                ToolResult r = handler(args);
+                string text = r.ToString();
+                bool isErr = r.IsError;
+                ServerLog.Write("ECO", (dry ? "[dry] " : "") + name + " -> " + (text.Length > 300 ? text.Substring(0, 300) + "..." : text));
                 return new JObject
                 {
                     ["op"] = name,
                     ["status"] = isErr ? "error" : (dry ? "validated" : "ok"),
-                    ["detail"] = r
+                    ["detail"] = text
                 };
             }
             catch (Exception ex)

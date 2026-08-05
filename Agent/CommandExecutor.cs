@@ -15,7 +15,7 @@ namespace AI.Assistant
             if (lower.StartsWith("ai:") || lower.StartsWith("agent:"))
                 text = text.Substring(text.IndexOf(':') + 1).Trim();
 
-            await AgentManager.Instance.RunAgentAsync(text, output, ct);
+            await App.Agents.RunAgentAsync(text, output, ct);
         }
     }
 }
