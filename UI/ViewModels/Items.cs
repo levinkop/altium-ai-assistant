@@ -118,7 +118,22 @@ namespace AI.Assistant.Controls.ViewModels
         }
 
         public ObservableCollection<StepItem> Steps { get; } = new ObservableCollection<StepItem>();
-        public int StepCount { get; set; }
+
+        private int _stepCount;
+        public int StepCount
+        {
+            get => _stepCount;
+            set
+            {
+                if (_stepCount == value) return;
+                _stepCount = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(FullText));
+                CommandManager.InvalidateRequerySuggested();
+                if (!IsRunning)
+                    HeaderText = "Reasoning" + (_stepCount > 0 ? " (" + _stepCount + ")" : "");
+            }
+        }
 
         public RelayCommand CopyCommand { get; }
 

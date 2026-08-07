@@ -12,20 +12,33 @@ namespace AI.Assistant
     public static class CapabilityProbe
     {
         private static bool _probed;
+        private static readonly object Sync = new object();
         private static readonly Dictionary<string, object> _caps = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Runs detection once and caches the result.</summary>
         public static void Probe()
         {
             if (_probed) return;
-            _probed = true;
+            lock (Sync)
+            {
+                if (_probed) return;
 
-            _caps["PcbServer"] = AltiumHelper.IsPcbServerRunning;
-            _caps["SchServer"] = AltiumHelper.IsSchServerRunning;
-            _caps["EdpInterfaces"] = AssemblyLoaded("Altium.Edp.Interfaces");
-            _caps["RtSchematic"] = TypeExists("Rt_Schematic.RT_Workspace") || TypeExists("Rt_Schematic.RT_WorkSpace");
-            _caps["AltiumSDK"] = TypeExists("PCB.GlobalVars") && TypeExists("SCH.GlobalVars");
-            _caps["Version"] = DetectVersion();
+                var caps = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["PcbServer"] = AltiumHelper.IsPcbServerRunning,
+                    ["SchServer"] = AltiumHelper.IsSchServerRunning,
+                    ["EdpInterfaces"] = AssemblyLoaded("Altium.Edp.Interfaces"),
+                    ["RtSchematic"] = TypeExists("Rt_Schematic.RT_Workspace") || TypeExists("Rt_Schematic.RT_WorkSpace"),
+                    ["AltiumSDK"] = TypeExists("PCB.GlobalVars") && TypeExists("SCH.GlobalVars"),
+                    ["Version"] = DetectVersion()
+                };
+
+                // Publish only after every value has been computed so no caller can
+                // observe a partial snapshot.
+                _caps.Clear();
+                foreach (var kv in caps) _caps[kv.Key] = kv.Value;
+                _probed = true;
+            }
         }
 
         /// <summary>Returns the detected capability set (probes on first call).</summary>

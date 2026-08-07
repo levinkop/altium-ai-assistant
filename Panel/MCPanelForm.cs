@@ -44,6 +44,7 @@ namespace AI.Assistant
         {
             if (disposing)
             {
+                _wpfControl?.Dispose();
                 _elementHost?.Dispose();
             }
             base.Dispose(disposing);

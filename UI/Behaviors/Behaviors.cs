@@ -34,13 +34,19 @@ namespace AI.Assistant.Controls.Behaviors
 
         private static void OnFitToWidthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            if (d is RichTextBox rtb && (bool)e.NewValue)
-                rtb.SizeChanged += (s, a) =>
-                {
-                    double width = rtb.ActualWidth - 8;
-                    if (width > 0 && rtb.Document != null)
-                        rtb.Document.PageWidth = width;
-                };
+            if (d is RichTextBox rtb)
+            {
+                if ((bool)e.NewValue) rtb.SizeChanged += OnRtbSizeChanged;
+                else rtb.SizeChanged -= OnRtbSizeChanged;
+            }
+        }
+
+        private static void OnRtbSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!(sender is RichTextBox rtb)) return;
+            double width = rtb.ActualWidth - 8;
+            if (width > 0 && rtb.Document != null && Math.Abs(rtb.Document.PageWidth - width) > 1)
+                rtb.Document.PageWidth = width;
         }
 
         public static void Render(RichTextBox rtb, string markdown)

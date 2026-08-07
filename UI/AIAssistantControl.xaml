@@ -329,7 +329,7 @@
     <Style x:Key="AgentMenuItemStyle" TargetType="{x:Type MenuItem}">
       <Setter Property="Header" Value="{Binding Name}" />
       <Setter Property="IsCheckable" Value="True" />
-      <Setter Property="IsChecked" Value="{Binding IsActive}" />
+      <Setter Property="IsChecked" Value="{Binding IsActive, Mode=OneWay}" />
       <Setter Property="Command" Value="{Binding DataContext.SelectAgentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
       <Setter Property="CommandParameter" Value="{Binding Id}" />
       <Style.Triggers>

@@ -45,19 +45,31 @@ namespace AI.Assistant
                 {
                     object result = null;
                     Exception error = null;
-                    using (var done = new ManualResetEventSlim(false))
+                    var done = new ManualResetEventSlim(false);
+                    bool disposed = false;
+                    try
                     {
-                        IAsyncResult ar = form.BeginInvoke((Action)(() =>
+                        form.BeginInvoke((Action)(() =>
                         {
                             try { result = work(); }
                             catch (Exception ex) { error = Unwrap(ex); }
-                            finally { done.Set(); }
+                            finally { try { done.Set(); } catch { } }
                         }));
+
                         if (!done.Wait(timeoutMs))
-                        {
-                            try { form.EndInvoke(ar); } catch { }
                             return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms");
-                        }
+
+                        // Success: the delegate has completed and will not touch `done`
+                        // again, so disposing now is safe. On timeout we deliberately do
+                        // NOT dispose — the still-pending delegate may Set it later and
+                        // disposing would raise ObjectDisposedException on the UI thread.
+                        disposed = true;
+                        done.Dispose();
+                    }
+                    catch
+                    {
+                        if (!disposed) { try { done.Dispose(); } catch { } }
+                        throw;
                     }
                     return error != null ? DispatchResult.Fail(error.Message) : DispatchResult.Ok(result);
                 }

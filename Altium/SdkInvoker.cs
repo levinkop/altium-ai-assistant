@@ -12,11 +12,33 @@ namespace AI.Assistant
     {
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, object> Refs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Queue<string> RefOrder = new Queue<string>();
+        private const int MaxRefs = 200;
         private static long _refCounter;
 
-        private static Dictionary<string, List<MethodInfo>> _methods;
-        private static Dictionary<string, List<Type>> _typesBySimple;
-        private static Dictionary<string, Type> _typesByFull;
+        private static volatile Dictionary<string, List<MethodInfo>> _methods;
+        private static volatile Dictionary<string, List<Type>> _typesBySimple;
+        private static volatile Dictionary<string, Type> _typesByFull;
+
+        /// <summary>Stores a SDK object ref under <paramref name="id"/>, evicting the
+        /// oldest stored ref once <see cref="MaxRefs"/> is exceeded so repeated sdk_invoke
+        /// calls cannot grow the store (and pin COM RCWs) without bound.</summary>
+        private static void StoreRef(string id, object value)
+        {
+            if (Refs.ContainsKey(id))
+            {
+                Refs[id] = value;
+                return;
+            }
+            Refs[id] = value;
+            RefOrder.Enqueue(id);
+            while (Refs.Count > MaxRefs && RefOrder.Count > 0)
+            {
+                string oldest = RefOrder.Dequeue();
+                if (Refs.ContainsKey(oldest))
+                    Refs.Remove(oldest);
+            }
+        }
 
         private static readonly Dictionary<string, Func<object>> Roots = new Dictionary<string, Func<object>>(StringComparer.OrdinalIgnoreCase)
         {
@@ -31,24 +53,8 @@ namespace AI.Assistant
         public static string Run(Dictionary<string, object> args)
         {
             Log("sdk_invoke args: " + JsonCompact(args));
-            string result;
-            var form = Commands.Panel?.PanelForm;
-            if (form != null && form.InvokeRequired)
-            {
-                result = null;
-                try
-                {
-                    form.Invoke((Action)(() => result = InvokeCore(args)));
-                }
-                catch (Exception ex)
-                {
-                    result = "SDK call failed: " + Describe(ex);
-                }
-            }
-            else
-            {
-                result = InvokeCore(args);
-            }
+            DispatchResult r = MainThreadDispatcher.Invoke(() => (object)InvokeCore(args));
+            string result = r.Success ? (r.Value as string) ?? SafeToString(r.Value) : r.Error;
             Log("sdk_invoke result: " + (result == null ? "null" : (result.Length > 500 ? result.Substring(0, 500) + "..." : result)));
             return result;
         }
@@ -73,7 +79,7 @@ namespace AI.Assistant
                 if (GetBool(args, "clearRefs"))
                 {
                     int n;
-                    lock (Sync) { n = Refs.Count; Refs.Clear(); }
+                    lock (Sync) { n = Refs.Count; Refs.Clear(); RefOrder.Clear(); }
                     return "Refs cleared: " + n;
                 }
 
@@ -110,7 +116,7 @@ namespace AI.Assistant
                 string id = GetString(args, "id");
                 if (!string.IsNullOrEmpty(id))
                 {
-                    lock (Sync) { Refs[id] = target; }
+                    lock (Sync) { StoreRef(id, target); }
                 }
 
                 return ToToken(target).ToString();
@@ -629,7 +635,7 @@ namespace AI.Assistant
             }
 
             string id;
-            lock (Sync) { id = "r" + (++_refCounter); Refs[id] = value; }
+            lock (Sync) { id = "r" + (++_refCounter); StoreRef(id, value); }
             return new JObject
             {
                 ["__type"] = type.FullName,

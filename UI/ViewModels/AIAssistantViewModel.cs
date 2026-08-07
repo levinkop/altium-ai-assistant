@@ -16,7 +16,7 @@ namespace AI.Assistant.Controls.ViewModels
     /// streaming/spinner/placeholder timers and the agent execution loop.
     /// The view (XAML) only binds; no code-behind logic remains in the control.
     /// </summary>
-    public sealed class AIAssistantViewModel : ViewModelBase
+    public sealed class AIAssistantViewModel : ViewModelBase, IDisposable
     {
         private static readonly string[] SpinnerFrames =
         {
@@ -44,6 +44,7 @@ namespace AI.Assistant.Controls.ViewModels
         private string _placeholderText = Placeholders[0];
         private string _activeAgentName = "Agent";
         private bool _isRunning;
+        private bool _disposed;
         private SessionViewModel _activeSession;
         private int _focusRequest;
         private int _placeholderIndex;
@@ -84,13 +85,13 @@ namespace AI.Assistant.Controls.ViewModels
             };
             _placeholderTimer.Start();
 
+            // Spinner and stream timers only tick while a run is active (see IsRunning),
+            // so they cannot keep the VM alive or burn the UI thread when idle.
             _spinnerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _spinnerTimer.Tick += (s, e) => OnSpinnerTick();
-            _spinnerTimer.Start();
 
             _streamTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
             _streamTimer.Tick += (s, e) => OnStreamTick();
-            _streamTimer.Start();
         }
 
         public ObservableCollection<SessionViewModel> Sessions { get; } = new ObservableCollection<SessionViewModel>();
@@ -140,6 +141,8 @@ namespace AI.Assistant.Controls.ViewModels
             {
                 if (_isRunning == value) return;
                 _isRunning = value;
+                if (_spinnerTimer != null) _spinnerTimer.IsEnabled = value;
+                if (_streamTimer != null) _streamTimer.IsEnabled = value;
                 OnPropertyChanged();
                 CommandManager.InvalidateRequerySuggested();
             }
@@ -254,6 +257,11 @@ namespace AI.Assistant.Controls.ViewModels
             _sessionSource?.CloseSession(session.Id);
             int idx = Sessions.IndexOf(session);
             bool wasActive = (session == ActiveSession);
+            if (wasActive && IsRunning)
+            {
+                // Stop the in-flight run so it stops emitting into the removed session.
+                try { _cts?.Cancel(); } catch { }
+            }
             Sessions.Remove(session);
             if (wasActive)
             {
@@ -379,18 +387,26 @@ namespace AI.Assistant.Controls.ViewModels
             }
 
             var tcs = new TaskCompletionSource<object>();
-            _dispatcher.BeginInvoke(new Action(() =>
+            try
             {
-                try
+                _dispatcher.BeginInvoke(new Action(() =>
                 {
-                    HandleOutputLine(session, line);
-                    tcs.SetResult(null);
-                }
-                catch (Exception ex)
-                {
-                    tcs.SetException(ex);
-                }
-            }));
+                    try
+                    {
+                        HandleOutputLine(session, line);
+                        tcs.TrySetResult(null);
+                    }
+                    catch (Exception ex)
+                    {
+                        tcs.TrySetException(ex);
+                    }
+                }));
+            }
+            catch (Exception ex)
+            {
+                // Dispatcher is shutting down (panel closed mid-run).
+                tcs.TrySetException(ex);
+            }
             return tcs.Task;
         }
 
@@ -409,6 +425,9 @@ namespace AI.Assistant.Controls.ViewModels
                     break;
                 case AgentOutput.Plan:
                     session.ShowPlan(text);
+                    break;
+                case AgentOutput.Info:
+                    session.AddInfo(text);
                     break;
                 case AgentOutput.Answer:
                     session.FinishReasoning();
@@ -452,6 +471,7 @@ namespace AI.Assistant.Controls.ViewModels
 
         private void OnSpinnerTick()
         {
+            if (_disposed) return;
             _spinnerIndex = (_spinnerIndex + 1) % SpinnerFrames.Length;
             string frame = SpinnerFrames[_spinnerIndex];
             foreach (var s in Sessions)
@@ -460,6 +480,7 @@ namespace AI.Assistant.Controls.ViewModels
 
         private void OnStreamTick()
         {
+            if (_disposed) return;
             foreach (var s in Sessions)
                 s.FlushChunk();
         }
@@ -469,6 +490,22 @@ namespace AI.Assistant.Controls.ViewModels
             OnPropertyChanged(nameof(HasSessions));
             OnPropertyChanged(nameof(HeroVisibility));
             OnPropertyChanged(nameof(ChatVisibility));
+        }
+
+        /// <summary>
+        /// Releases the per-VM resources so a closed panel does not leak the whole view
+        /// model (and every session) in memory via the never-stopped DispatcherTimers.
+        /// Called from the host when the panel is disposed.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _placeholderTimer?.Stop(); } catch { }
+            try { _spinnerTimer?.Stop(); } catch { }
+            try { _streamTimer?.Stop(); } catch { }
+            try { _cts?.Dispose(); } catch { }
+            _cts = null;
         }
     }
 }

@@ -48,12 +48,22 @@ namespace AI.Assistant
 
         /// <summary>
         /// Keeps the conversation within a sane size: tool results older than the last
-        /// 8 messages are compacted to a short stub (the full data was already used).
+        /// 6 messages are compacted to a short stub (the full data was already used),
+        /// and the conversation is hard-capped so it cannot grow without bound.
         /// </summary>
         private static void CompactMessages(List<ChatMessage> messages)
         {
-            const int keepRecent = 8;
-            const int stubLen = 400;
+            const int keepRecent = 6;
+            const int stubLen = 250;
+            const int maxMessages = 120;
+
+            if (messages.Count > maxMessages)
+            {
+                int drop = messages.Count - maxMessages;
+                int start = (messages.Count > 0 && messages[0].Role == "system") ? 1 : 0;
+                messages.RemoveRange(start, drop);
+            }
+
             int toolCount = 0;
             for (int i = messages.Count - 1; i >= 0; i--)
             {
@@ -106,6 +116,47 @@ namespace AI.Assistant
             return result;
         }
 
+        private static int _toolCatalogBytes = -1;
+
+        /// <summary>Approximate serialized size of the tools[] array sent on every request
+        /// (constant per session, cached).</summary>
+        private static long ToolCatalogBytes()
+        {
+            if (_toolCatalogBytes < 0)
+            {
+                long n = 0;
+                foreach (var t in GetAgentTools())
+                {
+                    n += (t.Name?.Length ?? 0) + (t.Description?.Length ?? 0);
+                    if (t.InputSchema != null)
+                        try { n += t.InputSchema.ToString(Newtonsoft.Json.Formatting.None).Length; } catch { }
+                    n += 64;
+                }
+                _toolCatalogBytes = (int)n;
+            }
+            return _toolCatalogBytes;
+        }
+
+        private static long MessagesBytes(List<ChatMessage> messages)
+        {
+            long b = 0;
+            foreach (var m in messages)
+            {
+                b += (m.Content?.Length ?? 0) + 32;
+                if (m.ToolCalls != null)
+                    foreach (var tc in m.ToolCalls)
+                        b += (tc.FunctionName?.Length ?? 0) + (tc.FunctionArguments?.Length ?? 0) + 64;
+            }
+            return b;
+        }
+
+        private static string SummaryLine(int iterations, long toolCalls, long sentBytes)
+        {
+            long tokens = (sentBytes + 3) / 4;
+            return "Run: " + (iterations + 1) + " step(s), " + toolCalls + " tool call(s), ~" +
+                tokens + " tokens (~" + (sentBytes / 1024) + " KB) sent to the model.";
+        }
+
         public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct)
         {
             var profile = AgentManager.Instance.Active;
@@ -122,7 +173,11 @@ namespace AI.Assistant
             if (messages == null)
                 messages = new List<ChatMessage>();
             if (messages.Count == 0 || messages[0].Role != "system")
-                messages.Insert(0, new ChatMessage { Role = "system", Content = BuildSystemPrompt() });
+            {
+                string sys = BuildSystemPrompt();
+                ServerLog.Write("LLM", "system_prompt bytes=" + sys.Length + " ~tokens=" + ((sys.Length + 3) / 4));
+                messages.Insert(0, new ChatMessage { Role = "system", Content = sys });
+            }
             string userPrompt = ContainsCyrillic(prompt)
                 ? prompt + "\n(\u041e\u0442\u0432\u0435\u0442\u044c \u043a\u0440\u0430\u0442\u043a\u043e \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043d\u0430 \u0440\u0443\u0441\u0441\u043a\u043e\u043c \u044f\u0437\u044b\u043a\u0435.)"
                 : prompt + "\n(Reply briefly.)";
@@ -133,11 +188,14 @@ namespace AI.Assistant
             try
             {
                 var seenCalls = new HashSet<string>(StringComparer.Ordinal);
+                long totalSentBytes = 0;
+                long toolCalls = 0;
 
                 for (int i = 0; i < MaxIterations; i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     CompactMessages(messages);
+                    totalSentBytes += ToolCatalogBytes() + MessagesBytes(messages);
                     var result = await client.ChatAsync(messages, GetAgentTools(), ct);
                     if (result.Error != null)
                     {
@@ -158,6 +216,7 @@ namespace AI.Assistant
                                 await output(AgentOutput.Plan + planText);
                             if (!string.IsNullOrEmpty(answerText))
                                 await output(AgentOutput.Answer + answerText);
+                            await output(AgentOutput.Info + SummaryLine(i, toolCalls, totalSentBytes));
                         }
                         return;
                     }
@@ -199,6 +258,7 @@ namespace AI.Assistant
 
                         messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = toolResult });
                     }
+                    toolCalls += msg.ToolCalls.Count;
                 }
 
                 await output(AgentOutput.Error + "Agent stopped: too many tool iterations. The task was not completed; ask a more specific question or restate it.");

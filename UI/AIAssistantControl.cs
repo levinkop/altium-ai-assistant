@@ -16,7 +16,7 @@ namespace AI.Assistant.Controls
     /// through bindings and commands. This code-behind only wires the view to its
     /// view model and exposes the <see cref="Log"/> entry point used by the host.
     /// </summary>
-    public partial class AIAssistantControl : UserControl
+    public partial class AIAssistantControl : UserControl, IDisposable
     {
         private const string XamlResource = "AI.Assistant.UI.AIAssistantControl.xaml";
 
@@ -36,6 +36,12 @@ namespace AI.Assistant.Controls
         public void Log(string message)
         {
             _viewModel?.Log(message);
+        }
+
+        /// <summary>Releases the view model (stops timers) — called by the host panel on dispose.</summary>
+        public void Dispose()
+        {
+            _viewModel?.Dispose();
         }
 
         private void LoadXaml()

@@ -116,6 +116,11 @@ namespace AI.Assistant
                         body["top_p"] = 0.9;
                     }
                     body["max_tokens"] = 8192;
+                    LogRequestSize("openai", body, "msgs=" + messages.Count + " tools=" + tools.Count);
+                }
+                else
+                {
+                    LogRequestSize("openai", body, "msgs=" + messages.Count + " tools=0");
                 }
 
                 Log("req -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
@@ -296,6 +301,11 @@ namespace AI.Assistant
                     }
                     body["tools"] = arr;
                     body["tool_choice"] = new JObject { ["type"] = "auto" };
+                    LogRequestSize("anthropic", body, "msgs=" + msgs.Count + " tools=" + tools.Count);
+                }
+                else
+                {
+                    LogRequestSize("anthropic", body, "msgs=" + msgs.Count + " tools=0");
                 }
 
                 HttpResult call = await PostWithRetryAsync(url, body, req =>
@@ -500,5 +510,24 @@ namespace AI.Assistant
         {
             ServerLog.Write("LLM", msg);
         }
+
+        /// <summary>
+        /// Logs the approximate size of the outgoing request so context growth over a
+        /// session can be measured (bytes and a rough char-based token estimate).
+        /// </summary>
+        private static void LogRequestSize(string provider, JObject body, string extra)
+        {
+            try
+            {
+                string s = body.ToString(Formatting.None);
+                long toolsLen = 0;
+                if (body["tools"] is JArray arr)
+                    toolsLen = arr.ToString(Formatting.None).Length;
+                Log("ctx " + provider + " bytes=" + s.Length + " tools_bytes=" + toolsLen +
+                    " ~tokens=" + ((s.Length + 3) / 4) + " (" + extra + ")");
+            }
+            catch { }
+        }
+
     }
 }

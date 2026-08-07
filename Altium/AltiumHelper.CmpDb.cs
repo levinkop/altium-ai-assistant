@@ -51,6 +51,36 @@ namespace AI.Assistant
             return conn;
         }
 
+        private static readonly Regex WhereInjection = new Regex(
+            @"(--)|(/\*)|(\*/)|(;)|(\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|EXEC|EXECUTE|UNION|JOIN|TRUNCATE|GRANT|REVOKE|INTO|FROM|MERGE|REPLACE|LOAD|OUTFILE|INFILE)\b)",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex WhereChars = new Regex(
+            @"^[0-9a-zA-Z_@#\s\[\]'<>=!(),.&|%+\-*/]*$");
+
+        /// <summary>
+        /// Validates a user-supplied SQL WHERE fragment before it is concatenated into a
+        /// query. Rejects statement separators, comments, DML/DDL keywords and any
+        /// character outside a safe comparison/Boolean grammar so a client (or the LLM)
+        /// cannot inject UPDATE/DELETE/DROP or read other tables. Returns null when invalid.
+        /// </summary>
+        private static string SanitizeWhere(string where)
+        {
+            if (string.IsNullOrWhiteSpace(where)) return where;
+            if (WhereInjection.IsMatch(where)) return null;
+            if (!WhereChars.IsMatch(where)) return null;
+            return where;
+        }
+
+        private static string WhereGuard(string where)
+        {
+            if (SanitizeWhere(where) == null)
+                return "Error: where clause contains unsupported keywords or characters. " +
+                    "Use only simple comparisons (column '=' , '<>', LIKE, IN, BETWEEN, AND/OR/NOT) " +
+                    "with string/number literals; SQL statements and comments are not allowed.";
+            return null;
+        }
+
         private static OleDbConnection OpenDb(string dblibPath, out string error)
         {
             string conn = ParseDbLibConnection(dblibPath, out error);
@@ -110,6 +140,11 @@ namespace AI.Assistant
                 if (c == null) return "Error: " + err;
                 try
                 {
+                    if (!string.IsNullOrWhiteSpace(where))
+                    {
+                        string guard = WhereGuard(where);
+                        if (guard != null) return guard;
+                    }
                     string sql = "SELECT * FROM [" + table.Replace("]", "]]") + "]"
                         + (string.IsNullOrWhiteSpace(where) ? "" : " WHERE " + where);
                     using (var cmd = new OleDbCommand(sql, c))
@@ -229,6 +264,8 @@ namespace AI.Assistant
         {
             if (string.IsNullOrWhiteSpace(table)) return "Error: table is required.";
             if (string.IsNullOrWhiteSpace(where)) return "Error: where is required (refuse to update the whole table).";
+            string guard = WhereGuard(where);
+            if (guard != null) return guard;
             Dictionary<string, object> values;
             try { values = Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, object>>(setJson ?? "{}"); }
             catch (Exception ex) { return "Error: setJson parse failed: " + ex.Message; }
@@ -276,6 +313,8 @@ namespace AI.Assistant
         {
             if (string.IsNullOrWhiteSpace(table)) return "Error: table is required.";
             if (string.IsNullOrWhiteSpace(where)) return "Error: where is required (refuse to delete the whole table).";
+            string guard = WhereGuard(where);
+            if (guard != null) return guard;
 
             using (OleDbConnection c = OpenDb(dblibPath, out string err))
             {

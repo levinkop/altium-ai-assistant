@@ -238,13 +238,24 @@ namespace AI.Assistant
             var p = _profiles[idx];
             p.Name = _nameBox.Text.Trim();
             if (p.Name.Length == 0) p.Name = "Unnamed";
-            p.Type = _typeBox.SelectedIndex == 1 ? "anthropic" : "openai";
+            p.Type = TypeName(_typeBox.SelectedIndex);
             p.Base = _baseBox.Text.Trim();
             p.Model = _modelBox.Text.Trim();
             p.Key = _keyBox.Text.Trim();
             AgentManager.Instance.SaveProfiles(_profiles);
             DialogResult = true;
             Close();
+        }
+
+        private static string TypeName(int typeIndex)
+        {
+            switch (typeIndex)
+            {
+                case 1: return "anthropic";
+                case 2: return "local";
+                case 3: return "opencode";
+                default: return "openai";
+            }
         }
     }
 }

@@ -77,6 +77,7 @@ namespace AI.Assistant
             if (upper.StartsWith("SOIC") || upper.StartsWith("SOP") || upper.StartsWith("TSSOP") || upper.StartsWith("SSOP"))
             {
                 n = ParseCount(upper) ?? (int)Get(p, "pins", 8);
+                if (n % 2 != 0) { error = "SOIC/SOP/TSSOP/SSOP pin count must be even"; return null; }
                 double pitch = Get(p, "pitch", upper.StartsWith("SOIC") || upper.StartsWith("SOP") ? 1.27 : 0.65);
                 double span = Get(p, "span", 0);
                 if (span <= 0) span = upper.StartsWith("SOIC") ? 6.0 : 6.4;
