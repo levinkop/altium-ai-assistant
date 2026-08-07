@@ -49,7 +49,7 @@ namespace AI.Assistant
                     bool disposed = false;
                     try
                     {
-                        form.BeginInvoke((Action)(() =>
+                        IAsyncResult ar = form.BeginInvoke((Action)(() =>
                         {
                             try { result = work(); }
                             catch (Exception ex) { error = Unwrap(ex); }
@@ -58,13 +58,15 @@ namespace AI.Assistant
 
                         if (!done.Wait(timeoutMs))
                         {
+                            // Timeout: the still-pending delegate may Set `done` later, so we
+                            // deliberately do NOT dispose it — disposing would raise
+                            // ObjectDisposedException on the UI thread.
                             try { form.EndInvoke(ar); } catch (Exception ex) { Catch.Log(ex); }
                             return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms");
+                        }
 
                         // Success: the delegate has completed and will not touch `done`
-                        // again, so disposing now is safe. On timeout we deliberately do
-                        // NOT dispose — the still-pending delegate may Set it later and
-                        // disposing would raise ObjectDisposedException on the UI thread.
+                        // again, so disposing now is safe.
                         disposed = true;
                         done.Dispose();
                     }

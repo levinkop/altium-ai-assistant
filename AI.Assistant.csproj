@@ -37,7 +37,7 @@
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
-    <ExtensionDeployDir>C:\ProgramData\Altium\AD21-AMF-Rezonit {BD235F88-4B99-480F-B98E-5C385B21F8B7}\Extensions\AI.Assistant</ExtensionDeployDir>
+    <ExtensionDeployDir>C:\ProgramData\Altium\Altium Designer {B6BF6A49-7A9A-4510-AB02-E3FB459CF6A2}\Extensions\AI Assistant</ExtensionDeployDir>
     <!-- Folder with the Altium Designer .NET SDK assemblies. Override with -p:AltiumSDKPath=... -->
     <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">C:\Program Files\Altium\AD21\System</AltiumSDKPath>
   </PropertyGroup>

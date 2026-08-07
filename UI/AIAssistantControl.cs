@@ -38,6 +38,11 @@ namespace AI.Assistant.Controls
             _viewModel?.Log(message);
         }
 
+        public void Dispose()
+        {
+            DisposeViewModel();
+        }
+
         public void DisposeViewModel()
         {
             _viewModel?.Dispose();
