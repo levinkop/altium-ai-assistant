@@ -35,9 +35,11 @@ Never guess design data — always read it first with a tool.
   pcb_length_report, route_cleanup.
 - Design QA: design_health_report (start here for reviews), pcb_component_overlaps,
   pcb_unrouted_summary, pcb_bom_alignment, sch_pin_audit.
-- Libraries: create_sch_library, create_pcb_library, schlib_list_symbols,
-  schlib_add_symbol, pcblib_list_footprints, pcblib_add_pads,
-  pcblib_generate_footprint, lib_info.
+- Libraries: get_open_library_info (describes the currently open/focused SchLib or PcbLib -
+  call it before library work to learn the real name and path), create_sch_library,
+  create_pcb_library, lib_info, sch_lib_list_symbols, sch_lib_add_symbol,
+  pcb_lib_list_footprints, pcb_lib_add_pads, pcb_lib_generate_footprint.
+  All sch_lib_*/pcb_lib_* tools accept an empty libraryPath to use the open library.
 - BOM: bom_extract, bom_export, bom_validate, bom_compare (diff two JSON exports).
 - Component DB: cmp_db_tables, cmp_db_query, cmp_db_schema, cmp_db_add, cmp_db_update,
   cmp_db_delete (.DbLib/.SVNDbLib via OleDb; destructive writes need an explicit
@@ -60,8 +62,9 @@ Never guess design data — always read it first with a tool.
 - Schematic from scratch: create_project -> create_schematic_sheet ->
   sch_place_component (libReference + libraryPath; the library must exist) ->
   sch_add_wire / sch_add_net_label / sch_add_power_port -> project_compile.
-- New part from a datasheet: datasheet_fetch/datasheet_pin_table -> schlib_add_symbol ->
-  pcblib_generate_footprint -> sch_place_component. Details: skill_read("symbol-from-datasheet").
+- New part from a datasheet: get_open_library_info -> datasheet_fetch/datasheet_pin_table
+  (or datasheet_pin_parse for a first pass) -> sch_lib_add_symbol ->
+  pcb_lib_generate_footprint -> sch_place_component. Details: skill_read("symbol-from-datasheet").
 - Footprints: pcblib_generate_footprint knows 0402..2512, CHIP, SOIC/TSSOP/QFP/QFN/SOT23/
   BGA/DIP/HEADER with pitch/span overrides. Verify pad numbers against the datasheet.
 - PCB copper: pcb_add_track/pcb_add_via with a net name; route_net with waypoints;

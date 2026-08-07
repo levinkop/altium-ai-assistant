@@ -6,7 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
 using AI.Assistant.Controls.ViewModels;
 
 namespace AI.Assistant.Controls.Behaviors
@@ -290,9 +289,12 @@ namespace AI.Assistant.Controls.Behaviors
     }
 
     /// <summary>
-    /// Scales a TextBlock's FontSize down proportionally to its current width so the text
-    /// always fits the panel and never shrinks below a readable minimum. Used for the hero
-    /// title which otherwise becomes invisible when the panel is narrow.
+    /// Scales a TextBlock's FontSize proportionally to the available width so the title
+    /// shrinks when the panel is resized narrower and never exceeds its base size. The
+    /// scale reference is <see cref="ReferenceWidthProperty"/> - the design slot width at
+    /// which the font equals <see cref="BaseFontSizeProperty"/>; below it the font scales
+    /// down, floored at <see cref="MinFontSizeProperty"/>. Used for the hero title which
+    /// otherwise overflows the panel when it is narrow.
     /// </summary>
     public static class FitTitle
     {
@@ -311,6 +313,11 @@ namespace AI.Assistant.Controls.Behaviors
         public static void SetMinFontSize(DependencyObject o, double v) => o.SetValue(MinFontSizeProperty, v);
         public static double GetMinFontSize(DependencyObject o) => (double)o.GetValue(MinFontSizeProperty);
 
+        public static readonly DependencyProperty ReferenceWidthProperty = DependencyProperty.RegisterAttached(
+            "ReferenceWidth", typeof(double), typeof(FitTitle), new PropertyMetadata(600.0));
+        public static void SetReferenceWidth(DependencyObject o, double v) => o.SetValue(ReferenceWidthProperty, v);
+        public static double GetReferenceWidth(DependencyObject o) => (double)o.GetValue(ReferenceWidthProperty);
+
         private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is TextBlock tb)
@@ -323,18 +330,22 @@ namespace AI.Assistant.Controls.Behaviors
         private static void OnSizeChanged(object sender, SizeChangedEventArgs e)
         {
             var tb = (TextBlock)sender;
-            double width = tb.ActualWidth;
-            if (width <= 0 || string.IsNullOrEmpty(tb.Text)) return;
+            if (string.IsNullOrEmpty(tb.Text)) return;
+
+            // Use the parent's width (the actual layout slot) rather than the TextBlock's
+            // own ActualWidth: when the text is wider than its slot the TextBlock keeps its
+            // natural size and overflows, so its ActualWidth does not track the available
+            // space. The parent StackPanel's width is the real constraint.
+            double width = tb.Parent is FrameworkElement pe && pe.ActualWidth > 0
+                ? pe.ActualWidth : tb.ActualWidth;
+            if (width <= 0) return;
 
             double max = (double)tb.GetValue(BaseFontSizeProperty);
-            var typeface = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);
-            var dpi = VisualTreeHelper.GetDpi(tb);
-            double natural = new FormattedText(tb.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                typeface, max, Brushes.Black, dpi.PixelsPerDip).Width;
-            if (natural <= 0) return;
+            double reference = (double)tb.GetValue(ReferenceWidthProperty);
+            if (reference <= 0) return;
 
-            double scale = Math.Min(1.0, width / natural);
-            double size = Math.Max((double)tb.GetValue(MinFontSizeProperty), max * scale);
+            double size = max * Math.Min(1.0, width / reference);
+            size = Math.Max((double)tb.GetValue(MinFontSizeProperty), size);
             size = Math.Round(size, 1);
             if (Math.Abs(size - tb.FontSize) > 0.05)
                 tb.FontSize = size;

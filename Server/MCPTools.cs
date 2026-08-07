@@ -12,6 +12,13 @@ namespace AI.Assistant
         public JObject InputSchema { get; set; }
         public Func<Dictionary<string, object>, ToolResult> Handler { get; set; }
 
+        /// <summary>
+        /// In-panel agent result budget (characters). Tools that return large payloads
+        /// (PDF pages, pin tables) can raise it so the model still sees the data.
+        /// Defaults to the engine's global cap (4000).
+        /// </summary>
+        public int? MaxResultChars { get; set; }
+
         /// <summary>MCP tool annotations (readOnlyHint / destructiveHint) inferred from the name.</summary>
         public JObject Annotations
         {

@@ -11,6 +11,7 @@ namespace AI.Assistant
     public static class ServerLog
     {
         private static readonly object Sync = new object();
+        private static readonly System.Text.UTF8Encoding Utf8 = new System.Text.UTF8Encoding(true); // with BOM so editors/IDEs decode it as UTF-8
 
         /// <summary>Appends a message to the plugin log file. Never throws.</summary>
         public static void Write(string message)
@@ -20,7 +21,7 @@ namespace AI.Assistant
                 try
                 {
                     File.AppendAllText(MCPSettings.LogPath,
-                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}" + Environment.NewLine);
+                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}" + Environment.NewLine, Utf8);
                 }
                 catch (Exception ex) { Catch.Log(ex); }
             }

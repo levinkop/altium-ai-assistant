@@ -59,7 +59,8 @@
     </ControlTemplate>
 
     <!-- Microphone toggle for voice input: dim normally, red while listening,
-         hidden when no speech recognizer is installed. -->
+         half-transparent with an explanatory tooltip when no speech recognizer
+         is installed (button stays visible so the feature is discoverable). -->
     <Style x:Key="MicButtonStyle" TargetType="{x:Type Button}">
       <Setter Property="Template" Value="{StaticResource PlainButtonTemplate}" />
       <Setter Property="Background" Value="Transparent" />
@@ -71,15 +72,51 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="ToolTip" Value="Start voice input" />
       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsVoiceSupported}" Value="False">
+          <Setter Property="Opacity" Value="0.4" />
+          <Setter Property="ToolTip" Value="Voice input unavailable (no speech recognizer installed)" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding IsListening}" Value="True">
           <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
           <Setter Property="ToolTip" Value="Stop voice input" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding IsVoiceSupported}" Value="False">
-          <Setter Property="Visibility" Value="Collapsed" />
+          <DataTrigger.EnterActions>
+            <BeginStoryboard x:Name="MicPulse">
+              <Storyboard>
+                <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                 From="1" To="0.4" Duration="0:0:0.7"
+                                 AutoReverse="True" RepeatBehavior="Forever" />
+              </Storyboard>
+            </BeginStoryboard>
+          </DataTrigger.EnterActions>
+          <DataTrigger.ExitActions>
+            <StopStoryboard BeginStoryboardName="MicPulse" />
+          </DataTrigger.ExitActions>
         </DataTrigger>
       </Style.Triggers>
     </Style>
+
+    <!-- "Listening" indicator: red pulsing dot + label shown next to the mic
+         button while voice input is active. -->
+    <ControlTemplate x:Key="ListeningIndicatorTemplate" TargetType="{x:Type ContentControl}">
+      <StackPanel Orientation="Horizontal">
+        <Ellipse Width="8" Height="8" Fill="{StaticResource ErrorBrush}"
+                 VerticalAlignment="Center" Margin="0,0,6,0">
+          <Ellipse.Triggers>
+            <EventTrigger RoutedEvent="Ellipse.Loaded">
+              <BeginStoryboard>
+                <Storyboard>
+                  <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                   From="1" To="0.2" Duration="0:0:0.6"
+                                   AutoReverse="True" RepeatBehavior="Forever" />
+                </Storyboard>
+              </BeginStoryboard>
+            </EventTrigger>
+          </Ellipse.Triggers>
+        </Ellipse>
+        <TextBlock Text="Listening&#x2026;" Foreground="{StaticResource ErrorBrush}"
+                   FontFamily="Consolas" FontSize="10" VerticalAlignment="Center" />
+      </StackPanel>
+    </ControlTemplate>
 
     <!-- Model/agent selector button: no pill background, gray fill only on hover. -->
     <ControlTemplate x:Key="AgentButtonTemplate" TargetType="{x:Type Button}">
@@ -409,8 +446,9 @@
                   VerticalAlignment="Center" HorizontalAlignment="Stretch">
         <TextBlock Text="AI Assistant" Foreground="{StaticResource TitleGradientBrush}"
                    FontFamily="Corbel" FontSize="80" FontWeight="Bold" Opacity="0.35"
-                   HorizontalAlignment="Center" Margin="0,0,0,6"
-                   beh:FitTitle.Enabled="True" beh:FitTitle.BaseFontSize="80" beh:FitTitle.MinFontSize="24" />
+                   HorizontalAlignment="Stretch" TextAlignment="Center" Margin="0,0,0,6"
+                   beh:FitTitle.Enabled="True" beh:FitTitle.BaseFontSize="80"
+                   beh:FitTitle.MinFontSize="24" beh:FitTitle.ReferenceWidth="600" />
         <Grid MaxWidth="600" Height="36">
           <Border Background="{StaticResource InputBgBrush}"
                   BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
@@ -444,10 +482,15 @@
                          Foreground="{StaticResource PlaceholderBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
                          HorizontalAlignment="Left" IsHitTestVisible="False" />
-              <Button Grid.Column="2" Content="&#xE720;"
-                      Command="{Binding ToggleVoiceCommand}"
-                      Style="{StaticResource MicButtonStyle}"
-                      Margin="0,0,10,0" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <ContentControl Template="{StaticResource ListeningIndicatorTemplate}"
+                                 Visibility="{Binding IsListening, Converter={StaticResource BoolToVis}}"
+                                 VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button Content="&#xE720;"
+                        Command="{Binding ToggleVoiceCommand}"
+                        Style="{StaticResource MicButtonStyle}"
+                        Margin="0,0,10,0" />
+              </StackPanel>
             </Grid>
           </Border>
         </Grid>
@@ -511,9 +554,14 @@
                          Foreground="{StaticResource PlaceholderBrush}"
                          FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
                          HorizontalAlignment="Left" IsHitTestVisible="False" />
-              <Button Grid.Column="2" Content="&#xE720;"
-                      Command="{Binding ToggleVoiceCommand}"
-                      Style="{StaticResource MicButtonStyle}" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <ContentControl Template="{StaticResource ListeningIndicatorTemplate}"
+                                 Visibility="{Binding IsListening, Converter={StaticResource BoolToVis}}"
+                                 VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button Content="&#xE720;"
+                        Command="{Binding ToggleVoiceCommand}"
+                        Style="{StaticResource MicButtonStyle}" />
+              </StackPanel>
               <Button Grid.Column="3" Content="&#x25A0;" Command="{Binding StopCommand}"
                       Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                       Foreground="#C8C8C8" Background="Transparent"

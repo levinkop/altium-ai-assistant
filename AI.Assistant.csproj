@@ -109,6 +109,7 @@
     <Compile Include="Altium\AltiumHelper.CmpDb.cs" />
     <Compile Include="Altium\AltiumHelper.Docs.cs" />
     <Compile Include="Altium\AltiumHelper.Web.cs" />
+    <Compile Include="Altium\AltiumHelper.Datasheet.cs" />
     <Compile Include="Altium\PdfTextExtractor.cs" />
     <Compile Include="Altium\AltiumDocs.cs" />
     <Compile Include="Altium\SdkInvoker.cs" />

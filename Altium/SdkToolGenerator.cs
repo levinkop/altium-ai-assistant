@@ -15,7 +15,7 @@ namespace AI.Assistant
     /// </summary>
     public static partial class SdkToolGenerator
     {
-        private const int MaxParameters = 8;
+        private const int MaxParameters = 12;
 
         private static readonly HashSet<Type> SimpleTypes = new HashSet<Type>
         {
@@ -67,6 +67,18 @@ namespace AI.Assistant
 
         static partial void AddToolHints(Dictionary<string, string> hints);
 
+        /// <summary>Tools whose results routinely exceed the engine's 4000-char cap; raise the agent budget.</summary>
+        private static readonly Dictionary<string, int> LargeResultTools = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["PdfRead"] = 20000,
+            ["DatasheetFetch"] = 20000,
+            ["DatasheetPinTable"] = 16000,
+            ["DatasheetPinParse"] = 16000,
+            ["DocsCrawl"] = 20000,
+            ["DocsAsk"] = 16000,
+            ["WebFetch"] = 16000
+        };
+
         private static readonly Dictionary<string, string> Categories = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["SchLib"] = "Libraries",
@@ -117,6 +129,7 @@ namespace AI.Assistant
                     Description = BuildDescription(m, ps),
                     Category = ResolveCategory(m.Name),
                     InputSchema = BuildSchema(ps),
+                    MaxResultChars = LargeResultTools.TryGetValue(m.Name, out int budget) ? budget : (int?)null,
                     Handler = (args) => ToolResult.From(InvokeHelper(m, ps, args))
                 });
             }
@@ -150,6 +163,10 @@ namespace AI.Assistant
                 {
                     callArgs.Add(p.DefaultValue);
                 }
+                else if (IsOptional(p))
+                {
+                    callArgs.Add(p.ParameterType == typeof(string) ? "" : null);
+                }
                 else
                 {
                     return "Error: missing required argument '" + p.Name + "' for " + m.Name;
@@ -173,7 +190,7 @@ namespace AI.Assistant
             string baseText = Hints.TryGetValue(m.Name, out string hint) ? hint : "Altium.SDK helper.";
             string args = ps.Length == 0
                 ? "No arguments."
-                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + JsonTypeName(p.ParameterType) + (p.HasDefaultValue ? ", optional, default " + (p.DefaultValue ?? "null") : "") + ")"));
+                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + JsonTypeName(p.ParameterType) + (IsOptional(p) ? ", optional, default " + (p.DefaultValue ?? "null") : "") + ")"));
             return $"{baseText} Calls {m.DeclaringType.Name}.{m.Name}(). {args}";
         }
 
@@ -186,9 +203,9 @@ namespace AI.Assistant
                 props[p.Name] = new JObject
                 {
                     ["type"] = JsonTypeName(p.ParameterType),
-                    ["description"] = p.Name + (p.HasDefaultValue ? " (optional, default " + (p.DefaultValue ?? "null") + ")" : "")
+                    ["description"] = p.Name + (IsOptional(p) ? " (optional, default " + (p.DefaultValue ?? "null") + ")" : "")
                 };
-                if (!p.HasDefaultValue)
+                if (!IsOptional(p))
                     required.Add(p.Name);
             }
             return new JObject
@@ -197,6 +214,11 @@ namespace AI.Assistant
                 ["properties"] = props,
                 ["required"] = required
             };
+        }
+
+        private static bool IsOptional(ParameterInfo p)
+        {
+            return p.HasDefaultValue || p.IsDefined(typeof(System.Runtime.InteropServices.OptionalAttribute), false);
         }
 
         private static bool IsSimple(Type t)

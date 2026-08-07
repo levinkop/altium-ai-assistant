@@ -164,10 +164,12 @@ dotnet build "AI.Assistant.sln"
   to it are truly version-neutral. `Altium.Dxp.*` differ (unsigned in AD17, strong-named in
   AD18+) - this is why the compiled binary is per-version even though the source is shared.
 - Schematic-library tools (`sch_lib_*`, `create_sch_library`, `place_schematic_component`,
-  schematic component list/count/highlight) were **removed** (Sep 2026): they depend on the
-  `Rt_Schematic`/`RT_Workspace` object model that exists only in AD21+'s `Altium.Edp.Interfaces`.
-  Altium 17 has no such API. Schematic access is still possible through `sdk_invoke`
-  (reflection-based) for external MCP clients; the in-panel agent only sees the dedicated tools.
+  schematic component list/count/highlight) work through the version-neutral `SCH`/`ISch_*`
+  object model in `Altium.SDK.Interfaces` (verified against the AD17 SDK) and are available in
+  every Altium version. All `sch_lib_*`/`pcb_lib_*` tools accept an empty `libraryPath` to act
+  on the currently open/focused library document; `get_open_library_info` reports the open
+  library's name and path. Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and
+  `Altium.Edp.*` unless you guard them per version.
 - When adding new Altium code: use types from `PCB`/`SCH`/`EDP` namespaces that live in
   `Altium.SDK.Interfaces` (verify against the AD17 SDK - `-p:AltiumSDKPath=...AD17\System`).
   Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and `Altium.Edp.*` unless you

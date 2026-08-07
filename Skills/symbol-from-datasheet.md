@@ -8,12 +8,16 @@ The user asks to add a real part (IC, connector, module) to the design from a da
 ## Steps
 1. Get the datasheet: `datasheet_fetch(url_or_path)` — downloads/caches the PDF and confirms page count.
    If the user gave only a part number, find the PDF first: `web_search("<MPN> datasheet pdf")`.
-2. Extract pins: `datasheet_pin_table(url_or_path)` — returns the pin-table pages.
-   Build the pins JSON yourself: `[{"designator":"1","name":"VDD","electrical":"power|input|output|io|passive","side":"left|right"}]`.
-   Put power/inputs on the left, outputs on the right. Never invent pins — use only the datasheet text.
-3. Create the symbol: `schlib_add_symbol(libraryPath, name, pins, description)`.
-   Ask the user for the target .SchLib if unknown (or create one: `create_sch_library`).
-4. Generate the footprint: `pcblib_generate_footprint(libraryPath, name, package, params)`.
+2. Extract pins: `datasheet_pin_parse(url_or_path)` — machine-readable first pass
+   `[{"designator","name","type"}]` (skips the table of contents automatically). Then run
+   `datasheet_pin_table(url_or_path)` and VERIFY the parsed rows against the raw table text.
+   Never invent pins — use only the datasheet text.
+3. Create the symbol: `sch_lib_add_symbol(libraryPath, name, pins, description, designator, comment, footprint, pcbLibPath, replace)`.
+   pins = `[{"designator":"1","name":"VDD","electrical":"power|input|output|io|passive","side":"left|right|top|bottom"}]`.
+   Learn the real library name/path first: `get_open_library_info` (the open library) or
+   `get_project_documents`. Ask the user for the target .SchLib if unknown (or create one: `create_sch_library`).
+   If a placeholder symbol already exists, upgrade it with `sch_lib_apply_pin_data(libraryPath, name, pins, ...)`.
+4. Generate the footprint: `pcb_lib_generate_footprint(libraryPath, name, package, params)`.
    Take package + pitch + span from the datasheet's package drawing (e.g. TSSOP-20, pitch 0.65, span 6.4).
    Verify against the datasheet mechanical table before saving.
 5. Link them: place the symbol on a sheet (`sch_place_component`) and set the footprint via
@@ -21,6 +25,13 @@ The user asks to add a real part (IC, connector, module) to the design from a da
 6. Wire the essentials from the "Typical Application" circuit: decoupling capacitors
    (`sch_place_component` + `sch_add_power_port` for rails), pull-ups, crystal/RC if present.
 7. Verify: `sch_get_component(designator)` — pins and parameters are as intended.
+
+## Fast path
+For a well-formed datasheet with a standard package, prefer the one-call tool:
+`create_symbol_from_datasheet(url_or_path, symbolName, schLibrary, designator, comment,
+pcbLibrary, footprintName, package)` — parses the pins, adds the symbol and generates+links
+the footprint in one step. Still verify the pin table afterwards with `sch_lib_list_symbols`
+/ opening the library.
 
 ## Rules
 - Ask before writing into an existing user library; never modify vendor libraries silently.

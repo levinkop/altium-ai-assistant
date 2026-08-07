@@ -49,19 +49,35 @@ namespace AI.Assistant
 
         /// <summary>
         /// Keeps the conversation within a sane size: tool results older than the last
-        /// 8 messages are compacted to a short stub (the full data was already used).
+        /// few messages are compacted to a short stub (the full data was already used).
+        /// Results that still look like pin-table data (datasheet_datasheet_pin_parse /
+        /// datasheet_pin_table) are preserved for longer - the model needs them until it
+        /// has built the symbol.
         /// </summary>
         private static void CompactMessages(List<ChatMessage> messages)
         {
-            const int keepRecent = 8;
-            const int stubLen = 400;
+            const int keepRecent = 12;
+            const int keepPinResults = 24;
+            const int stubLen = 800;
             int toolCount = 0;
+            int pinCount = 0;
             for (int i = messages.Count - 1; i >= 0; i--)
             {
                 if (messages[i].Role != "tool") continue;
                 toolCount++;
-                if (toolCount <= keepRecent) continue;
                 string c = messages[i].Content;
+                bool isPinData = !string.IsNullOrEmpty(c) &&
+                    (c.IndexOf("\"designator\"", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     c.IndexOf("pin", StringComparison.OrdinalIgnoreCase) >= 0 && c.Length > 2000);
+                if (isPinData)
+                {
+                    pinCount++;
+                    if (pinCount <= keepPinResults) continue;
+                }
+                else if (toolCount <= keepRecent)
+                {
+                    continue;
+                }
                 if (!string.IsNullOrEmpty(c) && c.Length > stubLen)
                     messages[i].Content = c.Substring(0, stubLen) + "... (compacted)";
             }
@@ -183,9 +199,10 @@ namespace AI.Assistant
                         await output(AgentOutput.Step + call.FunctionName + "(" + args + ")");
 
                         ToolResult toolResult;
+                        MCPTool tool = null;
                         try
                         {
-                            var tool = MCPToolRegistry.GetTool(call.FunctionName);
+                            tool = MCPToolRegistry.GetTool(call.FunctionName);
                             if (tool == null)
                                 toolResult = ToolResult.Failure("unknown tool '" + call.FunctionName + "'");
                             else
@@ -197,7 +214,10 @@ namespace AI.Assistant
                         }
 
                         string resultText = toolResult.ToString();
-                        resultText = LLMClient.Truncate(resultText, MaxToolResultChars);
+                        int cap = MaxToolResultChars;
+                        if (tool != null && tool.MaxResultChars.HasValue)
+                            cap = Math.Max(cap, tool.MaxResultChars.Value);
+                        resultText = LLMClient.Truncate(resultText, cap);
                         if (resultText.Length > 0)
                         {
                             string oneLine = resultText.Replace("\r\n", " ").Replace("\n", " ");
