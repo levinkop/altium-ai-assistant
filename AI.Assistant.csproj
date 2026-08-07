@@ -44,20 +44,21 @@
   <ItemGroup>
     <Reference Include="Altium.SDK.Interfaces">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>$(AltiumSDKPath)\Altium.SDK.Interfaces.dll</HintPath>
+      <HintPath>SDK\Altium.SDK.Interfaces.dll</HintPath>
       <Private>False</Private>
-      <!-- 'SDKInterfaces' alias lets code disambiguate PCB.TObjectSet, which is also
-           declared by Altium.Edp.Classes with the same full name. -->
+      <!-- 'global,SDKInterfaces' exposes the SDK types both in the global namespace
+           (using PCB;) and under the SDKInterfaces alias (SDKInterfaces::PCB.TObjectSet
+           to disambiguate from Altium.Edp.Classes, which declares the same full name). -->
       <Aliases>global,SDKInterfaces</Aliases>
     </Reference>
     <Reference Include="Altium.Dxp.Classes">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Classes.dll</HintPath>
+      <HintPath>SDK\Altium.Dxp.Classes.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Altium.Dxp.Interfaces">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll</HintPath>
+      <HintPath>SDK\Altium.Dxp.Interfaces.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
