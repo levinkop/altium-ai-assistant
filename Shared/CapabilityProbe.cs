@@ -70,7 +70,7 @@ namespace AI.Assistant
                     if (string.Equals(asm.GetName().Name, name, StringComparison.OrdinalIgnoreCase))
                         return true;
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return false;
         }
 
@@ -81,10 +81,10 @@ namespace AI.Assistant
                 if (Type.GetType(fullName, false) != null) return true;
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {
-                    try { if (asm.GetType(fullName, false) != null) return true; } catch { }
+                    try { if (asm.GetType(fullName, false) != null) return true; } catch (Exception ex) { Catch.Log(ex); }
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return false;
         }
 
@@ -101,13 +101,13 @@ namespace AI.Assistant
                     if (!string.IsNullOrEmpty(f)) return f;
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             try
             {
                 string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileVersionInfo.FileVersion;
                 if (!string.IsNullOrEmpty(exe)) return exe;
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return "unknown";
         }
     }

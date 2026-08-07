@@ -140,6 +140,7 @@ namespace AI.Assistant
             for (int i = 0; i < pageTexts.Count; i++)
             {
                 string t = pageTexts[i];
+                if (IsTocPage(t)) continue;
                 int score = 0;
                 foreach (string kw in new[] { "pin description", "pin configuration", "pinout", "pin assignment", "terminal description", "pin function", "pin name", "pad description" })
                     if (t.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0) score += 3;
@@ -154,7 +155,7 @@ namespace AI.Assistant
             string joined = string.Join("\n\n", pinPages);
             if (joined.Length > 16000) joined = joined.Substring(0, 16000) + "\n... (truncated)";
             return "PIN TABLE PAGES of " + Path.GetFileName(path) + ":\n\n" + joined
-                + "\n\nExtract the pins as JSON [{\"designator\":\"1\",\"name\":\"VCC\",\"electrical\":\"power|input|output|io|passive\",\"side\":\"left|right\"}] and pass them to schlib_add_symbol.";
+                + "\n\nExtract the pins as JSON [{\"designator\":\"1\",\"name\":\"VCC\",\"electrical\":\"power|input|output|io|passive\",\"side\":\"left|right\"}] and pass them to sch_lib_add_symbol.";
         }
 
         /// <summary>
@@ -172,10 +173,28 @@ namespace AI.Assistant
             var pageTexts = PdfExtractPages(path, out string pdfErr);
             if (pageTexts == null) return pdfErr;
 
+            var rows = ExtractPinRows(pageTexts, maxPages);
+
+            return DesignJson.ToJson(new Dictionary<string, object>
+            {
+                ["source"] = Path.GetFileName(path),
+                ["pins"] = rows,
+                ["count"] = rows.Count,
+                ["note"] = "Heuristic extraction - verify names and electrical types against the datasheet before building a symbol."
+            });
+        }
+
+        /// <summary>
+        /// Scans the pin-table pages of a PDF (skipping TOC/front matter) and returns pin
+        /// rows (designator/name/type, mapped to Altium electrical types) in numeric order.
+        /// </summary>
+        private static List<Dictionary<string, object>> ExtractPinRows(List<string> pageTexts, int maxPages)
+        {
             var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             int pinPagesSeen = 0;
             foreach (string t in pageTexts)
             {
+                if (IsTocPage(t)) continue;
                 int score = 0;
                 foreach (string kw in new[] { "pin description", "pin configuration", "pinout", "pin assignment", "terminal description", "pin function", "pin name", "pad description" })
                     if (t.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0) score += 3;
@@ -185,13 +204,10 @@ namespace AI.Assistant
 
                 foreach (string line in t.Split('\n'))
                 {
-                    var m = Regex.Match(line, @"^\s*(\d{1,3})\s+([A-Za-z_][A-Za-z0-9_\-/]*)(?:\s+(.+))?$");
-                    if (!m.Success) continue;
-                    string num = m.Groups[1].Value;
-                    string name = m.Groups[2].Value;
-                    if (name.Equals("pin", StringComparison.OrdinalIgnoreCase) || name.Equals("no", StringComparison.OrdinalIgnoreCase)) continue;
+                    string num, name, type;
+                    if (!TryParsePinRow(line, out num, out name, out type)) continue;
                     if (!seen.ContainsKey(num))
-                        seen[num] = name + (m.Groups[3].Success ? "|" + m.Groups[3].Value.Trim() : "");
+                        seen[num] = name + (type.Length > 0 ? "|" + MapPinType(type) : "");
                 }
                 if (pinPagesSeen >= maxPages) break;
                 if (seen.Count >= 500) break;
@@ -201,21 +217,151 @@ namespace AI.Assistant
             foreach (var kvp in seen.OrderBy(k => ParseInt(k.Key)).Take(200))
             {
                 string[] parts = kvp.Value.Split('|');
+                string mapped = parts.Length > 1 ? parts[1] : "";
                 rows.Add(new Dictionary<string, object>
                 {
                     ["designator"] = kvp.Key,
                     ["name"] = parts[0],
-                    ["type"] = parts.Length > 1 ? parts[1] : ""
+                    ["type"] = mapped,
+                    ["electrical"] = mapped
                 });
             }
+            return rows;
+        }
 
-            return DesignJson.ToJson(new Dictionary<string, object>
+        /// <summary>
+        /// True for pages that look like a table of contents or an index (a "contents"/
+        /// "index" heading combined with bare page numbers, or many dotted-leader lines
+        /// ending in a page number). The pin scanners must skip these so TOC entries are
+        /// not mistaken for pin rows.
+        /// </summary>
+        private static bool IsTocPage(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            string head = text.Length > 200 ? text.Substring(0, 200) : text;
+            bool explicitHeading = Regex.IsMatch(head, @"\b(table\s+of\s+)?contents\b|\bindex\b", RegexOptions.IgnoreCase);
+            int leaderLines = 0;
+            int numberedEntryLines = 0;
+            int bareNumberLines = 0;
+            foreach (string raw in text.Replace("\r\n", "\n").Split('\n'))
             {
-                ["source"] = Path.GetFileName(path),
-                ["pins"] = rows,
-                ["count"] = rows.Count,
-                ["note"] = "Heuristic extraction - verify names and electrical types against the datasheet before building a symbol."
-            });
+                string l = raw.Trim();
+                // Dotted leaders ending in a page number. PDF extraction often splits
+                // the dots with spaces (". . . . 42"), so tolerate optional spaces.
+                if (Regex.IsMatch(l, @".{3,}(?:\.\s*){2,}\.?\s*\d{1,3}\s*$")) leaderLines++;
+                // "4 Pinouts and pin description ... 42": a numbered title made of words
+                // followed by a trailing page number. Deliberately requires the title to
+                // contain letters only (no digits) so multi-package pin rows like
+                // "49 A2 76 109 A14 137" are not counted.
+                else if (Regex.IsMatch(l, @"^\d{1,3}\s+[A-Za-z][A-Za-z ]{3,}\s*\.?\s*\d{1,3}\s*$")) numberedEntryLines++;
+                else if (Regex.IsMatch(l, @"^\d{1,3}\s*$") && l.Length <= 4) bareNumberLines++;
+            }
+            bool manyLeaders = leaderLines >= 6;
+            bool manyEntries = numberedEntryLines >= 10;
+            bool headingWithNumbers = explicitHeading && (leaderLines >= 2 || numberedEntryLines >= 3 || bareNumberLines >= 4);
+            return manyLeaders || manyEntries || headingWithNumbers;
+        }
+
+        private static readonly string[] PinRowStopwords =
+        {
+            "pin", "no", "number", "name", "description", "type", "signal", "function",
+            "designator", "symbol", "package", "part", "table", "output", "input"
+        };
+
+        /// <summary>
+        /// Recognizes a datasheet pin-table row: "&lt;number&gt; &lt;NAME&gt; [&lt;type&gt;] ..."
+        /// (1-3 digit pin number, an alphabetic pin name, then an optional short type
+        /// token). Rejects headers, separators, bare numbers (page/column numbers) and
+        /// TOC-style entries.
+        /// </summary>
+        private static bool TryParsePinRow(string line, out string number, out string name, out string type)
+        {
+            number = null;
+            name = null;
+            type = "";
+            string l = line.Trim();
+            if (l.Length == 0) return false;
+            if (Regex.IsMatch(l, @"^[-=_.\s]+$")) return false;
+
+            var m = Regex.Match(l, @"^(\d{1,3})\s+([A-Za-z][A-Za-z0-9_\-/]{0,20})(?:\s+(.+))?$");
+            if (!m.Success) return false;
+            string nm = m.Groups[2].Value;
+            if (PinRowStopwords.Contains(nm, StringComparer.OrdinalIgnoreCase)) return false;
+
+            string rest = m.Groups[3].Success ? m.Groups[3].Value.Trim() : "";
+            string firstRest = rest.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            if (firstRest.Length >= 1 && firstRest.Length <= 8 &&
+                Regex.IsMatch(firstRest, @"^[A-Za-z][A-Za-z0-9_/]*$"))
+            {
+                // A lowercase word right after the name marks a title-like line
+                // (e.g. "4 Pinouts AND pin description"), not a pin-table row.
+                if (firstRest == firstRest.ToLowerInvariant()) return false;
+                type = firstRest;
+            }
+
+            number = m.Groups[1].Value;
+            name = nm;
+            return true;
+        }
+
+        /// <summary>
+        /// Maps a datasheet pin-table type token to an Altium electrical type used by
+        /// sch_lib_add_symbol (power|input|output|io|passive|open_collector|...).
+        /// </summary>
+        private static string MapPinType(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return "";
+            string t = token.Trim().ToUpperInvariant();
+            if (t == "P" || t == "PWR" || t == "PWRIN" || t == "VCC" || t == "VDD" || t == "VBAT" ||
+                t == "VDDIO" || t == "VCCA" || t == "AVCC" || t.StartsWith("VDD") || t.StartsWith("VCC"))
+                return "power";
+            if (t == "GND" || t == "VSS" || t == "VEE" || t == "AGND") return "power";
+            if (t == "I" || t == "IN" || t == "INPUT" || t == "A" || t == "AN" || t == "ANLG" || t == "AI" || t == "D" || t == "DI")
+                return "input";
+            if (t == "O" || t == "OUT" || t == "OUTPUT" || t == "DO" || t == "AO" || t == "DA")
+                return "output";
+            if (t == "IO" || t == "I/O" || t == "BIDIR" || t == "BIDI" || t == "B" || t == "INOUT" || t == "DIO")
+                return "io";
+            if (t == "NC") return "passive";
+            if (t == "OD" || t == "OC" || t == "OPENCOLLECTOR" || t == "OPEN") return "open_collector";
+            if (t == "OE" || t == "OPENEMITTER") return "open_emitter";
+            if (t == "HIZ" || t == "TRI") return "hiz";
+            return t.ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Reads any PDF file (local path or http URL) and returns its text page by
+        /// page. Optional fromPage/toPage select a page range; maxChars caps the
+        /// response. General-purpose: datasheets, manuals, application notes, reports.
+        /// </summary>
+        public static string PdfRead(string urlOrPath, int fromPage = 1, int toPage = 0, int maxChars = 12000)
+        {
+            string path;
+            string err;
+            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+
+            var pageTexts = PdfExtractPages(path, out string pdfErr);
+            if (pageTexts == null) return pdfErr;
+
+            int pages = pageTexts.Count;
+            if (fromPage < 1) fromPage = 1;
+            if (toPage <= 0 || toPage > pages) toPage = pages;
+            if (fromPage > toPage)
+                return "Error: fromPage (" + fromPage + ") is after toPage (" + toPage + ").";
+
+            var sb = new StringBuilder();
+            sb.Append("PDF: ").Append(Path.GetFileName(path)).Append(" (").Append(pages)
+              .Append(" pages, pages ").Append(fromPage).Append("-").Append(toPage).Append(")\n\n");
+            for (int p = fromPage; p <= toPage; p++)
+            {
+                sb.Append("=== PAGE ").Append(p).Append(" ===\n").Append(pageTexts[p - 1]).Append("\n\n");
+                if (sb.Length > maxChars) break;
+            }
+            string result = sb.ToString().TrimEnd();
+            if (result.Length > maxChars)
+                result = result.Substring(0, maxChars)
+                    + "\n... (truncated; read the rest with pdf_read using a narrower fromPage/toPage range)";
+            return result;
         }
 
         private static int ParseInt(string s)
@@ -275,6 +421,17 @@ namespace AI.Assistant
         private static Assembly _pdfAsm;
         private static bool _pdfTried;
 
+        private sealed class PdfPageCacheEntry
+        {
+            public long Length;
+            public DateTime LastWriteUtc;
+            public List<string> Pages;
+        }
+
+        private static readonly Dictionary<string, PdfPageCacheEntry> _pageCache =
+            new Dictionary<string, PdfPageCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        private static readonly object _pageCacheLock = new object();
+
         private static Assembly PdfAssembly()
         {
             if (_pdfTried) return _pdfAsm;
@@ -308,30 +465,74 @@ namespace AI.Assistant
         private static List<string> PdfExtractPages(string path, out string error)
         {
             error = null;
-            Assembly asm = PdfAssembly();
-            if (asm == null) { error = PdfMissing; return null; }
+
             try
             {
-                Type docType = asm.GetType("UglyToad.PdfPig.PdfDocument");
-                MethodInfo open = docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
-                if (open == null) { error = "Error: incompatible PdfPig assembly (no PdfDocument.Open)."; return null; }
-
-                using (IDisposable doc = (IDisposable)open.Invoke(null, new object[] { path }))
+                var fi = new FileInfo(path);
+                lock (_pageCacheLock)
                 {
-                    var texts = new List<string>();
-                    MethodInfo getPages = docType.GetMethod("GetPages", BindingFlags.Public | BindingFlags.Instance);
-                    foreach (object page in (System.Collections.IEnumerable)getPages.Invoke(doc, null))
-                    {
-                        string text = page.GetType().GetProperty("Text")?.GetValue(page, null) as string ?? "";
-                        texts.Add(text);
-                    }
-                    return texts;
+                    if (_pageCache.TryGetValue(path, out PdfPageCacheEntry entry) &&
+                        entry.Length == fi.Length && entry.LastWriteUtc == fi.LastWriteTimeUtc)
+                        return entry.Pages;
                 }
             }
-            catch (Exception ex)
+            catch { }
+
+            List<string> pages = null;
+            Assembly asm = PdfAssembly();
+            if (asm != null)
             {
-                error = "Error: PDF extraction failed: " + ex.Message;
-                return null;
+                try { pages = PdfExtractPagesPdfPig(asm, path); }
+                catch (Exception ex)
+                {
+                    ServerLog.Write("PDF", "PdfPig extraction failed, using built-in parser: " + ex.Message);
+                }
+            }
+
+            if (pages == null)
+            {
+                List<string> builtin;
+                if (PdfTextExtractor.TryExtract(path, out builtin, out error))
+                    pages = builtin;
+                else if (error == null) error = PdfMissing;
+            }
+
+            if (pages != null)
+            {
+                try
+                {
+                    var fi2 = new FileInfo(path);
+                    lock (_pageCacheLock)
+                    {
+                        _pageCache[path] = new PdfPageCacheEntry
+                        {
+                            Length = fi2.Length,
+                            LastWriteUtc = fi2.LastWriteTimeUtc,
+                            Pages = pages
+                        };
+                    }
+                }
+                catch { }
+            }
+            return pages;
+        }
+
+        private static List<string> PdfExtractPagesPdfPig(Assembly asm, string path)
+        {
+            Type docType = asm.GetType("UglyToad.PdfPig.PdfDocument");
+            MethodInfo open = docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
+            if (open == null) throw new InvalidOperationException("incompatible PdfPig assembly (no PdfDocument.Open)");
+
+            using (IDisposable doc = (IDisposable)open.Invoke(null, new object[] { path }))
+            {
+                var texts = new List<string>();
+                MethodInfo getPages = docType.GetMethod("GetPages", BindingFlags.Public | BindingFlags.Instance);
+                foreach (object page in (System.Collections.IEnumerable)getPages.Invoke(doc, null))
+                {
+                    string text = page.GetType().GetProperty("Text")?.GetValue(page, null) as string ?? "";
+                    texts.Add(text);
+                }
+                return texts;
             }
         }
     }

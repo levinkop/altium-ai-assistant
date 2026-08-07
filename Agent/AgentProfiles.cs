@@ -35,9 +35,6 @@ namespace AI.Assistant
 
     public sealed class AgentManager : IAgentProviderSource, IAgentSessionSource
     {
-        private static readonly Lazy<AgentManager> _instance = new Lazy<AgentManager>(() => new AgentManager());
-        public static AgentManager Instance => _instance.Value;
-
         private readonly List<AgentProfile> _profiles = new List<AgentProfile>();
         private readonly List<AgentConversation> _conversations = new List<AgentConversation>();
         private readonly string _configPath;
@@ -48,10 +45,10 @@ namespace AI.Assistant
         private readonly object _profilesLock = new object();
         private readonly object _sessionsLock = new object();
 
-        private AgentManager()
+        /// <summary>Creates the agent manager, loading profiles from the plugin data dir.</summary>
+        public AgentManager()
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-            string stateDir = Path.Combine(appData, "AI Assistant");
+            string stateDir = MCPSettings.DataDir;
             if (!Directory.Exists(stateDir))
                 Directory.CreateDirectory(stateDir);
             _configPath = Path.Combine(stateDir, "agents.json");
@@ -107,12 +104,12 @@ namespace AI.Assistant
             {
                 _profiles.Clear();
                 _profiles.AddRange(profiles);
-                try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch { }
+                try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch (Exception ex) { Catch.Log(ex); }
                 _configWriteTime = SafeGetWriteTime();
                 bool found = _profiles.Exists(p => p.Id == _activeId);
                 if (!found && _profiles.Count > 0)
                     _activeId = _profiles[0].Id;
-                try { File.WriteAllText(_statePath, _activeId ?? ""); } catch { }
+                try { File.WriteAllText(_statePath, _activeId ?? ""); } catch (Exception ex) { Catch.Log(ex); }
             }
         }
 
@@ -125,7 +122,7 @@ namespace AI.Assistant
                     if (p.Id == id)
                     {
                         _activeId = id;
-                        try { File.WriteAllText(_statePath, id); } catch { }
+                        try { File.WriteAllText(_statePath, id); } catch (Exception ex) { Catch.Log(ex); }
                         return;
                     }
                 }
@@ -246,7 +243,7 @@ namespace AI.Assistant
                     if (!found && _profiles.Count > 0)
                         _activeId = _profiles[0].Id;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
         }
 
@@ -254,8 +251,33 @@ namespace AI.Assistant
         {
             if (!File.Exists(_configPath))
             {
-                _profiles.AddRange(CreateDefaults());
-                try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch { }
+                // Seed from the agents.json deployed next to the DLL, when present.
+                string deployed = null;
+                try
+                {
+                    string pluginDir = Path.GetDirectoryName(typeof(AgentManager).Assembly.Location);
+                    if (!string.IsNullOrEmpty(pluginDir))
+                    {
+                        string candidate = Path.Combine(pluginDir, "agents.json");
+                        if (File.Exists(candidate))
+                            deployed = File.ReadAllText(candidate);
+                    }
+                }
+                catch (Exception ex) { Catch.Log(ex); }
+
+                if (deployed != null)
+                {
+                    try
+                    {
+                        var seeded = JsonConvert.DeserializeObject<List<AgentProfile>>(deployed);
+                        if (seeded != null && seeded.Count > 0)
+                            _profiles.AddRange(seeded);
+                    }
+                    catch (Exception ex) { Catch.Log(ex); }
+                }
+                if (_profiles.Count == 0)
+                    _profiles.AddRange(CreateDefaults());
+                try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch (Exception ex) { Catch.Log(ex); }
             }
             else
             {
@@ -283,7 +305,7 @@ namespace AI.Assistant
                             _activeId = id;
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
 
             if (_activeId == null && _profiles.Count > 0)
                 _activeId = _profiles[0].Id;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
@@ -66,15 +66,13 @@ namespace AI.Assistant
                     dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 }
             }
-            catch
-            {
-            }
+            catch (Exception ex) { Catch.Log(ex); }
             dialog.ShowDialog();
         }
 
         private AgentSettingsForm()
         {
-            _profiles = AgentManager.Instance.GetProfiles();
+            _profiles = App.Agents.GetProfiles();
             BuildUi();
             Loaded += (s, e) => LoadList();
         }
@@ -126,7 +124,7 @@ namespace AI.Assistant
             _typeBox.Items.Add("OpenCode (Zen/Go)");
             foreach (var m in OpenCodeModels)
                 _modelBox.Items.Add(m);
-            _configPathLabel.Text = "Config: " + AgentManager.Instance.ConfigPath +
+            _configPathLabel.Text = "Config: " + App.Agents.ConfigPath +
                 "\nNote: API keys are stored in this file as plain text.";
         }
 
@@ -137,7 +135,7 @@ namespace AI.Assistant
                 _agentList.Items.Add(p.Name + "  [" + DisplayType(p) + "]");
             if (_profiles.Count > 0)
             {
-                int idx = _profiles.FindIndex(p => p.Id == AgentManager.Instance.ActiveAgentId);
+                int idx = _profiles.FindIndex(p => p.Id == App.Agents.ActiveAgentId);
                 _agentList.SelectedIndex = idx >= 0 ? idx : 0;
             }
         }
@@ -242,7 +240,7 @@ namespace AI.Assistant
             p.Base = _baseBox.Text.Trim();
             p.Model = _modelBox.Text.Trim();
             p.Key = _keyBox.Text.Trim();
-            AgentManager.Instance.SaveProfiles(_profiles);
+            App.Agents.SaveProfiles(_profiles);
             DialogResult = true;
             Close();
         }

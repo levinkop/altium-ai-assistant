@@ -30,13 +30,11 @@ sets the `DataContext`; there are no event handlers or UI-building statements le
 ```
 AI.Assistant.sln                 Solution file (single solution, no spaces)
 AI.Assistant.csproj              Main project; builds + PostBuildEvent deploy
-deploy.ps1                       Per-version build + deploy to all Altium installs
 AGENTS.md                        This file
 AltiumContext.md                 Domain context injected into the agent system prompt
 agents.json                      LLM provider profiles (copied to deploy dir)
 App.config                       Port, autostart, LLM defaults, binding redirects
 packages.config                  Newtonsoft.Json 13.0.3
-SDK\Altium.SDK.dll               Legacy copy (no longer referenced by the csproj; kept for reference)
 
 Main\
   Main.cs                        Altium plugin entry point. IPluginFactory/PluginFactory
@@ -49,10 +47,18 @@ Panel\
   Commands.cs                    Static access to the panel instance (Commands.Panel)
 
 Server\
-  MCPClient.cs                   MCPServer - HTTP server (HttpListener, SSE, JSON-RPC 2.0)
+  MCPClient.cs                   MCPServer - async HTTP server (HttpListener, SSE, JSON-RPC 2.0)
   MCPSettings.cs                 Settings: port, autostart, log path, LLM defaults
   MCPTools.cs                    MCPTool model + MCPToolRegistry (tool catalog)
-  ServerLog.cs                   Centralized file logging (MCP/LLM/SDK prefixes)
+  ServerLog.cs                   Centralized file logging (MCP/LLM/SDK prefixes) + Catch helper
+
+Shared\
+  App.cs                         Composition root: owns MCPServer + AgentManager lifecycle
+  MainThreadDispatcher.cs        Marshals SDK calls to Altium's main thread
+  CapabilityProbe.cs             Detects Altium version/features at runtime
+  ToolResult.cs                  Structured tool/op outcome (Ok + text or error)
+  JsonUtil.cs                    JSON <-> CLR conversion helpers
+  AgentFileLocator.cs            Resolves read-only agent files (skills, prompts, context)
 
 Agent\
   AgentEngine.cs                 Agent loop: system prompt, tool calls, iteration limit
@@ -85,6 +91,8 @@ Altium\
   AltiumHelper.Qa.cs             Design QA: DesignHealthReport, component overlaps,
                                 unrouted summary, BOM<->PCB alignment
   AltiumHelper.Web.cs            Web/PDF: web_fetch/search, datasheet fetch/pin-table/pin-parse
+  PdfTextExtractor.cs            Dependency-free PDF text parser (built-in fallback for
+                                pdf_read and the datasheet tools; no external DLL needed)
   AltiumDocs.cs                  Offline Altium documentation cache + web search
   SdkInvoker.cs                  Reflection-based generic Altium.SDK caller (sdk_invoke tool)
   SdkToolGenerator.cs            Auto-registers AltiumHelper methods as MCP tools with schemas
@@ -135,11 +143,11 @@ dotnet build "AI.Assistant.sln"
     then copy `__out__\standalone\AI.Assistant.dll` (and the other files) into
     `%ProgramData%\Altium\<AD17 install>\Extensions\AI.Assistant\` - emits weak refs.
   The SOURCE is universal (same files, same behavior); only the compiled references differ.
-- **`deploy.ps1` automates this**: it builds the AD21+ version and the AD17 version into
-  separate output folders (`__out__\standalone` and `__out__\ad17`) and copies each into the
-  matching `%ProgramData%\Altium\<install>\Extensions\AI.Assistant` folder(s). Close ALL
-  Altium Designer instances before running it (a running instance locks the plugin DLL and
-  the copy will fail). Edit the `$targets` array to add/remove Altium versions.
+- **Multi-version deploy**: build each version against its own SDK
+  (`dotnet build "AI.Assistant.sln"` for AD21+, `-p:AltiumSDKPath=...AD17\System` for AD17)
+  and copy the matching output into the version's `%ProgramData%\Altium\<install>\Extensions\AI.Assistant`
+  folder(s). Close ALL Altium Designer instances before copying - a running instance locks
+  the plugin DLL and the copy will fail.
 - **Important:** `Altium.SDK.dll` is a build-time reference only (`Private=False`) and
   is NOT copied to the output or extension folders. At runtime Altium loads its own
   SDK assemblies from the Altium installation directory.
@@ -156,10 +164,12 @@ dotnet build "AI.Assistant.sln"
   to it are truly version-neutral. `Altium.Dxp.*` differ (unsigned in AD17, strong-named in
   AD18+) - this is why the compiled binary is per-version even though the source is shared.
 - Schematic-library tools (`sch_lib_*`, `create_sch_library`, `place_schematic_component`,
-  schematic component list/count/highlight) were **removed** (Sep 2026): they depend on the
-  `Rt_Schematic`/`RT_Workspace` object model that exists only in AD21+'s `Altium.Edp.Interfaces`.
-  Altium 17 has no such API. Schematic access is still possible through `sdk_invoke`
-  (reflection-based) for external MCP clients; the in-panel agent only sees the dedicated tools.
+  schematic component list/count/highlight) work through the version-neutral `SCH`/`ISch_*`
+  object model in `Altium.SDK.Interfaces` (verified against the AD17 SDK) and are available in
+  every Altium version. All `sch_lib_*`/`pcb_lib_*` tools accept an empty `libraryPath` to act
+  on the currently open/focused library document; `get_open_library_info` reports the open
+  library's name and path. Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and
+  `Altium.Edp.*` unless you guard them per version.
 - When adding new Altium code: use types from `PCB`/`SCH`/`EDP` namespaces that live in
   `Altium.SDK.Interfaces` (verify against the AD17 SDK - `-p:AltiumSDKPath=...AD17\System`).
   Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and `Altium.Edp.*` unless you
@@ -201,7 +211,8 @@ dotnet build "AI.Assistant.sln"
 
 1. Add a public static method to the right `AltiumHelper.*` partial file
    (parameters must be simple: string/number/bool/enum, at most 3).
-2. Add a `Hints[m.Name]` description in `SdkToolGenerator.cs` so the tool has
+2. Add a `Hints[m.Name]` description in `SdkToolGenerator.cs` (core hints)
+   or `SdkToolHints.cs` (extended per-domain hints) so the tool has
    a good description for the LLM.
 3. The tool name becomes the snake_case of the method name
    (e.g. `ShowPcbComponent` -> `show_pcb_component`).
@@ -217,9 +228,11 @@ useful, add a dedicated helper instead of raw navigation.
 - `AgentEngine` builds the system prompt (rules + tool list + `AltiumContext.md`),
   runs up to 40 iterations of LLM->tool_calls->tool results, and streams lines via
   the `@@STEP@@`/`@@RESULT@@`/`@@ANSWER@@`/`@@ERROR@@` protocol to the WPF control.
-- `LLMClient` supports OpenAI-compatible APIs and Anthropic. Local servers
-  (Ollama/LM Studio/llama.cpp) are auto-detected by the base URL.
-- Agent profiles and sessions persist in `%ProgramData%\AI Assistant\`
+- `LLMClient` supports OpenAI-compatible APIs and Anthropic. OpenAI-compatible
+  providers stream tokens live (`ChatStreamAsync`), so the panel shows the first
+  token fast and Stop cancels the in-flight request. Local servers (Ollama/LM
+  Studio/llama.cpp) are auto-detected by the base URL.
+- Agent profiles and sessions persist next to the plugin DLL
   (`agents.json`, `active_agent.txt`). Editing profiles is done via `AgentSettingsForm`.
 
 ## Conventions
@@ -228,6 +241,10 @@ useful, add a dedicated helper instead of raw navigation.
 - Code comments only where necessary; public API has XML doc comments.
 - Namespace: `AI.Assistant` (plugin), `AI.Assistant.Controls` (WPF controls).
 - Assembly: `AI.Assistant.dll`.
-- Log file: `%TEMP%\AI Assistant\ai_assistant.log` via `ServerLog` (kept out of ProgramData because
-  logs are transient diagnostics; profiles/sessions still persist in `%ProgramData%\AI Assistant\`).
+- All plugin state (agents.json, active_agent.txt, memory.md, docs/cache) lives in
+  `MCPSettings.DataDir`: the plugin folder when it is writable, otherwise
+  `%LOCALAPPDATA%\AI Assistant` (fallback for users without write access to ProgramData).
+  Read-only content (skills, system_prompt.md, altium_context.md) is always loaded from
+  the plugin folder via `AgentFileLocator`. Log file: `%TEMP%\AI Assistant\ai_assistant.log`
+  via `ServerLog` (transient diagnostics kept in temp).
 - No Cyrillic in the repository (all source/docs are English).

@@ -5,9 +5,9 @@ using System.IO;
 namespace AI.Assistant
 {
     /// <summary>
-    /// Locates a plugin data file (altium_context.md, system_prompt.md, ...) that is
-    /// copied next to the plugin during deploy. Search order: ProgramData\AI Assistant,
-    /// plugin assembly folder, base directory. Returns null when not found.
+    /// Locates a plugin data file (altium_context.md, system_prompt.md, ...). Search
+    /// order: writable data dir (user override), plugin assembly folder, base directory.
+    /// Returns null when not found.
     /// </summary>
     internal static class AgentFileLocator
     {
@@ -17,7 +17,7 @@ namespace AI.Assistant
 
             var candidates = new List<string>
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AI Assistant", fileName)
+                Path.Combine(MCPSettings.DataDir, fileName)
             };
             try
             {
@@ -25,7 +25,7 @@ namespace AI.Assistant
                 if (!string.IsNullOrEmpty(asmDir))
                     candidates.Add(Path.Combine(asmDir, fileName));
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, fileName));
 
             foreach (string path in candidates)
@@ -35,7 +35,7 @@ namespace AI.Assistant
                     if (File.Exists(path))
                         return path;
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
             return null;
         }

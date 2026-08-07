@@ -38,8 +38,7 @@ namespace AI.Assistant.Controls
             _viewModel?.Log(message);
         }
 
-        /// <summary>Releases the view model (stops timers) — called by the host panel on dispose.</summary>
-        public void Dispose()
+        public void DisposeViewModel()
         {
             _viewModel?.Dispose();
         }

@@ -56,12 +56,12 @@ namespace AI.Assistant
             try
             {
                 int total = 0;
-                try { total = prj.DM_ViolationCount(); } catch { }
+                try { total = prj.DM_ViolationCount(); } catch (Exception ex) { Catch.Log(ex); }
                 var lines = new List<string>();
                 for (int i = 0; i < total && lines.Count < max; i++)
                 {
                     object v = null;
-                    try { v = prj.Internal_DM_Violations(i); } catch { }
+                    try { v = prj.Internal_DM_Violations(i); } catch (Exception ex) { Catch.Log(ex); }
                     if (v == null) continue;
                     lines.Add(DescribeViolation(v));
                 }
@@ -87,7 +87,7 @@ namespace AI.Assistant
                     if (s != null && !string.IsNullOrWhiteSpace(s.ToString()))
                         return s.ToString();
                 }
-                catch { }
+                catch (Exception ex) { Catch.Log(ex); }
             }
             try { return v.ToString(); } catch { return "(violation)"; }
         }

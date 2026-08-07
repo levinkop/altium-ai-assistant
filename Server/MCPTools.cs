@@ -10,7 +10,14 @@ namespace AI.Assistant
         public string Description { get; set; }
         public string Category { get; set; }
         public JObject InputSchema { get; set; }
-        public Func<Dictionary<string, object>, string> Handler { get; set; }
+        public Func<Dictionary<string, object>, ToolResult> Handler { get; set; }
+
+        /// <summary>
+        /// In-panel agent result budget (characters). Tools that return large payloads
+        /// (PDF pages, pin tables) can raise it so the model still sees the data.
+        /// Defaults to the engine's global cap (4000).
+        /// </summary>
+        public int? MaxResultChars { get; set; }
 
         /// <summary>MCP tool annotations (readOnlyHint / destructiveHint) inferred from the name.</summary>
         public JObject Annotations
@@ -125,7 +132,7 @@ namespace AI.Assistant
                     },
                     ["required"] = new JArray()
                 },
-                Handler = (args) => SdkInvoker.Run(args)
+                Handler = (args) => ToolResult.From(SdkInvoker.Run(args))
             });
 
             RegisterTool(new MCPTool
@@ -157,8 +164,8 @@ namespace AI.Assistant
                     bool dry = args != null && args.ContainsKey("dry_run") && IsTrue(args["dry_run"]);
                     bool stop = !(args != null && args.ContainsKey("stop_on_error")) || IsTrue(args["stop_on_error"]);
                     var list = AltiumHelper.ParseOps(ops);
-                    if (list == null) return "Error: ops must be a JSON array of op objects.";
-                    return (string)MainThreadDispatcher.InvokeOrThrow(() => EcoEngine.ApplyBatch(list, dry, stop));
+                    if (list == null) return ToolResult.Failure("ops must be a JSON array of op objects.");
+                    return ToolResult.From((string)MainThreadDispatcher.InvokeOrThrow(() => EcoEngine.ApplyBatch(list, dry, stop)));
                 }
             });
 
@@ -171,13 +178,13 @@ namespace AI.Assistant
                 InputSchema = new JObject { ["type"] = "object", ["properties"] = new JObject(), ["required"] = new JArray() },
                 Handler = (args) =>
                 {
-                    return (string)MainThreadDispatcher.InvokeOrThrow(() =>
+                    return ToolResult.From((string)MainThreadDispatcher.InvokeOrThrow(() =>
                     {
                         var caps = CapabilityProbe.Snapshot();
                         caps["RegisteredTools"] = GetAllTools().Count;
                         caps["EcoOps"] = EcoEngine.OpNames();
                         return DesignJson.ToJson(caps);
-                    });
+                    }));
                 }
             });
 

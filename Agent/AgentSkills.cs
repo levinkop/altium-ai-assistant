@@ -68,7 +68,7 @@ namespace AI.Assistant
                 }
                 result.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return result;
         }
 

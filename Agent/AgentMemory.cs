@@ -6,7 +6,7 @@ namespace AI.Assistant
     /// <summary>
     /// Agent long-term memory. Project scope stores AI.Memory.md next to the project
     /// file (design decisions, preferences, conventions for this design); global scope
-    /// stores a shared memory in %ProgramData%\AI Assistant. The agent should read the
+    /// stores a shared memory next to the plugin DLL. The agent should read the
     /// project memory before non-trivial design work and append new decisions.
     /// </summary>
     public static class AgentMemory
@@ -15,7 +15,7 @@ namespace AI.Assistant
         {
             if (string.Equals(scope, "global", StringComparison.OrdinalIgnoreCase))
             {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AI Assistant");
+                string dir = MCPSettings.DataDir;
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 return Path.Combine(dir, "memory.md");
             }
@@ -26,7 +26,7 @@ namespace AI.Assistant
                 if (!string.IsNullOrEmpty(prj) && prj != "(no project)" && File.Exists(prj))
                     return Path.Combine(Path.GetDirectoryName(prj), "AI.Memory.md");
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return MemoryPath("global");
         }
 

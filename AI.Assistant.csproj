@@ -70,6 +70,7 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Speech" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
@@ -108,12 +109,14 @@
     <Compile Include="Altium\AltiumHelper.CmpDb.cs" />
     <Compile Include="Altium\AltiumHelper.Docs.cs" />
     <Compile Include="Altium\AltiumHelper.Web.cs" />
+    <Compile Include="Altium\AltiumHelper.Datasheet.cs" />
+    <Compile Include="Altium\PdfTextExtractor.cs" />
     <Compile Include="Altium\AltiumDocs.cs" />
     <Compile Include="Altium\SdkInvoker.cs" />
     <Compile Include="Altium\SdkToolGenerator.cs" />
     <Compile Include="Altium\SdkToolHints.cs" />
-    <Compile Include="Sdk\MainThreadDispatcher.cs" />
-    <Compile Include="Sdk\CapabilityProbe.cs" />
+    <Compile Include="Shared\MainThreadDispatcher.cs" />
+    <Compile Include="Shared\CapabilityProbe.cs" />
     <Compile Include="Design\DesignJson.cs" />
     <Compile Include="Design\EcoEngine.cs" />
     <Compile Include="Design\FootprintGenerator.cs" />
@@ -130,9 +133,12 @@
     </Compile>
     <Compile Include="Agent\AgentSettingsForm.cs" />
     <Compile Include="Shared\JsonUtil.cs" />
+    <Compile Include="Shared\ToolResult.cs" />
+    <Compile Include="Shared\App.cs" />
     <Compile Include="Shared\AgentFileLocator.cs" />
     <Compile Include="UI\AgentProviderSource.cs" />
     <Compile Include="UI\AIAssistantControl.cs" />
+    <Compile Include="UI\VoiceInput.cs" />
     <Compile Include="UI\Behaviors\Behaviors.cs" />
     <Compile Include="UI\ViewModels\ViewModelBase.cs" />
     <Compile Include="UI\ViewModels\Items.cs" />

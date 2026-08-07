@@ -19,7 +19,7 @@ namespace AI.Assistant
 
         private void InitializeComponent()
         {
-            _wpfControl = new AIAssistantControl(CommandExecutor.ExecuteAsync, AgentManager.Instance, AgentManager.Instance, AgentSettingsForm.Open);
+            _wpfControl = new AIAssistantControl(CommandExecutor.ExecuteAsync, App.Agents, App.Agents, AgentSettingsForm.Open);
             _elementHost = new ElementHost
             {
                 Dock = DockStyle.Fill,
@@ -44,7 +44,7 @@ namespace AI.Assistant
         {
             if (disposing)
             {
-                _wpfControl?.Dispose();
+                _wpfControl?.DisposeViewModel();
                 _elementHost?.Dispose();
             }
             base.Dispose(disposing);

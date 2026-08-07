@@ -60,7 +60,7 @@ namespace AI.Assistant
         private static void SchAddToDoc(ISch_Document doc, ISch_BasicContainer obj)
         {
             ISch_BasicContainerHelper.AddSchObject(doc, obj);
-            try { (obj as ISch_GraphicalObject)?.GraphicallyInvalidate(); } catch { }
+            try { (obj as ISch_GraphicalObject)?.GraphicallyInvalidate(); } catch (Exception ex) { Catch.Log(ex); }
             SchRefreshDoc(doc);
         }
 
@@ -73,7 +73,7 @@ namespace AI.Assistant
                 var m = doc.GetType().GetMethod("Notify_FullUpdate", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
                 if (m != null) m.Invoke(doc, null);
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
         }
 
         private static ISch_Component SchFindComponent(ISch_Document doc, string designator)
@@ -513,7 +513,7 @@ namespace AI.Assistant
             ISch_Component comp = SchFindComponent(doc, designator);
             if (comp == null) return "Error: component '" + designator + "' not found.";
             SchSetLocation(comp, x_mm, y_mm);
-            try { (comp as ISch_GraphicalObject)?.GraphicallyInvalidate(); } catch { }
+            try { (comp as ISch_GraphicalObject)?.GraphicallyInvalidate(); } catch (Exception ex) { Catch.Log(ex); }
             SchRefreshDoc(doc);
             return "Moved " + designator + " to (" + x_mm + ", " + y_mm + ") mm.";
         }

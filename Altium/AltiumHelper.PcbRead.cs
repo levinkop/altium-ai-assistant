@@ -78,7 +78,7 @@ namespace AI.Assistant
                     d["y2"] = CoordToMMs(r.GetY2());
                 }
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
             return d;
         }
 
@@ -168,7 +168,7 @@ namespace AI.Assistant
                 for (int i = 1; i <= 74; i++)
                 {
                     IPCB_LayerObject layer = null;
-                    try { layer = (IPCB_LayerObject)stack.LayerObject((TV6_Layer)i); } catch { }
+                    try { layer = (IPCB_LayerObject)stack.LayerObject((TV6_Layer)i); } catch (Exception ex) { Catch.Log(ex); }
                     if (layer == null) continue;
                     string name = SafeStr(() => layer.GetState_LayerName());
                     if (string.IsNullOrEmpty(name)) continue;
@@ -209,7 +209,7 @@ namespace AI.Assistant
                 object v = m.Invoke(target, null);
                 if (v != null) set(v);
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
         }
 
         /// <summary>Board outline geometry: bounding box, vertex count, plus keepout primitive count.</summary>
@@ -296,7 +296,7 @@ namespace AI.Assistant
                 string net = "";
                 string from = DescribePad(IPCB_FromToHelper.GetFromPad(ft));
                 string to = DescribePad(IPCB_FromToHelper.GetToPad(ft));
-                try { net = IPCB_FromToHelper.GetNet(ft)?.GetState_Name() ?? ""; } catch { }
+                try { net = IPCB_FromToHelper.GetNet(ft)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 result.Add(new Dictionary<string, object>
                 {
                     ["Net"] = net,
@@ -330,7 +330,7 @@ namespace AI.Assistant
                 var c = IPCB_PrimitiveHelper.GetState_Component(pad);
                 if (c != null)
                 {
-                    try { comp = c.GetState_Name()?.GetState_Text() ?? ""; } catch { }
+                    try { comp = c.GetState_Name()?.GetState_Text() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 }
                 return comp + "." + (pad.GetState_Name() ?? "");
             }
@@ -378,8 +378,8 @@ namespace AI.Assistant
                 var dp = prim as IPCB_DifferentialPair;
                 if (dp == null) return true;
                 string pos = "", neg = "";
-                try { pos = (dp.Internal_GetState_PositiveNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch { }
-                try { neg = (dp.Internal_GetState_NegativeNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch { }
+                try { pos = (dp.Internal_GetState_PositiveNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                try { neg = (dp.Internal_GetState_NegativeNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 result.Add(new Dictionary<string, object>
                 {
                     ["Name"] = SafeStr(() => dp.GetState_Name()),

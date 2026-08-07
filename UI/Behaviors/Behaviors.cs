@@ -294,6 +294,70 @@ namespace AI.Assistant.Controls.Behaviors
         }
     }
 
+    /// <summary>
+    /// Scales a TextBlock's FontSize proportionally to the available width so the title
+    /// shrinks when the panel is resized narrower and never exceeds its base size. The
+    /// scale reference is <see cref="ReferenceWidthProperty"/> - the design slot width at
+    /// which the font equals <see cref="BaseFontSizeProperty"/>; below it the font scales
+    /// down, floored at <see cref="MinFontSizeProperty"/>. Used for the hero title which
+    /// otherwise overflows the panel when it is narrow.
+    /// </summary>
+    public static class FitTitle
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(FitTitle), new PropertyMetadata(false, OnEnabledChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        public static readonly DependencyProperty BaseFontSizeProperty = DependencyProperty.RegisterAttached(
+            "BaseFontSize", typeof(double), typeof(FitTitle), new PropertyMetadata(80.0));
+        public static void SetBaseFontSize(DependencyObject o, double v) => o.SetValue(BaseFontSizeProperty, v);
+        public static double GetBaseFontSize(DependencyObject o) => (double)o.GetValue(BaseFontSizeProperty);
+
+        public static readonly DependencyProperty MinFontSizeProperty = DependencyProperty.RegisterAttached(
+            "MinFontSize", typeof(double), typeof(FitTitle), new PropertyMetadata(24.0));
+        public static void SetMinFontSize(DependencyObject o, double v) => o.SetValue(MinFontSizeProperty, v);
+        public static double GetMinFontSize(DependencyObject o) => (double)o.GetValue(MinFontSizeProperty);
+
+        public static readonly DependencyProperty ReferenceWidthProperty = DependencyProperty.RegisterAttached(
+            "ReferenceWidth", typeof(double), typeof(FitTitle), new PropertyMetadata(600.0));
+        public static void SetReferenceWidth(DependencyObject o, double v) => o.SetValue(ReferenceWidthProperty, v);
+        public static double GetReferenceWidth(DependencyObject o) => (double)o.GetValue(ReferenceWidthProperty);
+
+        private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is TextBlock tb)
+            {
+                tb.SizeChanged -= OnSizeChanged;
+                if ((bool)e.NewValue) tb.SizeChanged += OnSizeChanged;
+            }
+        }
+
+        private static void OnSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var tb = (TextBlock)sender;
+            if (string.IsNullOrEmpty(tb.Text)) return;
+
+            // Use the parent's width (the actual layout slot) rather than the TextBlock's
+            // own ActualWidth: when the text is wider than its slot the TextBlock keeps its
+            // natural size and overflows, so its ActualWidth does not track the available
+            // space. The parent StackPanel's width is the real constraint.
+            double width = tb.Parent is FrameworkElement pe && pe.ActualWidth > 0
+                ? pe.ActualWidth : tb.ActualWidth;
+            if (width <= 0) return;
+
+            double max = (double)tb.GetValue(BaseFontSizeProperty);
+            double reference = (double)tb.GetValue(ReferenceWidthProperty);
+            if (reference <= 0) return;
+
+            double size = max * Math.Min(1.0, width / reference);
+            size = Math.Max((double)tb.GetValue(MinFontSizeProperty), size);
+            size = Math.Round(size, 1);
+            if (Math.Abs(size - tb.FontSize) > 0.05)
+                tb.FontSize = size;
+        }
+    }
+
     /// <summary>Converts an empty string to Visible (used for the input placeholder).</summary>
     public sealed class EmptyToVisibilityConverter : IValueConverter
     {

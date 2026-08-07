@@ -20,9 +20,9 @@ namespace AI.Assistant
             EcoEngine.RegisterOp("pcb_move_component", a => PcbMoveComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm")));
             EcoEngine.RegisterOp("pcb_rotate_component", a => PcbRotateComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "degrees", 90)));
             EcoEngine.RegisterOp("pcb_flip_component", a => PcbFlipComponent(DesignJson.Str(a, "designator")));
-            EcoEngine.RegisterOp("pcb_add_track", a => PcbAddTrackCore(a));
-            EcoEngine.RegisterOp("pcb_add_via", a => PcbAddViaCore(a));
-            EcoEngine.RegisterOp("pcb_add_polygon", a => PcbAddPolygonCore(a));
+            EcoEngine.RegisterOpResult("pcb_add_track", a => PcbAddTrackCore(a));
+            EcoEngine.RegisterOpResult("pcb_add_via", a => PcbAddViaCore(a));
+            EcoEngine.RegisterOpResult("pcb_add_polygon", a => PcbAddPolygonCore(a));
             EcoEngine.RegisterOp("pcb_delete_net_primitives", a => PcbDeletePrimitives(DesignJson.Str(a, "type"), DesignJson.Str(a, "net"), DesignJson.Str(a, "layer")));
         }
 
@@ -31,15 +31,15 @@ namespace AI.Assistant
         {
             if (board == null) return "Error: no PCB board open.";
             object srv = GetPcbServerObject();
-            try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch { }
-            try { board.NewUndo(); } catch { }
+            try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
+            try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
             string result;
             try { result = edit(); }
             catch (Exception ex) { result = "Error: " + ex.Message; }
-            try { board.EndUndo(); } catch { }
-            try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch { }
-            try { board.ViewManager_FullUpdate(); } catch { }
-            try { board.Update_PCBGraphicalView(false, true); } catch { }
+            try { board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
+            try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
+            try { board.ViewManager_FullUpdate(); } catch (Exception ex) { Catch.Log(ex); }
+            try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
             return result;
         }
 
@@ -99,8 +99,8 @@ namespace AI.Assistant
             return WithPcbEdit(board, () =>
             {
                 comp.MoveToXY(MMsToCoord(x_mm), MMsToCoord(y_mm));
-                try { comp.Rebuild(); } catch { }
-                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
                 return "Moved " + designator + " to (" + x_mm + ", " + y_mm + ") mm.";
             });
         }
@@ -117,8 +117,8 @@ namespace AI.Assistant
             {
                 try { comp.RotateAroundXY(comp.GetState_XLocation(), comp.GetState_YLocation(), degrees); }
                 catch (Exception ex) { return "Error: rotation failed: " + ex.Message; }
-                try { comp.Rebuild(); } catch { }
-                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
                 return "Rotated " + designator + " by " + degrees + " degrees.";
             });
         }
@@ -135,8 +135,8 @@ namespace AI.Assistant
             {
                 try { comp.FlipComponent(); }
                 catch (Exception ex) { return "Error: flip failed: " + ex.Message; }
-                try { comp.Rebuild(); } catch { }
-                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch { }
+                try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
                 return "Flipped " + designator + " to the opposite side.";
             });
         }
@@ -160,23 +160,23 @@ namespace AI.Assistant
                     new List<object> { x2_mm, y2_mm }
                 }
             };
-            return PcbAddTrackCore(a);
+            return PcbAddTrackCore(a).ToString();
         }
 
-        private static string PcbAddTrackCore(Dictionary<string, object> a)
+        private static ToolResult PcbAddTrackCore(Dictionary<string, object> a)
         {
             string layer = DesignJson.Str(a, "layer", "Top");
             double width = DesignJson.Num(a, "width_mm", 0.254);
             string netName = DesignJson.Str(a, "net");
             List<double[]> pts = ParsePoints(a);
-            if (pts == null || pts.Count < 2) return "Error: track needs at least 2 points (mm).";
-            if (IsDryEco(a)) return "Would add " + (pts.Count - 1) + " track segment(s) on " + layer + ", width " + width + " mm, net '" + (netName ?? "") + "'.";
+            if (pts == null || pts.Count < 2) return ToolResult.Failure("track needs at least 2 points (mm).");
+            if (IsDryEco(a)) return ToolResult.Success("Would add " + (pts.Count - 1) + " track segment(s) on " + layer + ", width " + width + " mm, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
-            if (board == null) return "Error: " + err;
+            if (board == null) return ToolResult.Failure(err);
             IPCB_Net net = FindNet(board, netName);
             if (!string.IsNullOrWhiteSpace(netName) && net == null)
-                return "Error: net '" + netName + "' not found on the board.";
+                return ToolResult.Failure("net '" + netName + "' not found on the board.");
 
             int created = 0;
             for (int i = 0; i + 1 < pts.Count; i++)
@@ -192,7 +192,7 @@ namespace AI.Assistant
                 board.AddPCBObject(track);
                 created++;
             }
-            return "Added " + created + " track segment(s) on " + layer + (net != null ? " (net " + netName + ")" : "") + ".";
+            return ToolResult.Success("Added " + created + " track segment(s) on " + layer + (net != null ? " (net " + netName + ")" : "") + ".");
         }
 
         private static bool IsDryEco(Dictionary<string, object> a) { return DesignJson.Bool(a, "__dry"); }
@@ -208,21 +208,21 @@ namespace AI.Assistant
                 ["hole_mm"] = hole_mm,
                 ["net"] = net
             };
-            return PcbAddViaCore(a);
+            return PcbAddViaCore(a).ToString();
         }
 
-        private static string PcbAddViaCore(Dictionary<string, object> a)
+        private static ToolResult PcbAddViaCore(Dictionary<string, object> a)
         {
             double x = DesignJson.Num(a, "x_mm"), y = DesignJson.Num(a, "y_mm");
             double size = DesignJson.Num(a, "size_mm", 0.8), hole = DesignJson.Num(a, "hole_mm", 0.4);
             string netName = DesignJson.Str(a, "net");
-            if (IsDryEco(a)) return "Would add via at (" + x + ", " + y + ") mm, size " + size + "/" + hole + " mm, net '" + (netName ?? "") + "'.";
+            if (IsDryEco(a)) return ToolResult.Success("Would add via at (" + x + ", " + y + ") mm, size " + size + "/" + hole + " mm, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
-            if (board == null) return "Error: " + err;
+            if (board == null) return ToolResult.Failure(err);
             IPCB_Net net = FindNet(board, netName);
             if (!string.IsNullOrWhiteSpace(netName) && net == null)
-                return "Error: net '" + netName + "' not found on the board.";
+                return ToolResult.Failure("net '" + netName + "' not found on the board.");
 
             var via = (IPCB_Via)PcbCreate(PCB.TObjectId.eViaObject);
             via.SetState_XLocation(MMsToCoord(x));
@@ -232,7 +232,7 @@ namespace AI.Assistant
             TrySetViaLayers(via);
             if (net != null) via.SetState_Net(net);
             board.AddPCBObject(via);
-            return "Added via at (" + x + ", " + y + ") mm" + (net != null ? " (net " + netName + ")" : "") + ".";
+            return ToolResult.Success("Added via at (" + x + ", " + y + ") mm" + (net != null ? " (net " + netName + ")" : "") + ".");
         }
 
         private static void TrySetViaLayers(IPCB_Via via)
@@ -257,22 +257,22 @@ namespace AI.Assistant
         public static string PcbAddPolygon(string net, string layer, string points)
         {
             var a = new Dictionary<string, object> { ["net"] = net, ["layer"] = layer, ["points"] = points };
-            return PcbAddPolygonCore(a);
+            return PcbAddPolygonCore(a).ToString();
         }
 
-        private static string PcbAddPolygonCore(Dictionary<string, object> a)
+        private static ToolResult PcbAddPolygonCore(Dictionary<string, object> a)
         {
             string netName = DesignJson.Str(a, "net");
             string layer = DesignJson.Str(a, "layer", "Top");
             List<double[]> pts = ParsePoints(a);
-            if (pts == null || pts.Count < 3) return "Error: polygon needs at least 3 points (mm).";
-            if (IsDryEco(a)) return "Would add polygon on " + layer + " with " + pts.Count + " vertices, net '" + (netName ?? "") + "'.";
+            if (pts == null || pts.Count < 3) return ToolResult.Failure("polygon needs at least 3 points (mm).");
+            if (IsDryEco(a)) return ToolResult.Success("Would add polygon on " + layer + " with " + pts.Count + " vertices, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
-            if (board == null) return "Error: " + err;
+            if (board == null) return ToolResult.Failure(err);
             IPCB_Net net = FindNet(board, netName);
             if (!string.IsNullOrWhiteSpace(netName) && net == null)
-                return "Error: net '" + netName + "' not found on the board.";
+                return ToolResult.Failure("net '" + netName + "' not found on the board.");
 
             var poly = (IPCB_Polygon)PcbCreate(PCB.TObjectId.ePolyObject);
             poly.SetState_PointCount(pts.Count);
@@ -289,12 +289,12 @@ namespace AI.Assistant
             }
             poly.SetState_Layer(LayerFromName(layer));
             if (net != null) poly.SetState_Net(net);
-            try { poly.SetState_RemoveDead(true); } catch { }
-            try { poly.SetState_AvoidObsticles(true); } catch { }
-            try { IPCB_PolygonHelper.SetState_PolyHatchStyle(poly, TPolyHatchStyle.ePolySolid); } catch { }
+            try { poly.SetState_RemoveDead(true); } catch (Exception ex) { Catch.Log(ex); }
+            try { poly.SetState_AvoidObsticles(true); } catch (Exception ex) { Catch.Log(ex); }
+            try { IPCB_PolygonHelper.SetState_PolyHatchStyle(poly, TPolyHatchStyle.ePolySolid); } catch (Exception ex) { Catch.Log(ex); }
             board.AddPCBObject(poly);
             try { poly.Rebuild(); } catch (Exception ex) { LogCatch("PcbAddPolygon.Rebuild", ex); }
-            return "Added polygon on " + layer + " with " + pts.Count + " vertices" + (net != null ? " (net " + netName + ")" : "") + ".";
+            return ToolResult.Success("Added polygon on " + layer + " with " + pts.Count + " vertices" + (net != null ? " (net " + netName + ")" : "") + ".");
         }
 
         /// <summary>Repours all polygon pours on the board (or only those on the given net).</summary>
@@ -310,8 +310,8 @@ namespace AI.Assistant
                     var poly = prim as IPCB_Polygon;
                     if (poly == null) return true;
                     if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
-                    try { poly.Rebuild(); repoured++; } catch { }
-                    try { poly.CopperPourValidate(); } catch { }
+                    try { poly.Rebuild(); repoured++; } catch (Exception ex) { Catch.Log(ex); }
+                    try { poly.CopperPourValidate(); } catch (Exception ex) { Catch.Log(ex); }
                     return true;
                 });
                 return "Repoured " + repoured + " polygon(s).";

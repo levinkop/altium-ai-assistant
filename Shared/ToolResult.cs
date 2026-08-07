@@ -1,0 +1,59 @@
+using System;
+
+namespace AI.Assistant
+{
+    /// <summary>
+    /// Structured outcome of a tool / ECO-op execution. Replaces the informal
+    /// "Error: ..." string convention as the control-flow contract between tool
+    /// handlers, the MCP layer, the ECO engine and the agent loop.
+    /// Success carries the text payload; failure carries the error text.
+    /// </summary>
+    public struct ToolResult
+    {
+        public bool Ok { get; }
+        public string Text { get; }
+        public string Error { get; }
+        public bool IsError => !Ok;
+
+        private ToolResult(bool ok, string text, string error)
+        {
+            Ok = ok;
+            Text = text ?? "";
+            Error = error ?? "";
+        }
+
+        public static ToolResult Success(string text)
+        {
+            return new ToolResult(true, text, null);
+        }
+
+        public static ToolResult Failure(string error)
+        {
+            return new ToolResult(false, null, error ?? "unknown error");
+        }
+
+        /// <summary>
+        /// Interprets a legacy string result: a text starting with "Error" (or
+        /// "SDK call failed") is treated as a failure, everything else as success.
+        /// This is the single choke point that converts old string conventions.
+        /// </summary>
+        public static ToolResult From(string legacyText)
+        {
+            if (legacyText != null)
+            {
+                string t = legacyText.TrimStart();
+                if (t.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("SDK call failed", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("sdk_invoke requires", StringComparison.OrdinalIgnoreCase))
+                    return Failure(legacyText);
+            }
+            return Success(legacyText);
+        }
+
+        /// <summary>Text sent back to the caller / LLM: payload on success, error on failure.</summary>
+        public override string ToString()
+        {
+            return Ok ? Text : Error;
+        }
+    }
+}

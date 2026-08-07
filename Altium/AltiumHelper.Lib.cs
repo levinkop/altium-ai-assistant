@@ -2,6 +2,7 @@ extern alias SDKInterfaces;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using DXP;
 using PCB;
 using SCH;
@@ -22,11 +23,64 @@ namespace AI.Assistant
             return CreateDocumentFile(fullPath, "SCHLIB");
         }
 
-        private static ISch_Lib LoadSchLibrary(string path, out string error)
+        /// <summary>
+        /// Resolves a schematic-library reference to a live ISch_Lib.
+        /// <paramref name="libraryPath"/> may be a full path, a file name that matches an
+        /// open library document, or empty (use the currently open/focused library).
+        /// When the library is already open in Altium its live object is used so edits
+        /// stay in sync with the editor. <paramref name="savePath"/> is the disk path the
+        /// library should be saved to ("" when only a free/unsaved document is available).
+        /// </summary>
+        private static ISch_Lib GetSchLibrary(string libraryPath, out string error, out string savePath)
         {
             error = null;
-            if (string.IsNullOrWhiteSpace(path)) { error = "libraryPath is required."; return null; }
-            if (!System.IO.File.Exists(path)) { error = "library file not found: " + path; return null; }
+            savePath = null;
+            ISch_ServerInterface srv = GetSchServer();
+            if (srv == null) { error = "Schematic server is not running."; return null; }
+
+            if (string.IsNullOrWhiteSpace(libraryPath))
+            {
+                ISch_Lib focused = GetFocusedSchLibrary(srv);
+                if (focused != null)
+                {
+                    savePath = LibraryDocFullPath("SCHLIB");
+                    if (!System.IO.File.Exists(savePath)) savePath = null;
+                    return focused;
+                }
+                error = "No schematic library is open. Open a .SchLib (or create one with create_sch_library) and retry.";
+                return null;
+            }
+
+            if (System.IO.File.Exists(libraryPath))
+            {
+                ISch_Lib live = GetOpenSchLibraryByPath(srv, libraryPath);
+                if (live != null) { savePath = libraryPath; return live; }
+                return LoadSchLibraryFromFile(libraryPath, out error);
+            }
+
+            string full = FindOpenLibraryPath(libraryPath, "SCHLIB");
+            if (full != null)
+            {
+                if (System.IO.File.Exists(full))
+                {
+                    ISch_Lib live = GetOpenSchLibraryByPath(srv, full);
+                    if (live != null) { savePath = full; return live; }
+                    return LoadSchLibraryFromFile(full, out error);
+                }
+                ISch_Lib focused = GetFocusedSchLibrary(srv);
+                if (focused != null) { savePath = null; return focused; }
+                error = "Library '" + libraryPath + "' is open in Altium but not saved to disk yet. Call save_document with a fullPath (e.g. inside the project folder) first, then retry.";
+                return null;
+            }
+
+            error = "library file not found: " + libraryPath
+                + ". Use get_project_documents / get_open_library_info to learn the real library name and path, then pass the full path.";
+            return null;
+        }
+
+        private static ISch_Lib LoadSchLibraryFromFile(string path, out string error)
+        {
+            error = null;
             ISch_ServerInterface srv = GetSchServer();
             if (srv == null) { error = "schematic server is not running."; return null; }
             try
@@ -43,11 +97,180 @@ namespace AI.Assistant
             }
         }
 
+        private static ISch_Lib GetOpenSchLibraryByPath(ISch_ServerInterface srv, string path)
+        {
+            try
+            {
+                ISch_Document doc = ISch_ServerInterfaceHelper.GetSchDocumentByPath(srv, path);
+                if (doc is ISch_Lib lib) return lib;
+            }
+            catch (Exception ex) { LogCatch("GetOpenSchLibraryByPath", ex); }
+            return null;
+        }
+
+        private static ISch_Lib GetFocusedSchLibrary(ISch_ServerInterface srv)
+        {
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                string kind = focus == null ? "" : (focus.DM_DocumentKind() ?? "");
+                if (string.Equals(kind, "SCHLIB", StringComparison.OrdinalIgnoreCase))
+                {
+                    ISch_Document doc = ISch_ServerInterfaceHelper.GetCurrentSchDocument(srv);
+                    if (doc is ISch_Lib lib) return lib;
+                }
+                if (focus != null)
+                {
+                    string full = focus.DM_FullPath() ?? "";
+                    if (System.IO.File.Exists(full))
+                    {
+                        ISch_Document doc = ISch_ServerInterfaceHelper.GetSchDocumentByPath(srv, full);
+                        if (doc is ISch_Lib lib) return lib;
+                    }
+                }
+            }
+            catch (Exception ex) { LogCatch("GetFocusedSchLibrary", ex); }
+            return null;
+        }
+
+        /// <summary>Full path of the open document of the given kind that is focused, or null.</summary>
+        private static string LibraryDocFullPath(string kind)
+        {
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                if (focus == null) return null;
+                if (!string.Equals(focus.DM_DocumentKind() ?? "", kind, StringComparison.OrdinalIgnoreCase)) return null;
+                string full = focus.DM_FullPath() ?? "";
+                return string.IsNullOrWhiteSpace(full) ? null : full;
+            }
+            catch (Exception ex) { LogCatch("LibraryDocFullPath", ex); return null; }
+        }
+
+        /// <summary>
+        /// Finds the full path of an open document (in any project or the free-documents
+        /// project) whose file name / full path matches <paramref name="nameOrPath"/> and
+        /// whose kind matches <paramref name="kind"/>. Returns "" for a free, unsaved
+        /// document (open but not on disk), null when not found.
+        /// </summary>
+        private static string FindOpenLibraryPath(string nameOrPath, string kind)
+        {
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                if (ws == null) return null;
+                var docs = new List<DXP.IDXPDocument>();
+                AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_FreeDocumentsProject(ws), docs);
+                int n = ws.DM_ProjectCount();
+                for (int i = 0; i < n; i++)
+                {
+                    try { AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_Projects(ws, i), docs); }
+                    catch (Exception ex) { Catch.Log(ex); }
+                }
+                foreach (DXP.IDXPDocument d in docs)
+                {
+                    if (d == null) continue;
+                    if (!string.Equals(d.DM_DocumentKind() ?? "", kind, StringComparison.OrdinalIgnoreCase)) continue;
+                    string file = d.DM_FileName() ?? "";
+                    string full = d.DM_FullPath() ?? "";
+                    if (string.Equals(file, nameOrPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(full, nameOrPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(System.IO.Path.GetFileName(full), nameOrPath, StringComparison.OrdinalIgnoreCase))
+                        return full;
+                }
+            }
+            catch (Exception ex) { LogCatch("FindOpenLibraryPath", ex); }
+            return null;
+        }
+
+        private static void AddProjectDocs(DXP.IDXPProject prj, List<DXP.IDXPDocument> docs)
+        {
+            if (prj == null) return;
+            int n;
+            try { n = prj.DM_LogicalDocumentCount(); }
+            catch (Exception ex) { Catch.Log(ex); return; }
+            for (int i = 0; i < n; i++)
+            {
+                try { docs.Add(prj.Internal_DM_LogicalDocuments(i) as DXP.IDXPDocument); }
+                catch (Exception ex) { Catch.Log(ex); }
+            }
+        }
+
+        /// <summary>
+        /// Describes the currently open/focused library document (SchLib or PcbLib):
+        /// kind, file name, full path, saved state and symbol/footprint count. Use this
+        /// (and get_project_documents) before library operations to learn the real name
+        /// and path of the library to pass to sch_lib_*/pcb_lib_* tools.
+        /// </summary>
+        public static string GetOpenLibraryInfo()
+        {
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                if (focus == null) return "No document is open/focused in Altium.";
+                string kind = focus.DM_DocumentKind() ?? "";
+                if (!string.Equals(kind, "SCHLIB", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(kind, "PCBLIB", StringComparison.OrdinalIgnoreCase))
+                    return "The focused document is not a library: " + (focus.DM_FileName() ?? "")
+                        + " (kind " + kind + "). Open/create a .SchLib or .PcbLib to inspect libraries.";
+
+                string name = focus.DM_FileName() ?? "";
+                string full = focus.DM_FullPath() ?? "";
+                bool saved = !string.IsNullOrWhiteSpace(full) && System.IO.File.Exists(full);
+                string content;
+                if (string.Equals(kind, "SCHLIB", StringComparison.OrdinalIgnoreCase))
+                {
+                    ISch_Lib lib = GetSchLibrary(null, out _, out _);
+                    content = (lib == null ? "?" : CountSchLibSymbols(lib).ToString()) + " symbol(s)";
+                }
+                else
+                {
+                    IPCB_Library lib = GetOpenPcbLibrary(null, out _);
+                    int fp = 0;
+                    if (lib != null) { try { fp = lib.ComponentCount(); } catch (Exception ex) { Catch.Log(ex); } }
+                    content = fp + " footprint(s)";
+                }
+                return "Open library: " + name + " (kind " + kind + ")\n" +
+                    "FullPath: " + (saved ? full : "(free document, not saved to disk)") + "\n" +
+                    "Saved to disk: " + saved + "\n" +
+                    "Content: " + content;
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        private static int CountSchLibSymbols(ISch_Lib lib)
+        {
+            int n = 0;
+            ISch_Iterator it = null;
+            try
+            {
+                it = ISch_LibHelper.SchLibIterator_Create(lib);
+                ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
+                while (obj != null)
+                {
+                    if (obj is ISch_Component) n++;
+                    obj = ISch_IteratorHelper.NextSchObject(it);
+                }
+            }
+            catch (Exception ex) { LogCatch("CountSchLibSymbols", ex); }
+            finally
+            {
+                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch (Exception ex) { Catch.Log(ex); } }
+            }
+            return n;
+        }
+
         /// <summary>Lists symbols of a .SchLib: name, description, pin count.</summary>
-        public static List<Dictionary<string, object>> SchLibListSymbols(string libraryPath)
+        public static List<Dictionary<string, object>> SchLibListSymbols([Optional] string libraryPath)
         {
             var result = new List<Dictionary<string, object>>();
-            ISch_Lib lib = LoadSchLibrary(libraryPath, out string err);
+            ISch_Lib lib = GetSchLibrary(libraryPath, out string err, out _);
             if (lib == null)
             {
                 result.Add(new Dictionary<string, object> { ["error"] = err });
@@ -78,21 +301,98 @@ namespace AI.Assistant
             catch (Exception ex) { LogCatch("SchLibListSymbols", ex); }
             finally
             {
-                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch { } }
+                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch (Exception ex) { Catch.Log(ex); } }
             }
             return result;
         }
 
         /// <summary>
-        /// Adds a new symbol to a .SchLib. pins: JSON array of
-        /// {"designator":"1","name":"VCC","electrical":"passive","side":"left"|"right"}.
-        /// electrical: passive|input|output|io|power|opencollector|openemitter|hiz.
-        /// The body rectangle is auto-sized (2.54 mm pin pitch, 7.62 mm pin length).
+        /// Dumps one symbol from a .SchLib: designator, comment, description, footprint
+        /// model name and the full pin list (designator, name, electrical type). Use this
+        /// to verify a symbol after sch_lib_add_symbol / sch_lib_apply_pin_data.
         /// </summary>
-        public static string SchLibAddSymbol(string libraryPath, string name, string pins, string description = "")
+        public static string SchLibGetSymbol([Optional] string libraryPath, string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
-            ISch_Lib lib = LoadSchLibrary(libraryPath, out string err);
+            ISch_Lib lib = GetSchLibrary(libraryPath, out string err, out _);
+            if (lib == null) return "Error: " + err;
+
+            try
+            {
+                ISch_Component comp = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
+                if (comp == null)
+                    return "Symbol '" + name + "' not found in the library. Use sch_lib_list_symbols to see the real names.";
+
+                var info = new Dictionary<string, object>
+                {
+                    ["Name"] = SafeStr(() => comp.GetState_LibReference()),
+                    ["Description"] = SafeStr(() => comp.GetState_ComponentDescription())
+                };
+                try
+                {
+                    ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
+                    if (d != null) info["Designator"] = SafeStr(() => d.GetState_Text());
+                }
+                catch (Exception ex) { Catch.Log(ex); }
+                try
+                {
+                    ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
+                    if (c != null) info["Comment"] = SafeStr(() => c.GetState_Text());
+                }
+                catch (Exception ex) { Catch.Log(ex); }
+
+                var pins = new List<Dictionary<string, object>>();
+                ForEachSchObject(comp, SCH.TObjectId.ePin, "SchLibGetSymbol.Pins", obj =>
+                {
+                    var pin = obj as ISch_Pin;
+                    if (pin == null) return true;
+                    pins.Add(new Dictionary<string, object>
+                    {
+                        ["designator"] = SafeStr(() => pin.GetState_Designator()),
+                        ["name"] = SafeStr(() => pin.GetState_Name()),
+                        ["electrical"] = PinElectricalName(SafeInt(() => pin.Internal_GetState_Electrical()))
+                    });
+                    return true;
+                });
+                info["Pins"] = pins;
+
+                string fp = FirstFootprintName(comp);
+                if (!string.IsNullOrEmpty(fp)) info["Footprint"] = fp;
+
+                return DesignJson.ToJson(new List<object> { info });
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        private static string PinElectricalName(int code)
+        {
+            switch (code)
+            {
+                case 0: return "input";
+                case 1: return "io";
+                case 2: return "output";
+                case 3: return "opencollector";
+                case 5: return "hiz";
+                case 6: return "openemitter";
+                case 7: return "power";
+                default: return "passive";
+            }
+        }
+        /// {"designator":"1","name":"VCC","electrical":"power","side":"left"|"right"|"top"|"bottom"}.
+        /// electrical: passive|input|output|io|power|opencollector|openemitter|hiz.
+        /// The body rectangle is auto-sized (2.54 mm pin pitch, 7.62 mm pin length).
+        /// Optional designator (e.g. "U1"), comment/value, footprint model name and the
+        /// .PcbLib path to link into the symbol. replace=true removes an existing symbol
+        /// with the same name before adding. Saves the library when it has a disk path.
+        /// </summary>
+        public static string SchLibAddSymbol([Optional] string libraryPath, string name, string pins, string description = "",
+            string designator = "", string comment = "", string footprint = "", string pcbLibPath = "", bool replace = false)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
+            ISch_Lib lib = GetSchLibrary(libraryPath, out string err, out string savePath);
             if (lib == null) return "Error: " + err;
 
             List<object> pinList;
@@ -102,46 +402,195 @@ namespace AI.Assistant
 
             try
             {
+                if (replace)
+                {
+                    try
+                    {
+                        ISch_Component old = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
+                        if (old != null) ISch_LibHelper.RemoveSchComponent(lib, old);
+                    }
+                    catch (Exception ex) { Catch.Log(ex); }
+                }
+
+                var comp = (ISch_Component)SchCreate(SCH.TObjectId.eSchComponent);
+                comp.SetState_LibReference(name);
+                if (!string.IsNullOrWhiteSpace(description))
+                {
+                    try { comp.SetState_ComponentDescription(description); } catch (Exception ex) { Catch.Log(ex); }
+                }
+
+                string pinErr = PopulateSymbolPins(comp, pinList);
+                if (pinErr != null) return "Error: " + pinErr;
+
+                ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
+
+                ISch_LibHelper.AddSchComponent(lib, comp);
+                string target = System.IO.Path.GetFileName(string.IsNullOrEmpty(savePath) ? (libraryPath ?? "open library") : savePath);
+                if (!string.IsNullOrEmpty(savePath))
+                {
+                    try { lib.SaveToFile(savePath); } catch (Exception ex) { return "Error: added symbol but could not save the library: " + ex.Message; }
+                    return "Added symbol '" + name + "' (" + pinList.Count + " pins) to " + target + " and saved the library.";
+                }
+                return "Added symbol '" + name + "' (" + pinList.Count + " pins) to the open library '" + target
+                    + "'. The library is not saved to disk yet - call save_document (with fullPath) to persist it.";
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Replaces the pins (and body rectangle) of an existing symbol in a .SchLib with
+        /// the given pin data - same JSON shape as sch_lib_add_symbol. Also updates the
+        /// designator/comment/footprint when provided. Use this to upgrade a placeholder
+        /// symbol once the real pin data is known. Saves the library when it has a path.
+        /// </summary>
+        public static string SchLibApplyPinData([Optional] string libraryPath, string name, string pins,
+            string designator = "", string comment = "", string footprint = "", string pcbLibPath = "")
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
+            ISch_Lib lib = GetSchLibrary(libraryPath, out string err, out string savePath);
+            if (lib == null) return "Error: " + err;
+
+            List<object> pinList;
+            try { pinList = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(pins ?? "[]"); }
+            catch (Exception ex) { return "Error: pins JSON parse failed: " + ex.Message; }
+            if (pinList == null) pinList = new List<object>();
+
+            try
+            {
+                ISch_Component comp = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
+                if (comp == null)
+                    return "Error: symbol '" + name + "' not found in the library. Use sch_lib_list_symbols / get_open_library_info to learn the real names.";
+
+                var toRemove = new List<ISch_BasicContainer>();
+                ForEachSchObject(comp, SCH.TObjectId.ePin, "SchLibApplyPinData", child => { toRemove.Add(child); return true; });
+                ForEachSchObject(comp, SCH.TObjectId.eRectangle, "SchLibApplyPinData", child => { toRemove.Add(child); return true; });
+                foreach (ISch_BasicContainer child in toRemove)
+                {
+                    try { ISch_BasicContainerHelper.RemoveSchObject(comp, child); } catch (Exception ex) { Catch.Log(ex); }
+                }
+
+                string pinErr = PopulateSymbolPins(comp, pinList);
+                if (pinErr != null) return "Error: " + pinErr;
+
+                ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
+
+                string target = System.IO.Path.GetFileName(string.IsNullOrEmpty(savePath) ? (libraryPath ?? "open library") : savePath);
+                if (!string.IsNullOrEmpty(savePath))
+                {
+                    try { lib.SaveToFile(savePath); } catch (Exception ex) { return "Error: updated pins but could not save the library: " + ex.Message; }
+                    return "Updated symbol '" + name + "' with " + pinList.Count + " pins in " + target + " and saved the library.";
+                }
+                return "Updated symbol '" + name + "' with " + pinList.Count + " pins in the open library '" + target
+                    + "'. The library is not saved to disk yet - call save_document (with fullPath) to persist it.";
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Draws the body rectangle and pins (left/right/top/bottom sides) into a library
+        /// component. Returns null on success or an error message. Existing pin/rect
+        /// children are NOT touched - callers remove them first when replacing.
+        /// </summary>
+        private static string PopulateSymbolPins(ISch_Component comp, List<object> pinList)
+        {
+            try
+            {
                 var left = new List<Dictionary<string, object>>();
                 var right = new List<Dictionary<string, object>>();
+                var top = new List<Dictionary<string, object>>();
+                var bottom = new List<Dictionary<string, object>>();
                 foreach (object o in pinList)
                 {
                     var pd = o as Dictionary<string, object> ?? Newtonsoft.Json.Linq.JObject.FromObject(o).ToObject<Dictionary<string, object>>();
-                    string side = (DesignJson.Str(pd, "side", "left") ?? "left").ToLowerInvariant();
-                    (side == "right" ? right : left).Add(pd);
+                    switch ((DesignJson.Str(pd, "side", "left") ?? "left").ToLowerInvariant())
+                    {
+                        case "right": right.Add(pd); break;
+                        case "top": top.Add(pd); break;
+                        case "bottom": bottom.Add(pd); break;
+                        default: left.Add(pd); break;
+                    }
                 }
 
                 const int pitch = 10;      // SCH units (10 units = 100 mil = 2.54 mm)
                 const int pinLen = 30;     // 300 mil
                 int rows = Math.Max(1, Math.Max(left.Count, right.Count));
                 int bodyH = rows * pitch;
-                int bodyW = Math.Max(40, MaxPinNameLen(left) * 6 + MaxPinNameLen(right) * 6 + 20);
-
-                var comp = (ISch_Component)SchCreate(SCH.TObjectId.eSchComponent);
-                comp.SetState_LibReference(name);
-                if (!string.IsNullOrWhiteSpace(description))
-                {
-                    try { comp.SetState_ComponentDescription(description); } catch { }
-                }
+                int bodyW = Math.Max(40, (MaxPinNameLen(left) + MaxPinNameLen(right)) * 6 + 20);
+                int pinsAcross = Math.Max(top.Count, bottom.Count);
+                if (pinsAcross > 1) bodyW = Math.Max(bodyW, (pinsAcross - 1) * pitch + 20);
 
                 var rect = (ISch_Rectangle)SchCreate(SCH.TObjectId.eRectangle);
                 (rect as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = pinLen, Y = 0 });
                 rect.SetState_Corner(new DXP.Point { X = pinLen + bodyW, Y = bodyH });
-                try { rect.SetState_Transparent(true); } catch { }
+                try { rect.SetState_Transparent(true); } catch (Exception ex) { Catch.Log(ex); }
                 ISch_BasicContainerHelper.AddSchObject(comp, rect);
 
+                int centerX = pinLen + bodyW / 2;
                 for (int i = 0; i < left.Count; i++)
-                    AddLibPin(comp, left[i], 0, bodyH - i * pitch, pinLen, false);
+                    AddLibPin(comp, left[i], 0, bodyH - i * pitch, pinLen, 0);
                 for (int i = 0; i < right.Count; i++)
-                    AddLibPin(comp, right[i], pinLen + bodyW + pinLen, bodyH - i * pitch, pinLen, true);
-
-                ISch_LibHelper.AddSchComponent(lib, comp);
-                lib.SaveToFile(libraryPath);
-                return "Added symbol '" + name + "' (" + (left.Count + right.Count) + " pins) to " + System.IO.Path.GetFileName(libraryPath) + " and saved the library.";
+                    AddLibPin(comp, right[i], pinLen + bodyW + pinLen, bodyH - i * pitch, pinLen, 2);
+                int topStart = centerX - ((top.Count - 1) * pitch) / 2;
+                for (int i = 0; i < top.Count; i++)
+                    AddLibPin(comp, top[i], topStart + i * pitch, bodyH + pinLen, pinLen, 1);
+                int bottomStart = centerX - ((bottom.Count - 1) * pitch) / 2;
+                for (int i = 0; i < bottom.Count; i++)
+                    AddLibPin(comp, bottom[i], bottomStart + i * pitch, -pinLen, pinLen, 3);
+                return null;
             }
             catch (Exception ex)
             {
-                return "Error: " + ex.Message;
+                return ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Sets the component designator/comment text and links the footprint model
+        /// (PCBLIB) when provided. All steps are best-effort and never throw.
+        /// </summary>
+        private static void ApplySymbolMeta(ISch_Component comp, string designator, string comment, string footprint, string pcbLibPath)
+        {
+            if (!string.IsNullOrWhiteSpace(designator))
+            {
+                try
+                {
+                    ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
+                    if (d != null) d.SetState_Text(designator);
+                }
+                catch (Exception ex) { LogCatch("SchLibAddSymbol.Designator", ex); }
+            }
+            if (!string.IsNullOrWhiteSpace(comment))
+            {
+                try
+                {
+                    ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
+                    if (c != null) c.SetState_Text(comment);
+                }
+                catch (Exception ex) { LogCatch("SchLibAddSymbol.Comment", ex); }
+            }
+            if (!string.IsNullOrWhiteSpace(footprint))
+            {
+                try
+                {
+                    ISch_Implementation impl = ISch_ComponentHelper.AddSchImplementation(comp);
+                    if (impl != null)
+                    {
+                        impl.SetState_ModelType("PCBLIB");
+                        impl.SetState_ModelName(footprint);
+                        try { impl.SetState_Description(footprint); } catch (Exception ex) { Catch.Log(ex); }
+                        if (!string.IsNullOrWhiteSpace(pcbLibPath))
+                        {
+                            try { impl.AddDataFileLink("PCBLIB", pcbLibPath, ""); } catch (Exception ex) { Catch.Log(ex); }
+                        }
+                    }
+                }
+                catch (Exception ex) { LogCatch("SchLibAddSymbol.Footprint", ex); }
             }
         }
 
@@ -156,27 +605,26 @@ namespace AI.Assistant
             return n;
         }
 
-        private static void AddLibPin(ISch_Component comp, Dictionary<string, object> pd, int x, int y, int pinLen, bool rightSide)
+        /// <summary>
+        /// Adds one pin to a library component. orientation is the pin rotation in 90-degree
+        /// increments: 0 = points right, 1 = down, 2 = left, 3 = up. The pin's location is
+        /// its wire-connection (hot) end; the pin extends in the orientation direction.
+        /// </summary>
+        private static void AddLibPin(ISch_Component comp, Dictionary<string, object> pd, int x, int y, int pinLen, int orientation)
         {
             string designator = DesignJson.Str(pd, "designator", "") ?? "";
             string name = DesignJson.Str(pd, "name", designator) ?? "";
             string electrical = DesignJson.Str(pd, "electrical", "passive") ?? "passive";
 
             var pin = (ISch_Pin)SchCreate(SCH.TObjectId.ePin);
-            try { pin.SetState_Designator(designator); } catch { }
-            try { pin.SetState_Name(name); } catch { }
-            try { pin.SetState_PinLength(pinLen); } catch { }
+            try { pin.SetState_Designator(designator); } catch (Exception ex) { Catch.Log(ex); }
+            try { pin.SetState_Name(name); } catch (Exception ex) { Catch.Log(ex); }
+            try { pin.SetState_PinLength(pinLen); } catch (Exception ex) { Catch.Log(ex); }
             (pin as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = x, Y = y });
             TrySetPinElectrical(pin, electrical);
-            if (rightSide)
+            if (orientation != 0)
             {
-                try
-                {
-                    var g = pin as ISch_GraphicalObject;
-                    var loc = g.Internal_GetState_Location();
-                    g.RotateBy90(loc, 2);
-                }
-                catch (Exception ex) { LogCatch("AddLibPin.Rotate", ex); }
+                try { pin.SetState_Orientation(orientation * 90); } catch (Exception ex) { LogCatch("AddLibPin.Orientation", ex); }
             }
             ISch_BasicContainerHelper.AddSchObject(comp, pin);
         }
@@ -197,10 +645,9 @@ namespace AI.Assistant
             }
             try
             {
-                MethodInfo m = pin.GetType().GetMethod("SetState_Electrical", new[] { typeof(int) });
-                if (m != null) m.Invoke(pin, new object[] { code });
+                pin.SetState_Electrical(code);
             }
-            catch { }
+            catch (Exception ex) { Catch.Log(ex); }
         }
 
         // ------------------------------------------------------------------ PcbLib
@@ -208,11 +655,28 @@ namespace AI.Assistant
         private static IPCB_Library GetOpenPcbLibrary(string libraryPath, out string error)
         {
             error = null;
-            if (string.IsNullOrWhiteSpace(libraryPath)) { error = "libraryPath is required."; return null; }
-            if (!System.IO.File.Exists(libraryPath)) { error = "library file not found: " + libraryPath; return null; }
             StartPcbServer();
             object srv = GetPcbServerObject();
             if (srv == null) { error = "PCB server is not running."; return null; }
+
+            if (string.IsNullOrWhiteSpace(libraryPath))
+            {
+                try { return ((IPCB_ServerInterface)srv).Internal_GetCurrentPCBLibrary() as IPCB_Library; }
+                catch (Exception ex) { error = "could not access the open PCB library: " + ex.Message; return null; }
+            }
+
+            if (!System.IO.File.Exists(libraryPath))
+            {
+                string full = FindOpenLibraryPath(libraryPath, "PCBLIB");
+                if (full != null) libraryPath = full;
+            }
+
+            if (!System.IO.File.Exists(libraryPath))
+            {
+                error = "library file not found: " + libraryPath
+                    + ". Use get_open_library_info / get_project_documents to learn the real library path.";
+                return null;
+            }
 
             try
             {
@@ -222,7 +686,7 @@ namespace AI.Assistant
             catch (Exception ex) { LogCatch("GetOpenPcbLibrary.Load", ex); }
 
             string r = OpenDocument(libraryPath);
-            if (r.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) { error = r; return null; }
+            if (ToolResult.From(r).IsError) { error = r; return null; }
             try
             {
                 return ((IPCB_ServerInterface)srv).Internal_GetCurrentPCBLibrary() as IPCB_Library;
@@ -235,7 +699,7 @@ namespace AI.Assistant
         }
 
         /// <summary>Lists footprints of a .PcbLib: name (pattern), pad count, description.</summary>
-        public static List<Dictionary<string, object>> PcbLibListFootprints(string libraryPath)
+        public static List<Dictionary<string, object>> PcbLibListFootprints([Optional] string libraryPath)
         {
             var result = new List<Dictionary<string, object>>();
             IPCB_Library lib = GetOpenPcbLibrary(libraryPath, out string err);
@@ -281,7 +745,7 @@ namespace AI.Assistant
                         var owner = IPCB_PrimitiveHelper.GetState_Component(pad);
                         if (owner != null && ReferenceEquals(owner, comp)) count++;
                     }
-                    catch { }
+                    catch (Exception ex) { Catch.Log(ex); }
                     return true;
                 });
                 return count;
@@ -294,7 +758,7 @@ namespace AI.Assistant
         /// {"name":"1","x":0,"y":0,"size_x":1.5,"size_y":0.9,"hole":0,"shape":"rect"|"round","layer":"top"|"multilayer"}
         /// (all mm, origin = footprint center). The library is saved afterwards.
         /// </summary>
-        public static string PcbLibAddPads(string libraryPath, string footprintName, string pads)
+        public static string PcbLibAddPads([Optional] string libraryPath, string footprintName, string pads)
         {
             if (string.IsNullOrWhiteSpace(footprintName)) return "Error: footprintName is required.";
             List<object> padList;
@@ -327,7 +791,7 @@ namespace AI.Assistant
         /// QFN-n | SOT23-n | BGA-n | DIP-n | HEADER-n. paramsJson (optional):
         /// {"pitch":..,"span":..,"body_l":..,"body_w":..,"pins":..,"rows":..,"cols":..,"pin_d":..,"ball":..}.
         /// </summary>
-        public static string PcbLibGenerateFootprint(string libraryPath, string footprintName, string package, string paramsJson = null)
+        public static string PcbLibGenerateFootprint([Optional] string libraryPath, string footprintName, string package, string paramsJson = null)
         {
             var p = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrWhiteSpace(paramsJson))
@@ -348,8 +812,15 @@ namespace AI.Assistant
 
         private static string PcbLibBuildFootprint(string libraryPath, string footprintName, List<PadSpec> specs)
         {
+            if (string.IsNullOrWhiteSpace(libraryPath))
+            {
+                IPCB_Library openLib = GetOpenPcbLibrary(null, out string openErr);
+                if (openLib == null) return "Error: " + openErr;
+                return BuildFootprintInLib(openLib, "open library", footprintName, specs);
+            }
+
             string openResult = OpenDocument(libraryPath);
-            if (openResult.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return openResult;
+            if (ToolResult.From(openResult).IsError) return openResult;
 
             StartPcbServer();
             object srv = GetPcbServerObject();
@@ -358,6 +829,11 @@ namespace AI.Assistant
             catch (Exception ex) { return "Error: could not access the PCB library: " + ex.Message; }
             if (lib == null) return "Error: no current PCB library (is " + System.IO.Path.GetFileName(libraryPath) + " a .PcbLib open in Altium?).";
 
+            return BuildFootprintInLib(lib, System.IO.Path.GetFileName(libraryPath), footprintName, specs);
+        }
+
+        private static string BuildFootprintInLib(IPCB_Library lib, string libLabel, string footprintName, List<PadSpec> specs)
+        {
             try
             {
                 var existing = IPCB_LibraryHelper.GetComponentByName(lib, footprintName);
@@ -373,10 +849,10 @@ namespace AI.Assistant
                 foreach (PadSpec spec in specs)
                     AddLibraryPad(board, spec);
 
-                try { lib.RefreshView(); } catch { }
+                try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SaveDocument(null);
                 return "Added footprint '" + footprintName + "' (" + specs.Count + " pads) to "
-                    + System.IO.Path.GetFileName(libraryPath) + ". " + save;
+                    + libLabel + ". " + save;
             }
             catch (Exception ex)
             {
@@ -419,16 +895,17 @@ namespace AI.Assistant
         }
 
         /// <summary>Library inventory: detects library type and lists content counts.</summary>
-        public static string LibInfo(string libraryPath)
+        public static string LibInfo([Optional] string libraryPath)
         {
-            if (string.IsNullOrWhiteSpace(libraryPath)) return "Error: libraryPath is required.";
+            if (string.IsNullOrWhiteSpace(libraryPath))
+                return GetOpenLibraryInfo();
             string ext = System.IO.Path.GetExtension(libraryPath).ToLowerInvariant();
             switch (ext)
             {
                 case ".schlib":
-                    return "SchLib: " + SchLibListSymbols(libraryPath).Count + " symbols.";
+                    return "SchLib: " + CountEntries(SchLibListSymbols(libraryPath)) + " symbols.";
                 case ".pcblib":
-                    return "PcbLib: " + PcbLibListFootprints(libraryPath).Count + " footprints.";
+                    return "PcbLib: " + CountEntries(PcbLibListFootprints(libraryPath)) + " footprints.";
                 case ".intlib":
                     return "IntLib (compiled): open the source .LibPkg to edit; use lib_open to inspect via Altium.";
                 case ".dblib":
@@ -437,6 +914,16 @@ namespace AI.Assistant
                 default:
                     return "Unknown library type '" + ext + "'. Supported: .SchLib, .PcbLib, .IntLib, .DbLib.";
             }
+        }
+
+        /// <summary>Counts real entries, ignoring error rows returned by the list helpers.</summary>
+        private static int CountEntries(List<Dictionary<string, object>> rows)
+        {
+            if (rows == null) return 0;
+            int n = 0;
+            foreach (var r in rows)
+                if (r != null && !r.ContainsKey("error")) n++;
+            return n;
         }
     }
 }

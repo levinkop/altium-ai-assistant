@@ -5,24 +5,26 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace AI.Assistant
 {
-    public sealed class MCPServer
+    /// <summary>
+    /// HTTP + SSE MCP server (JSON-RPC 2.0). Fully async: a single accept loop and
+    /// one async SSE pump per client that blocks only on the outbox semaphore, so
+    /// connections do not occupy thread-pool threads while idle. Altium.SDK work is
+    /// still marshalled to Altium's main thread by the tool handlers themselves.
+    /// </summary>
+    public sealed class MCPServer : IDisposable
     {
-        private static readonly Lazy<MCPServer> _instance = new Lazy<MCPServer>(() => new MCPServer());
-        public static MCPServer Instance => _instance.Value;
-
         private HttpListener _listener;
-        private Thread _serverThread;
+        private Task _serverTask;
         private volatile bool _running;
         private readonly ConcurrentDictionary<string, SseClient> _sseClients = new ConcurrentDictionary<string, SseClient>();
         private string _serverUrl;
         private bool _shutdownHooked;
-
-        private MCPServer() { }
 
         public bool IsRunning => _running;
         public int Port { get; private set; }
@@ -33,11 +35,15 @@ namespace AI.Assistant
             Port = MCPSettings.Port;
             _serverUrl = $"http://localhost:{Port}/";
 
-            // Clean shutdown on Altium exit: close the listener and all SSE streams.
+            // Clean shutdown on Altium exit: close the listener and wake the SSE pumps.
             if (!_shutdownHooked)
             {
                 _shutdownHooked = true;
-                AppDomain.CurrentDomain.ProcessExit += (s, e) => Stop();
+                AppDomain.CurrentDomain.ProcessExit += (s, e) =>
+                {
+                    try { Stop(); }
+                    catch (Exception ex) { Catch.Log("ProcessExit", ex); }
+                };
             }
         }
 
@@ -52,18 +58,13 @@ namespace AI.Assistant
                 _listener.Start();
                 _running = true;
 
-                _serverThread = new Thread(ListenLoop)
-                {
-                    IsBackground = true,
-                    Name = "MCP-Server"
-                };
-                _serverThread.Start();
+                _serverTask = Task.Run((Func<Task>)ListenLoopAsync);
 
                 Log($"MCP Server started on {_serverUrl}");
             }
             catch (Exception ex)
             {
-                Log($"Failed to start MCP Server: {ex.Message}");
+                Log("Failed to start MCP Server: " + ex.Message);
                 _running = false;
             }
         }
@@ -73,25 +74,32 @@ namespace AI.Assistant
             if (!_running) return;
             _running = false;
 
-            try { _listener?.Stop(); } catch { }
-            try { _listener?.Close(); } catch { }
+            try { _listener?.Stop(); } catch (Exception ex) { Catch.Log("Stop.Listener", ex); }
+            try { _listener?.Close(); } catch (Exception ex) { Catch.Log("Stop.Listener.Close", ex); }
 
-            // Do NOT dispose the SSE writers here: each SSE thread owns its writer and
-            // disposes it in its own finally block once the loop sees _running == false.
-            // Disposing from this thread would race with in-flight writes on that stream.
+            // Wake every SSE pump so it observes _running == false and exits promptly.
+            // The writers are NOT disposed here: each SSE pump owns and disposes its own
+            // writer once its loop ends, so there is no cross-thread writer race.
+            foreach (var kvp in _sseClients)
+            {
+                try { kvp.Value.Signal.Release(); }
+                catch (Exception ex) { Catch.Log("Stop.Signal", ex); }
+            }
+
             _sseClients.Clear();
-
             Log("MCP Server stopped");
         }
 
-        /// <summary>
-        /// Enqueues a server-initiated message to a specific SSE client.
-        /// </summary>
+        /// <summary>Enqueues a server-initiated message to a specific SSE client.</summary>
         public void SendToClient(string clientId, JObject message)
         {
             if (message == null || clientId == null) return;
             if (_sseClients.TryGetValue(clientId, out SseClient client))
+            {
                 client.Outgoing.Enqueue(message);
+                try { client.Signal.Release(); }
+                catch (Exception ex) { Catch.Log("SendToClient", ex); }
+            }
         }
 
         /// <summary>Enqueues a message to all connected SSE clients.</summary>
@@ -99,37 +107,51 @@ namespace AI.Assistant
         {
             if (message == null) return;
             foreach (var kvp in _sseClients)
+            {
                 kvp.Value.Outgoing.Enqueue(message);
+                try { kvp.Value.Signal.Release(); }
+                catch (Exception ex) { Catch.Log("Broadcast", ex); }
+            }
         }
 
         /// <summary>
-        /// Accept loop. Each request is handed to the thread pool so a long-lived SSE
+        /// Accept loop. Each request is dispatched as a task so a long-lived SSE
         /// connection never blocks the listener. When the listener is stopped, the
-        /// pending GetContext throws and the loop exits.
+        /// pending GetContextAsync throws and the loop exits.
         /// </summary>
-        private void ListenLoop()
+        private async Task ListenLoopAsync()
         {
             while (_running)
             {
                 HttpListenerContext ctx;
                 try
                 {
-                    ctx = _listener.GetContext();
+                    ctx = await _listener.GetContextAsync();
                 }
                 catch (ObjectDisposedException) { break; }
-                catch (HttpListenerException) { break; }
+                catch (HttpListenerException ex)
+                {
+                    if (!_running) break;
+                    Catch.Log("ListenLoop", ex);
+                    continue;
+                }
                 catch (Exception ex)
                 {
-                    Log($"Listen error: {ex.Message}");
+                    if (!_running) break;
+                    Catch.Log("ListenLoop", ex);
                     continue;
                 }
                 if (ctx == null) continue;
 
-                ThreadPool.QueueUserWorkItem(_ => ProcessRequest(ctx));
+                Task t = ProcessRequestAsync(ctx);
+                _ = t.ContinueWith(prev =>
+                {
+                    if (prev.IsFaulted) Log("Request task faulted: " + prev.Exception);
+                }, TaskContinuationOptions.OnlyOnFaulted);
             }
         }
 
-        private void ProcessRequest(HttpListenerContext ctx)
+        private async Task ProcessRequestAsync(HttpListenerContext ctx)
         {
             try
             {
@@ -147,48 +169,47 @@ namespace AI.Assistant
                     return;
                 }
 
-                if (path != "/health" && !CheckAuth(ctx))
+                if (path != "/health" && !await CheckAuthAsync(ctx))
                     return;
 
                 if (path == "" && method == "GET")
                 {
-                    HandleSseConnection(ctx, legacy: true);
+                    await HandleSseConnectionAsync(ctx, legacy: true);
                 }
                 else if (path == "" && method == "POST")
                 {
-                    HandleMessage(ctx);
+                    await HandleMessageAsync(ctx);
                 }
-                else if (path == "/sse" && method == "GET")
+                else if ((path == "/sse" || path == "/mcp") && method == "GET")
                 {
-                    HandleSseConnection(ctx, legacy: false);
-                }
-                else if (path == "/mcp" && method == "GET")
-                {
-                    HandleSseConnection(ctx, legacy: false);
+                    await HandleSseConnectionAsync(ctx, legacy: false);
                 }
                 else if ((path == "/sse" || path == "/messages" || path == "/mcp") && method == "POST")
                 {
-                    HandleMessage(ctx);
+                    await HandleMessageAsync(ctx);
                 }
                 else if (path == "/health" && method == "GET")
                 {
-                    WriteJsonResponse(ctx, new { status = "ok", connections = _sseClients.Count, running = _running });
+                    await WriteJsonResponseAsync(ctx, new { status = "ok", connections = _sseClients.Count, running = _running });
                 }
                 else
                 {
                     ctx.Response.StatusCode = 404;
-                    WriteJsonResponse(ctx, new { error = "Not found" });
+                    await WriteJsonResponseAsync(ctx, new { error = "Not found" });
                 }
             }
             catch (Exception ex)
             {
-                Log($"Request error: {ex.Message}");
+                Catch.Log("ProcessRequest", ex);
                 try
                 {
                     ctx.Response.StatusCode = 500;
-                    WriteJsonResponse(ctx, new { error = ex.Message });
+                    await WriteJsonResponseAsync(ctx, new { error = ex.Message });
                 }
-                catch { }
+                catch (Exception writeEx)
+                {
+                    Catch.Log("ProcessRequest.Write", writeEx);
+                }
             }
         }
 
@@ -196,7 +217,7 @@ namespace AI.Assistant
         /// Optional bearer-token check. When MCPAuthToken is configured, requests must
         /// carry "Authorization: Bearer &lt;token&gt;" or "X-Mcp-Token: &lt;token&gt;".
         /// </summary>
-        private bool CheckAuth(HttpListenerContext ctx)
+        private async Task<bool> CheckAuthAsync(HttpListenerContext ctx)
         {
             string token = MCPSettings.AuthToken;
             if (string.IsNullOrEmpty(token)) return true;
@@ -213,11 +234,11 @@ namespace AI.Assistant
 
             Log("Rejected request (bad/missing auth token): " + ctx.Request.Url.AbsolutePath);
             ctx.Response.StatusCode = 401;
-            WriteJsonResponse(ctx, new { error = "Unauthorized: provide the MCP auth token via 'Authorization: Bearer <token>' or 'X-Mcp-Token'." });
+            await WriteJsonResponseAsync(ctx, new { error = "Unauthorized: provide the MCP auth token via 'Authorization: Bearer <token>' or 'X-Mcp-Token'." });
             return false;
         }
 
-        private void HandleSseConnection(HttpListenerContext ctx, bool legacy)
+        private async Task HandleSseConnectionAsync(HttpListenerContext ctx, bool legacy)
         {
             string clientId = Guid.NewGuid().ToString("N");
             ctx.Response.ContentType = "text/event-stream";
@@ -225,10 +246,13 @@ namespace AI.Assistant
             ctx.Response.Headers.Add("Connection", "keep-alive");
             ctx.Response.StatusCode = 200;
 
-            Stream outputStream = ctx.Response.OutputStream;
-            var writer = new StreamWriter(outputStream, Encoding.UTF8) { AutoFlush = false };
-
-            var client = new SseClient { Id = clientId, Writer = writer, Outgoing = new ConcurrentQueue<JObject>() };
+            var client = new SseClient
+            {
+                Id = clientId,
+                Writer = new StreamWriter(ctx.Response.OutputStream, Encoding.UTF8) { AutoFlush = false },
+                Outgoing = new ConcurrentQueue<JObject>(),
+                Signal = new SemaphoreSlim(0, int.MaxValue)
+            };
             _sseClients.TryAdd(clientId, client);
 
             Log($"SSE client connected: {clientId}");
@@ -237,59 +261,60 @@ namespace AI.Assistant
             {
                 // Announce the message endpoint immediately so the client sees the
                 // handshake and the HTTP response headers are flushed to the wire.
-                SendSseEvent(writer, "endpoint", $"/messages?sessionId={clientId}");
+                await SendSseEventAsync(client.Writer, "endpoint", $"/messages?sessionId={clientId}");
                 if (legacy)
-                    SendSseEvent(writer, "hello", "connected");
-                writer.Flush();
+                    await SendSseEventAsync(client.Writer, "hello", "connected");
+                await client.Writer.FlushAsync();
 
-                DateTime lastKeepAlive = DateTime.UtcNow;
                 while (_running)
                 {
-                    bool wrote = false;
-                    while (client.Outgoing.TryDequeue(out JObject msg))
+                    // Block on the outbox without holding a thread; timeout drives keep-alive.
+                    bool signaled;
+                    try { signaled = await client.Signal.WaitAsync(TimeSpan.FromSeconds(15)); }
+                    catch (ObjectDisposedException) { break; }
+
+                    if (!signaled)
                     {
-                        SendSseEvent(writer, "message", msg.ToString(Formatting.None));
+                        await client.Writer.WriteAsync(": keep-alive\n\n");
+                        await client.Writer.FlushAsync();
+                        continue;
+                    }
+
+                    bool wrote = false;
+                    JObject msg;
+                    while (client.Outgoing.TryDequeue(out msg))
+                    {
+                        await SendSseEventAsync(client.Writer, "message", msg.ToString(Formatting.None));
                         wrote = true;
                     }
                     if (wrote)
-                    {
-                        writer.Flush();
-                        lastKeepAlive = DateTime.UtcNow;
-                    }
-                    else if ((DateTime.UtcNow - lastKeepAlive).TotalSeconds >= 15)
-                    {
-                        writer.Write(": keep-alive\n\n");
-                        writer.Flush();
-                        lastKeepAlive = DateTime.UtcNow;
-                    }
-                    Thread.Sleep(200);
+                        await client.Writer.FlushAsync();
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Catch.Log("SseLoop", ex);
+            }
             finally
             {
                 _sseClients.TryRemove(clientId, out _);
-                try { writer.Dispose(); } catch { }
+                try { client.Signal.Dispose(); } catch (Exception ex) { Catch.Log("SseLoop.Signal", ex); }
+                try { client.Writer.Dispose(); } catch (Exception ex) { Catch.Log("SseLoop.Writer", ex); }
                 Log($"SSE client disconnected: {clientId}");
             }
         }
 
-        private static void SendSseEvent(StreamWriter writer, string eventType, string data)
+        private static async Task SendSseEventAsync(StreamWriter writer, string eventType, string data)
         {
-            try
-            {
-                writer.Write($"event: {eventType}\n");
-                writer.Write($"data: {data}\n\n");
-            }
-            catch { }
+            await writer.WriteAsync($"event: {eventType}\ndata: {data}\n\n");
         }
 
-        private void HandleMessage(HttpListenerContext ctx)
+        private async Task HandleMessageAsync(HttpListenerContext ctx)
         {
             string body;
             using (var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding))
             {
-                body = reader.ReadToEnd();
+                body = await reader.ReadToEndAsync();
             }
 
             JObject request;
@@ -297,22 +322,20 @@ namespace AI.Assistant
             {
                 request = JObject.Parse(body);
             }
-            catch
+            catch (Exception ex)
             {
-                WriteJsonResponse(ctx, CreateErrorResponse(null, -32700, "Parse error"));
+                Catch.Log("HandleMessage.Parse", ex);
+                await WriteJsonResponseAsync(ctx, CreateErrorResponse(null, -32700, "Parse error"));
                 return;
             }
 
             JObject response = ProcessJsonRpc(request);
 
-            if (response != null && request["id"] != null && response["id"] != null)
+            if (response != null && request["id"] != null)
             {
-                WriteJsonResponse(ctx, response);
-            }
-            else if (response != null && request["id"] != null)
-            {
-                response["id"] = request["id"];
-                WriteJsonResponse(ctx, response);
+                if (response["id"] == null)
+                    response["id"] = request["id"];
+                await WriteJsonResponseAsync(ctx, response);
             }
             else
             {
@@ -402,30 +425,23 @@ namespace AI.Assistant
             {
                 Dictionary<string, object> argsDict = JsonUtil.ToDictionary(arguments);
 
-                string result = tool.Handler(argsDict);
-                return CreateResultResponse(id, new JObject
+                ToolResult result = tool.Handler(argsDict);
+                var content = new JArray
                 {
-                    ["content"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["type"] = "text",
-                            ["text"] = result
-                        }
-                    }
-                });
+                    new JObject { ["type"] = "text", ["text"] = result.ToString() }
+                };
+                if (result.IsError)
+                    return CreateResultResponse(id, new JObject { ["content"] = content, ["isError"] = true });
+                return CreateResultResponse(id, new JObject { ["content"] = content });
             }
             catch (Exception ex)
             {
+                Catch.Log("HandleToolCall." + toolName, ex);
                 return CreateResultResponse(id, new JObject
                 {
                     ["content"] = new JArray
                     {
-                        new JObject
-                        {
-                            ["type"] = "text",
-                            ["text"] = $"Error: {ex.Message}"
-                        }
+                        new JObject { ["type"] = "text", ["text"] = "Error: " + ex.Message }
                     },
                     ["isError"] = true
                 });
@@ -535,15 +551,20 @@ namespace AI.Assistant
             };
         }
 
-        private void WriteJsonResponse(HttpListenerContext ctx, object data)
+        private async Task WriteJsonResponseAsync(HttpListenerContext ctx, object data)
         {
             string json = JsonConvert.SerializeObject(data, Formatting.None);
             byte[] buffer = Encoding.UTF8.GetBytes(json);
             ctx.Response.ContentType = "application/json";
             ctx.Response.ContentEncoding = Encoding.UTF8;
             ctx.Response.ContentLength64 = buffer.Length;
-            ctx.Response.OutputStream.Write(buffer, 0, buffer.Length);
+            await ctx.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
             ctx.Response.Close();
+        }
+
+        public void Dispose()
+        {
+            Stop();
         }
 
         private void Log(string message)
@@ -551,11 +572,12 @@ namespace AI.Assistant
             ServerLog.Write("MCP", message);
         }
 
-        private class SseClient
+        private sealed class SseClient
         {
             public string Id { get; set; }
             public StreamWriter Writer { get; set; }
             public ConcurrentQueue<JObject> Outgoing { get; set; }
+            public SemaphoreSlim Signal { get; set; }
         }
     }
 }
