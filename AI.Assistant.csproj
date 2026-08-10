@@ -37,14 +37,16 @@
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
-    <ExtensionDeployDir>C:\ProgramData\Altium\Altium Designer {B6BF6A49-7A9A-4510-AB02-E3FB459CF6A2}\Extensions\AI Assistant</ExtensionDeployDir>
-    <!-- Folder with the Altium Designer .NET SDK assemblies. Override with -p:AltiumSDKPath=... -->
-    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">C:\Program Files\Altium\AD21\System</AltiumSDKPath>
+    <ExtensionDeployDir>C:\ProgramData\AI.Assistant</ExtensionDeployDir>
+    <!-- Folder with the Altium Designer .NET SDK assemblies. Defaults to the vendored
+         SDK\ folder (AD18+ strong-named). Override with -p:AltiumSDKPath="...\AD17\System"
+         to build the AD17 (unsigned) variant. -->
+    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Altium.SDK.Interfaces">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>SDK\Altium.SDK.Interfaces.dll</HintPath>
+      <HintPath>$(AltiumSDKPath)\Altium.SDK.Interfaces.dll</HintPath>
       <Private>False</Private>
       <!-- 'global,SDKInterfaces' exposes the SDK types both in the global namespace
            (using PCB;) and under the SDKInterfaces alias (SDKInterfaces::PCB.TObjectSet
@@ -53,12 +55,12 @@
     </Reference>
     <Reference Include="Altium.Dxp.Classes">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>SDK\Altium.Dxp.Classes.dll</HintPath>
+      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Classes.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Altium.Dxp.Interfaces">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>SDK\Altium.Dxp.Interfaces.dll</HintPath>
+      <HintPath>$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
@@ -71,7 +73,6 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
-    <Reference Include="System.Speech" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />

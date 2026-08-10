@@ -58,16 +58,25 @@
       </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- Microphone toggle for voice input: dim normally, red while listening,
+    <!-- Microphone toggle for voice input: dim normally, red when listening,
          half-transparent with an explanatory tooltip when no speech recognizer
          is installed (button stays visible so the feature is discoverable). -->
+    <ControlTemplate x:Key="MicButtonTemplate" TargetType="{x:Type Button}">
+      <Grid Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Viewbox Stretch="Uniform">
+          <Canvas Width="24" Height="24">
+            <Path Data="M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3z M17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72L17.3,11z"
+                  Fill="{TemplateBinding Foreground}" />
+          </Canvas>
+        </Viewbox>
+      </Grid>
+    </ControlTemplate>
+
     <Style x:Key="MicButtonStyle" TargetType="{x:Type Button}">
-      <Setter Property="Template" Value="{StaticResource PlainButtonTemplate}" />
+      <Setter Property="Template" Value="{StaticResource MicButtonTemplate}" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
-      <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
-      <Setter Property="FontSize" Value="14" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="ToolTip" Value="Start voice input" />
@@ -486,8 +495,7 @@
                 <ContentControl Template="{StaticResource ListeningIndicatorTemplate}"
                                  Visibility="{Binding IsListening, Converter={StaticResource BoolToVis}}"
                                  VerticalAlignment="Center" Margin="0,0,8,0" />
-                <Button Content="&#xE720;"
-                        Command="{Binding ToggleVoiceCommand}"
+                <Button Command="{Binding ToggleVoiceCommand}"
                         Style="{StaticResource MicButtonStyle}"
                         Margin="0,0,10,0" />
               </StackPanel>
@@ -558,8 +566,7 @@
                 <ContentControl Template="{StaticResource ListeningIndicatorTemplate}"
                                  Visibility="{Binding IsListening, Converter={StaticResource BoolToVis}}"
                                  VerticalAlignment="Center" Margin="0,0,8,0" />
-                <Button Content="&#xE720;"
-                        Command="{Binding ToggleVoiceCommand}"
+                <Button Command="{Binding ToggleVoiceCommand}"
                         Style="{StaticResource MicButtonStyle}" />
               </StackPanel>
               <Button Grid.Column="3" Content="&#x25A0;" Command="{Binding StopCommand}"
