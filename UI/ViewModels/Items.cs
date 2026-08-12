@@ -222,7 +222,8 @@ namespace AI.Assistant.Controls.ViewModels
 
     /// <summary>
     /// Entry in the agent switch menu. <see cref="IsSettings"/> marks the static
-    /// "Settings..." entry; the container style uses it to pick the right command.
+    /// "Settings..." entry and <see cref="IsApiKeys"/> the "Connect API keys..."
+    /// entry; the container style uses these flags to pick the right command.
     /// </summary>
     public sealed class AgentMenuItem : ViewModelBase
     {
@@ -230,5 +231,6 @@ namespace AI.Assistant.Controls.ViewModels
         public string Name { get; set; }
         public bool IsActive { get; set; }
         public bool IsSettings { get; set; }
+        public bool IsApiKeys { get; set; }
     }
 }

@@ -26,10 +26,11 @@ namespace AI.Assistant.Controls
             Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
             IAgentProviderSource agentSource = null,
             IAgentSessionSource sessionSource = null,
-            Action openAgentSettings = null)
+            Action openAgentSettings = null,
+            Action openApiKeys = null)
         {
             LoadXaml();
-            _viewModel = new AIAssistantViewModel(commandExecutor, agentSource, sessionSource, openAgentSettings);
+            _viewModel = new AIAssistantViewModel(commandExecutor, agentSource, sessionSource, openAgentSettings, openApiKeys);
             DataContext = _viewModel;
         }
 

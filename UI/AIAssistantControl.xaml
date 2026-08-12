@@ -402,8 +402,15 @@
       <Setter Property="Command" Value="{Binding DataContext.SelectAgentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
       <Setter Property="CommandParameter" Value="{Binding Id}" />
       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsApiKeys}" Value="True">
+          <Setter Property="Header" Value="Connect API keys..." />
+          <Setter Property="IsCheckable" Value="False" />
+          <Setter Property="IsChecked" Value="False" />
+          <Setter Property="Command" Value="{Binding DataContext.OpenApiKeysCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <Setter Property="CommandParameter" Value="{x:Null}" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding IsSettings}" Value="True">
-          <Setter Property="Header" Value="Settings... (API keys / local model)" />
+          <Setter Property="Header" Value="Settings... (local model / advanced)" />
           <Setter Property="IsCheckable" Value="False" />
           <Setter Property="IsChecked" Value="False" />
           <Setter Property="Command" Value="{Binding DataContext.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />

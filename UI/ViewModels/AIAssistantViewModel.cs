@@ -34,6 +34,7 @@ namespace AI.Assistant.Controls.ViewModels
         private readonly IAgentProviderSource _agentSource;
         private readonly IAgentSessionSource _sessionSource;
         private readonly Action _openAgentSettings;
+        private readonly Action _openApiKeys;
         private readonly Dispatcher _dispatcher;
 
         private readonly DispatcherTimer _placeholderTimer;
@@ -59,12 +60,14 @@ namespace AI.Assistant.Controls.ViewModels
             Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
             IAgentProviderSource agentSource = null,
             IAgentSessionSource sessionSource = null,
-            Action openAgentSettings = null)
+            Action openAgentSettings = null,
+            Action openApiKeys = null)
         {
             _commandExecutor = commandExecutor;
             _agentSource = agentSource;
             _sessionSource = sessionSource;
             _openAgentSettings = openAgentSettings;
+            _openApiKeys = openApiKeys;
             _dispatcher = Dispatcher.CurrentDispatcher;
 
             SendCommand = new RelayCommand(_ => Send(), _ => CanSend());
@@ -80,6 +83,7 @@ namespace AI.Assistant.Controls.ViewModels
             ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
             OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
+            OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
 
             RefreshAgentProfiles();
 
@@ -116,6 +120,7 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand ActivateSessionCommand { get; }
         public RelayCommand SelectAgentCommand { get; }
         public RelayCommand OpenSettingsCommand { get; }
+        public RelayCommand OpenApiKeysCommand { get; }
 
         public SessionViewModel ActiveSession
         {
@@ -419,24 +424,41 @@ namespace AI.Assistant.Controls.ViewModels
             finally { RefreshAgentProfiles(); }
         }
 
+        private void OpenApiKeys()
+        {
+            if (_openApiKeys == null) return;
+            try { _openApiKeys(); }
+            finally { RefreshAgentProfiles(); }
+        }
+
         private void RefreshAgentProfiles()
         {
             MenuItems.Clear();
             string activeId = _agentSource?.ActiveAgentId;
+            IList<AgentProfileInfo> agents = _agentSource?.Agents;
             if (_agentSource != null)
             {
-                foreach (var a in _agentSource.Agents)
-                    MenuItems.Add(new AgentMenuItem { Id = a.Id, Name = a.Name, IsActive = (a.Id == activeId) });
-                if (_openAgentSettings != null)
+                if (agents != null)
                 {
-                    MenuItems.Add(new Separator());
-                    MenuItems.Add(new AgentMenuItem { Id = null, Name = "Settings... (API keys / local model)", IsSettings = true });
+                    foreach (var a in agents)
+                        MenuItems.Add(new AgentMenuItem { Id = a.Id, Name = a.Name, IsActive = (a.Id == activeId) });
                 }
+                if (agents != null && agents.Count > 0 && (_openApiKeys != null || _openAgentSettings != null))
+                    MenuItems.Add(new Separator());
+                if (_openApiKeys != null)
+                    MenuItems.Add(new AgentMenuItem { Id = null, Name = "Connect API keys...", IsApiKeys = true });
+                if (_openAgentSettings != null)
+                    MenuItems.Add(new AgentMenuItem { Id = null, Name = "Settings... (local model / advanced)", IsSettings = true });
             }
 
-            string name = _agentSource != null && !string.IsNullOrEmpty(_agentSource.ActiveAgentName)
-                ? _agentSource.ActiveAgentName
-                : "Agent";
+            string name = "Agent";
+            if (_agentSource != null)
+            {
+                if (!string.IsNullOrEmpty(_agentSource.ActiveAgentName))
+                    name = _agentSource.ActiveAgentName;
+                else if (agents == null || agents.Count == 0)
+                    name = "Connect model...";
+            }
             if (name.Length > 32)
                 name = name.Substring(0, 29) + "...";
             ActiveAgentName = name;

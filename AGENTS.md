@@ -32,7 +32,6 @@ AI.Assistant.sln                 Solution file (single solution, no spaces)
 AI.Assistant.csproj              Main project; builds + PostBuildEvent deploy
 AGENTS.md                        This file
 AltiumContext.md                 Domain context injected into the agent system prompt
-agents.json                      LLM provider profiles (copied to deploy dir)
 App.config                       Port, autostart, LLM defaults, binding redirects
 packages.config                  Newtonsoft.Json 13.0.3
 
@@ -120,15 +119,25 @@ UI\
 
 ## Build and deploy
 
+Build **only** through Visual Studio (or `dotnet build "AI.Assistant.sln"` - same
+MSBuild project). There is no standalone build script; everything is driven by
+solution configurations in the `.sln`/`.csproj`:
+
+- **`Debug` / `Release`** (default): AD18+ variant. Builds against the vendored
+  strong-named `SDK\` and outputs to `__out__\standalone\`.
+- **`AD17`**: AD17 variant. Builds against the vendored unsigned `SDK\AD17\`,
+  outputs to `__out__\ad17\`, and a `DeployAd17` target auto-detects AD17's
+  per-instance folder(s) from the uninstall registry and copies the extension there.
+
 ```powershell
-dotnet build "AI.Assistant.sln"
+dotnet build "AI.Assistant.sln"           # AD18+ (Release)
+dotnet build "AI.Assistant.sln" -c AD17   # AD17
 ```
 
 - Target: **.NET Framework 4.8**, `AnyCPU` (the assembly is IL-only so it runs in the
   32-bit AD17 process and the 64-bit AD18+ processes; do NOT switch back to x64-only).
-- Output: `__out__\standalone\`.
-- `PostBuildEvent` copies `AI.Assistant.dll`, `AI.Assistant.ins`, `AI.Assistant.rcs`,
-  `agents.json`, `AltiumContext.md`, `.config` and `Newtonsoft.Json.dll` into
+- Output: `__out__\standalone\` (AD18+) / `__out__\ad17\` (AD17).
+- `PostBuildEvent` copies   `AI.Assistant.ins`, `AI.Assistant.rcs`, `AltiumContext.md`, `.config` and `Newtonsoft.Json.dll` into
   `$(ExtensionDeployDir)` (the extension folder of a specific Altium install).
 - **Per-version builds are REQUIRED** - you cannot take one binary and drop it into every
   Altium install. AD17's `Altium.Dxp.*` assemblies are **unsigned**, while AD18+'s are
@@ -138,16 +147,20 @@ dotnet build "AI.Assistant.sln"
   assembly ... Altium.Dxp.Interfaces ... PublicKeyToken=51600b9dd346ed18"). Always build
   against the SDK of the target version and deploy that build to that version's Extensions
   folder:
-  - AD21+ (default): `dotnet build "AI.Assistant.sln"` - emits strong-named refs.
-  - AD17: `dotnet build "AI.Assistant.sln" -p:AltiumSDKPath="C:\Program Files (x86)\Altium\AD17\System"`
-    then copy `__out__\standalone\AI.Assistant.dll` (and the other files) into
-    `%ProgramData%\Altium\<AD17 install>\Extensions\AI.Assistant\` - emits weak refs.
-  The SOURCE is universal (same files, same behavior); only the compiled references differ.
-- **Multi-version deploy**: build each version against its own SDK
-  (`dotnet build "AI.Assistant.sln"` for AD21+, `-p:AltiumSDKPath=...AD17\System` for AD17)
-  and copy the matching output into the version's `%ProgramData%\Altium\<install>\Extensions\AI.Assistant`
-  folder(s). Close ALL Altium Designer instances before copying - a running instance locks
-  the plugin DLL and the copy will fail.
+  - AD18+ (default): `Release` configuration - emits strong-named refs.
+  - AD17: `AD17` configuration (in the VS configuration dropdown) - emits weak refs.
+- **`AD17` configuration** is wired up entirely in MSBuild: `AltiumSDKPath` points to
+  `SDK\AD17\`, `OutputPath` to `__out__\ad17\`, and the `DeployAd17` target resolves the
+  AD17 instance folder(s) from the uninstall registry
+  (`%ProgramData%\Altium\Altium Designer {GUID}\Extensions\AI.Assistant`) and deploys
+  there automatically. The AD17 SDK assemblies are vendored in `SDK\AD17\`, so the build
+  works without referencing the AD17 System folder directly.
+- **Do NOT deploy the AD17 build to the shared `%APPDATA%\Altium\Extensions\` folder** -
+  every Altium version scans that classic location, so an unsigned-ref AD17 binary would
+  break the AD18+ installs. Use AD17's own instance folder under `%ProgramData%\Altium\`.
+- **Multi-version deploy**: the `Release` and `AD17` configurations deploy to their own
+  folders. Close ALL Altium Designer instances before building/deploying - a running
+  instance locks the plugin DLL and the copy will fail.
 - **Important:** `Altium.SDK.dll` is a build-time reference only (`Private=False`) and
   is NOT copied to the output or extension folders. At runtime Altium loads its own
   SDK assemblies from the Altium installation directory.
@@ -242,9 +255,8 @@ useful, add a dedicated helper instead of raw navigation.
 - Namespace: `AI.Assistant` (plugin), `AI.Assistant.Controls` (WPF controls).
 - Assembly: `AI.Assistant.dll`.
 - All plugin state (agents.json, active_agent.txt, memory.md, docs/cache) lives in
-  `MCPSettings.DataDir`: the plugin folder when it is writable, otherwise
-  `%LOCALAPPDATA%\AI Assistant` (fallback for users without write access to ProgramData).
-  Read-only content (skills, system_prompt.md, altium_context.md) is always loaded from
-  the plugin folder via `AgentFileLocator`. Log file: `%TEMP%\AI Assistant\ai_assistant.log`
-  via `ServerLog` (transient diagnostics kept in temp).
+  `MCPSettings.DataDir` = `MyDocuments\AltiumMCP\` in the user's profile. No files are
+  ever created next to the plugin DLL or under ProgramData. Read-only content (skills,
+  system_prompt.md, altium_context.md) is loaded from the plugin folder via
+  `AgentFileLocator`. Log file: `MyDocuments\AltiumMCP\ai_assistant.log` via `ServerLog`.
 - No Cyrillic in the repository (all source/docs are English).

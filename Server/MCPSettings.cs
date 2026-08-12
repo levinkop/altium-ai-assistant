@@ -40,7 +40,7 @@ namespace AI.Assistant
         {
             get
             {
-                string dir = Path.Combine(Path.GetTempPath(), "AI Assistant");
+                string dir = DataDir;
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
                 return Path.Combine(dir, "ai_assistant.log");
@@ -68,9 +68,8 @@ namespace AI.Assistant
 
         /// <summary>
         /// Writable directory for plugin state (agents.json, active_agent.txt, memory.md,
-        /// docs/cache). Prefers the plugin folder (next to the DLL); when the user has no
-        /// write access there (e.g. ProgramData\Altium\&lt;GUID&gt;\Extensions), falls back to
-        /// %LOCALAPPDATA%\AI Assistant so the plugin keeps working.
+        /// docs/cache). Always MyDocuments\AltiumMCP in the user's profile - no files are
+        /// ever created next to the plugin DLL or under ProgramData.
         /// </summary>
         public static string DataDir
         {
@@ -90,24 +89,10 @@ namespace AI.Assistant
 
         private static string ResolveDataDir()
         {
-            if (IsWritable(PluginDir))
-                return PluginDir;
-            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI Assistant");
-            try { Directory.CreateDirectory(local); } catch (Exception ex) { Catch.Log(ex); }
-            return local;
-        }
-
-        private static bool IsWritable(string dir)
-        {
-            try
-            {
-                Directory.CreateDirectory(dir);
-                string probe = Path.Combine(dir, ".wtest_" + Guid.NewGuid().ToString("N"));
-                File.WriteAllText(probe, "test");
-                File.Delete(probe);
-                return true;
-            }
-            catch { return false; }
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AltiumMCP");
+            try { Directory.CreateDirectory(dir); } catch (Exception ex) { Catch.Log(ex); }
+            return dir;
         }
 
         public static string DocsDir
@@ -167,12 +152,7 @@ namespace AI.Assistant
         {
             get
             {
-                string dir = Path.Combine(PluginDir, "Skills");
-                if (!Directory.Exists(dir))
-                {
-                    try { Directory.CreateDirectory(dir); } catch (Exception ex) { Catch.Log(ex); }
-                }
-                return dir;
+                return Path.Combine(PluginDir, "Skills");
             }
         }
 

@@ -55,7 +55,11 @@ namespace AI.Assistant
             {
                 ISch_Lib live = GetOpenSchLibraryByPath(srv, libraryPath);
                 if (live != null) { savePath = libraryPath; return live; }
-                return LoadSchLibraryFromFile(libraryPath, out error);
+                ISch_Lib liveFocused = GetFocusedSchLibraryByPath(srv, libraryPath);
+                if (liveFocused != null) { savePath = libraryPath; return liveFocused; }
+                ISch_Lib loaded = LoadSchLibraryFromFile(libraryPath, out error);
+                if (loaded != null) savePath = libraryPath;
+                return loaded;
             }
 
             string full = FindOpenLibraryPath(libraryPath, "SCHLIB");
@@ -65,7 +69,11 @@ namespace AI.Assistant
                 {
                     ISch_Lib live = GetOpenSchLibraryByPath(srv, full);
                     if (live != null) { savePath = full; return live; }
-                    return LoadSchLibraryFromFile(full, out error);
+                    ISch_Lib liveFocused = GetFocusedSchLibraryByPath(srv, full);
+                    if (liveFocused != null) { savePath = full; return liveFocused; }
+                    ISch_Lib loaded = LoadSchLibraryFromFile(full, out error);
+                    if (loaded != null) savePath = full;
+                    return loaded;
                 }
                 ISch_Lib focused = GetFocusedSchLibrary(srv);
                 if (focused != null) { savePath = null; return focused; }
@@ -105,6 +113,43 @@ namespace AI.Assistant
                 if (doc is ISch_Lib lib) return lib;
             }
             catch (Exception ex) { LogCatch("GetOpenSchLibraryByPath", ex); }
+
+            // Fallback: scan every open document (project + free documents) for a live
+            // SCHLIB whose file name or full path matches. Documents created via
+            // create_sch_library are opened through the client, and GetSchDocumentByPath
+            // does not always resolve them - editing a separate LoadFromFile copy would
+            // leave the open editor window stale (an "empty" library for the user).
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                if (ws == null) return null;
+                string targetName = System.IO.Path.GetFileName(path);
+                var docs = new List<DXP.IDXPDocument>();
+                AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_FreeDocumentsProject(ws), docs);
+                int n = ws.DM_ProjectCount();
+                for (int i = 0; i < n; i++)
+                {
+                    try { AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_Projects(ws, i), docs); }
+                    catch (Exception ex) { Catch.Log(ex); }
+                }
+                foreach (DXP.IDXPDocument d in docs)
+                {
+                    if (d == null) continue;
+                    if (!string.Equals(d.DM_DocumentKind() ?? "", "SCHLIB", StringComparison.OrdinalIgnoreCase)) continue;
+                    string full = d.DM_FullPath() ?? "";
+                    if (string.Equals(full, path, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(System.IO.Path.GetFileName(full), targetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            ISch_Document doc = ISch_ServerInterfaceHelper.GetSchDocumentByPath(srv, full);
+                            if (doc is ISch_Lib lib) return lib;
+                        }
+                        catch (Exception ex) { LogCatch("GetOpenSchLibraryByPath.Scan", ex); }
+                    }
+                }
+            }
+            catch (Exception ex) { LogCatch("GetOpenSchLibraryByPath.FreeDocs", ex); }
             return null;
         }
 
@@ -131,6 +176,31 @@ namespace AI.Assistant
                 }
             }
             catch (Exception ex) { LogCatch("GetFocusedSchLibrary", ex); }
+            return null;
+        }
+
+        /// <summary>
+        /// Returns the live library object of the focused SCHLIB document when its path
+        /// matches <paramref name="path"/> (or its file name matches). This is used to make
+        /// sure edits go to the document the user is looking at, not to a detached copy.
+        /// </summary>
+        private static ISch_Lib GetFocusedSchLibraryByPath(ISch_ServerInterface srv, string path)
+        {
+            try
+            {
+                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
+                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                if (focus == null) return null;
+                if (!string.Equals(focus.DM_DocumentKind() ?? "", "SCHLIB", StringComparison.OrdinalIgnoreCase)) return null;
+                string full = focus.DM_FullPath() ?? "";
+                if (!System.IO.File.Exists(full)) return null;
+                if (!string.Equals(full, path, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(System.IO.Path.GetFileName(full), System.IO.Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))
+                    return null;
+                ISch_Document doc = ISch_ServerInterfaceHelper.GetCurrentSchDocument(srv);
+                if (doc is ISch_Lib lib) return lib;
+            }
+            catch (Exception ex) { LogCatch("GetFocusedSchLibraryByPath", ex); }
             return null;
         }
 
@@ -346,11 +416,17 @@ namespace AI.Assistant
                 {
                     var pin = obj as ISch_Pin;
                     if (pin == null) return true;
+                    double px = 0, py = 0;
+                    SchLocation(pin, out px, out py);
                     pins.Add(new Dictionary<string, object>
                     {
                         ["designator"] = SafeStr(() => pin.GetState_Designator()),
                         ["name"] = SafeStr(() => pin.GetState_Name()),
-                        ["electrical"] = PinElectricalName(SafeInt(() => pin.Internal_GetState_Electrical()))
+                        ["electrical"] = PinElectricalName(SafeInt(() => pin.Internal_GetState_Electrical())),
+                        ["x_mm"] = Math.Round(px, 3),
+                        ["y_mm"] = Math.Round(py, 3),
+                        ["orientation"] = SafeInt(() => pin.Internal_GetState_Orientation()),
+                        ["length_mm"] = Math.Round(SchToMM(SafeInt(() => pin.GetState_PinLength())), 3)
                     });
                     return true;
                 });
@@ -414,6 +490,9 @@ namespace AI.Assistant
 
                 var comp = (ISch_Component)SchCreate(SCH.TObjectId.eSchComponent);
                 comp.SetState_LibReference(name);
+                try { comp.SetState_PartCountNoPart0(0); } catch (Exception ex) { LogCatch("SchLibAddSymbol.PartCount", ex); }
+                try { comp.SetState_CurrentPartID(1); } catch (Exception ex) { LogCatch("SchLibAddSymbol.CurrentPart", ex); }
+                try { comp.SetState_PartIdLocked(false); } catch (Exception ex) { Catch.Log(ex); }
                 if (!string.IsNullOrWhiteSpace(description))
                 {
                     try { comp.SetState_ComponentDescription(description); } catch (Exception ex) { Catch.Log(ex); }
@@ -425,6 +504,8 @@ namespace AI.Assistant
                 ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
 
                 ISch_LibHelper.AddSchComponent(lib, comp);
+                ActivateSymbolInEditor(lib, comp);
+
                 string target = System.IO.Path.GetFileName(string.IsNullOrEmpty(savePath) ? (libraryPath ?? "open library") : savePath);
                 if (!string.IsNullOrEmpty(savePath))
                 {
@@ -476,6 +557,8 @@ namespace AI.Assistant
                 if (pinErr != null) return "Error: " + pinErr;
 
                 ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
+
+                ActivateSymbolInEditor(lib, comp);
 
                 string target = System.IO.Path.GetFileName(string.IsNullOrEmpty(savePath) ? (libraryPath ?? "open library") : savePath);
                 if (!string.IsNullOrEmpty(savePath))
@@ -594,6 +677,93 @@ namespace AI.Assistant
             }
         }
 
+        /// <summary>
+        /// Makes the given symbol visible in the Altium library editor: sets it as the
+        /// current component, drops Altium's default empty "Component_1" that every new
+        /// library starts with, and refreshes the document view. Best-effort, never throws.
+        /// </summary>
+        private static void ActivateSymbolInEditor(ISch_Lib lib, ISch_Component comp)
+        {
+            try { ISch_LibHelper.SetState_Current_SchComponent(lib, comp); } catch (Exception ex) { LogCatch("ActivateSymbolInEditor.Current", ex); }
+            try { RemoveEmptyDefaultComponent(lib, comp); } catch (Exception ex) { LogCatch("ActivateSymbolInEditor.Cleanup", ex); }
+            SchRefreshLib(lib);
+        }
+
+        /// <summary>
+        /// Removes the placeholder "Component_1" that Altium adds to every new schematic
+        /// library when it still has no pins and no graphics. Keeps the just-added symbol.
+        /// </summary>
+        private static void RemoveEmptyDefaultComponent(ISch_Lib lib, ISch_Component keep)
+        {
+            if (lib == null) return;
+            ISch_Iterator it = null;
+            var toRemove = new List<ISch_Component>();
+            try
+            {
+                it = ISch_LibHelper.SchLibIterator_Create(lib);
+                ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
+                while (obj != null)
+                {
+                    var c = obj as ISch_Component;
+                    if (c != null && !ReferenceEquals(c, keep) && LooksLikeDefaultPlaceholder(c))
+                        toRemove.Add(c);
+                    obj = ISch_IteratorHelper.NextSchObject(it);
+                }
+            }
+            catch (Exception ex) { LogCatch("RemoveEmptyDefaultComponent.Iterate", ex); }
+            finally
+            {
+                if (it != null) { try { ISch_BasicContainerHelper.SchIterator_Destroy(lib, ref it); } catch (Exception ex) { Catch.Log(ex); } }
+            }
+            foreach (ISch_Component c in toRemove)
+            {
+                try { ISch_LibHelper.RemoveSchComponent(lib, c); } catch (Exception ex) { LogCatch("RemoveEmptyDefaultComponent.Remove", ex); }
+            }
+        }
+
+        /// <summary>
+        /// True for Altium's auto-created blank placeholder: its lib reference follows the
+        /// "Component_&lt;n&gt;" pattern and it has no pins and no visible graphics.
+        /// </summary>
+        private static bool LooksLikeDefaultPlaceholder(ISch_Component c)
+        {
+            try
+            {
+                string refName = SafeStr(() => c.GetState_LibReference()) ?? "";
+                if (!refName.StartsWith("Component_", StringComparison.OrdinalIgnoreCase)) return false;
+                return LooksEmpty(c);
+            }
+            catch (Exception ex) { LogCatch("LooksLikeDefaultPlaceholder", ex); return false; }
+        }
+
+        /// <summary>True when a component has no pins and no visible graphics - a blank placeholder.</summary>
+        private static bool LooksEmpty(ISch_Component c)
+        {
+            try
+            {
+                if (CountChildren(c, SCH.TObjectId.ePin) > 0) return false;
+                if (CountChildren(c, SCH.TObjectId.eRectangle) > 0) return false;
+                if (CountChildren(c, SCH.TObjectId.eArc) > 0) return false;
+                if (CountChildren(c, SCH.TObjectId.eLine) > 0) return false;
+                if (CountChildren(c, SCH.TObjectId.ePolygon) > 0) return false;
+                if (CountChildren(c, SCH.TObjectId.eEllipse) > 0) return false;
+                return true;
+            }
+            catch (Exception ex) { LogCatch("LooksEmpty", ex); return false; }
+        }
+
+        /// <summary>Repaints a schematic library document so editor changes become visible.</summary>
+        private static void SchRefreshLib(ISch_Lib lib)
+        {
+            if (lib == null) return;
+            try
+            {
+                var m = lib.GetType().GetMethod("Notify_FullUpdate", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (m != null) m.Invoke(lib, null);
+            }
+            catch (Exception ex) { Catch.Log(ex); }
+        }
+
         private static int MaxPinNameLen(List<Dictionary<string, object>> pins)
         {
             int n = 0;
@@ -621,6 +791,7 @@ namespace AI.Assistant
             try { pin.SetState_Name(name); } catch (Exception ex) { Catch.Log(ex); }
             try { pin.SetState_PinLength(pinLen); } catch (Exception ex) { Catch.Log(ex); }
             (pin as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = x, Y = y });
+            try { (pin as ISch_GraphicalObject).SetState_OwnerPartId(1); } catch (Exception ex) { Catch.Log(ex); }
             TrySetPinElectrical(pin, electrical);
             if (orientation != 0)
             {
@@ -839,17 +1010,23 @@ namespace AI.Assistant
                 var existing = IPCB_LibraryHelper.GetComponentByName(lib, footprintName);
                 if (existing != null) return "Error: footprint '" + footprintName + "' already exists in the library.";
 
-                var comp = IPCB_LibraryHelper.AddComponent(lib, footprintName);
+                var comp = CreateFootprintComponent(lib, footprintName);
                 if (comp == null) return "Error: could not create the footprint component.";
                 IPCB_LibraryHelper.SetState_CurrentComponent(lib, comp);
 
                 var board = lib.Internal_GetState_Board() as IPCB_Board;
                 if (board == null) return "Error: library board is unavailable.";
 
+                object srv = GetPcbServerObject();
+                try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 foreach (PadSpec spec in specs)
                     AddLibraryPad(board, spec);
+                try { board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
+                try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
 
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
+                try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SaveDocument(null);
                 return "Added footprint '" + footprintName + "' (" + specs.Count + " pads) to "
                     + libLabel + ". " + save;
@@ -858,6 +1035,42 @@ namespace AI.Assistant
             {
                 return "Error: " + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Creates a footprint component in a .PcbLib: create + set pattern + register +
+        /// make current. The SDK's one-shot AddComponent helper is unreliable across
+        /// Altium versions (it returns null), so the component is created step-by-step.
+        /// </summary>
+        private static IPCB_LibComponent CreateFootprintComponent(IPCB_Library lib, string footprintName)
+        {
+            IPCB_LibComponent comp = null;
+            try { comp = IPCB_LibraryHelper.CreateNewComponent(lib); } catch (Exception ex) { LogCatch("CreateFootprintComponent.Create", ex); }
+            if (comp == null)
+            {
+                try
+                {
+                    object srv = GetPcbServerObject();
+                    comp = ((IPCB_ServerInterface)srv).Internal_CreatePCBLibComp() as IPCB_LibComponent;
+                }
+                catch (Exception ex) { LogCatch("CreateFootprintComponent.Server", ex); }
+            }
+            if (comp == null)
+            {
+                try { comp = IPCB_LibraryHelper.AddComponent(lib, footprintName); } catch (Exception ex) { LogCatch("CreateFootprintComponent.Add", ex); }
+                if (comp != null) return comp;
+                return null;
+            }
+
+            try { comp.SetState_Pattern(footprintName); } catch (Exception ex) { LogCatch("CreateFootprintComponent.Pattern", ex); }
+            try { comp.SetState_Description(footprintName); } catch (Exception ex) { Catch.Log(ex); }
+            bool registered = false;
+            try { registered = lib.RegisterComponent(comp); } catch (Exception ex) { LogCatch("CreateFootprintComponent.Register", ex); }
+            if (!registered)
+            {
+                try { IPCB_LibraryHelper.RegisterComponent(lib, comp); } catch (Exception ex) { LogCatch("CreateFootprintComponent.RegisterHelper", ex); }
+            }
+            return comp;
         }
 
         private static void AddLibraryPad(IPCB_Board board, PadSpec spec)

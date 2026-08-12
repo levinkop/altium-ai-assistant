@@ -35,12 +35,25 @@
     <WarningLevel>4</WarningLevel>
     <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'AD17' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>__out__\ad17\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- AD17 variant: build against the vendored unsigned AD17 SDK and deploy to
+         AD17's per-instance extension folder (auto-detected from the registry;
+         override Ad17DeployDir to target a specific instance). -->
+    <AltiumSDKPath>$(MSBuildThisFileDirectory)SDK\AD17</AltiumSDKPath>
+  </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
-    <ExtensionDeployDir>C:\ProgramData\AI.Assistant</ExtensionDeployDir>
+    <ExtensionDeployDir Condition="'$(Configuration)' != 'AD17'">C:\ProgramData\AI.Assistant</ExtensionDeployDir>
     <!-- Folder with the Altium Designer .NET SDK assemblies. Defaults to the vendored
-         SDK\ folder (AD18+ strong-named). Override with -p:AltiumSDKPath="...\AD17\System"
-         to build the AD17 (unsigned) variant. -->
+         SDK\ folder (AD18+ strong-named). The AD17|Any CPU configuration overrides it
+         with SDK\AD17\ (the unsigned AD17 SDK), so no per-version command line is needed. -->
     <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
@@ -65,7 +78,7 @@
     </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
-      <Private>False</Private>
+      <Private>True</Private>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
@@ -134,6 +147,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Agent\AgentSettingsForm.cs" />
+    <Compile Include="Agent\ApiKeysForm.cs" />
     <Compile Include="Shared\JsonUtil.cs" />
     <Compile Include="Shared\ToolResult.cs" />
     <Compile Include="Shared\App.cs" />
@@ -155,15 +169,15 @@
     <EmbeddedResource Include="Agent\AgentSettingsForm.xaml">
       <LogicalName>AI.Assistant.Agent.AgentSettingsForm.xaml</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Agent\ApiKeysForm.xaml">
+      <LogicalName>AI.Assistant.Agent.ApiKeysForm.xaml</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <None Include="AI.Assistant.ins">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="AI.Assistant.rcs">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="agents.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="AltiumContext.md">
@@ -182,20 +196,51 @@
     </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
+  <!-- AD17 deployment. The AD17 variant is built from the SDK\AD17\ (unsigned) SDK and
+       deployed into AD17's own per-instance extension folder, which is auto-detected
+       from the uninstall registry. The shared classic %APPDATA%\Altium\Extensions\
+       folder is deliberately NOT used - every Altium version scans it, and an
+       unsigned-ref AD17 binary would break the AD18+ installs. -->
+  <Target Name="ResolveAd17DeployDirs" BeforeTargets="Build" Condition="'$(Configuration)' == 'AD17'">
+    <Exec ConsoleToMSBuild="true" EchoOff="true"
+          Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -Command &quot;$g = @(); Get-ChildItem 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { $k = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; if ($k.DisplayName -match 'Altium Designer' -and $k.DisplayVersion -like '17.*') { $g += $_.PSChildName } }; if ($g.Count -gt 0) { $g | ForEach-Object { 'C:\ProgramData\Altium\' + $_ + '\Extensions\AI.Assistant' } }&quot;">
+      <Output PropertyName="Ad17DeployDirs" TaskParameter="ConsoleOutput" />
+    </Exec>
+  </Target>
+  <Target Name="DeployAd17" AfterTargets="Build" Condition="'$(Configuration)' == 'AD17' and '$(Ad17DeployDirs)' != ''">
+    <ItemGroup>
+      <Ad17InstanceDir Include="$(Ad17DeployDirs)" />
+      <Ad17Skills Include="$(ProjectDir)Skills\*.md" />
+    </ItemGroup>
+    <MakeDir Directories="%(Ad17InstanceDir.Identity);%(Ad17InstanceDir.Identity)\Skills" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(TargetDir)$(TargetFileName).config" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(ProjectDir)AI.Assistant.ins" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(ProjectDir)AI.Assistant.rcs" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(ProjectDir)AltiumContext.md" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(ProjectDir)system_prompt.md" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(ProjectDir)LICENSE" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="$(TargetDir)Newtonsoft.Json.dll" DestinationFolder="%(Ad17InstanceDir.Identity)" />
+    <Copy SourceFiles="@(Ad17Skills)" DestinationFolder="%(Ad17InstanceDir.Identity)\Skills" />
+    <Message Importance="high" Text="Deployed AD17 variant to %(Ad17InstanceDir.Identity). Restart Altium Designer 17 to load it." />
+  </Target>
+
   <PropertyGroup>
     <PostBuildEvent>
+      if not "$(ExtensionDeployDir)" == "" (
       if not exist "$(ExtensionDeployDir)" mkdir "$(ExtensionDeployDir)" 2&gt;nul
       copy /Y "$(TargetPath)" "$(ExtensionDeployDir)\$(TargetFileName)" 2&gt;nul
       copy /Y "$(ProjectDir)AI.Assistant.ins" "$(ExtensionDeployDir)\AI.Assistant.ins" 2&gt;nul
       copy /Y "$(ProjectDir)AI.Assistant.rcs" "$(ExtensionDeployDir)\AI.Assistant.rcs" 2&gt;nul
-      copy /Y "$(ProjectDir)agents.json" "$(ExtensionDeployDir)\agents.json" 2&gt;nul
       copy /Y "$(ProjectDir)AltiumContext.md" "$(ExtensionDeployDir)\AltiumContext.md" 2&gt;nul
       copy /Y "$(ProjectDir)system_prompt.md" "$(ExtensionDeployDir)\system_prompt.md" 2&gt;nul
       copy /Y "$(ProjectDir)LICENSE" "$(ExtensionDeployDir)\LICENSE" 2&gt;nul
       copy /Y "$(TargetDir)$(TargetFileName).config" "$(ExtensionDeployDir)\$(TargetFileName).config" 2&gt;nul
-      copy /Y "$(ProjectDir)packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
+      copy /Y "$(TargetDir)Newtonsoft.Json.dll" "$(ExtensionDeployDir)\Newtonsoft.Json.dll" 2&gt;nul
       if not exist "$(ExtensionDeployDir)\Skills" mkdir "$(ExtensionDeployDir)\Skills" 2&gt;nul
       copy /Y "$(ProjectDir)Skills\*.md" "$(ExtensionDeployDir)\Skills\" 2&gt;nul
+      )
       if errorlevel 1 exit /b 0
     </PostBuildEvent>
   </PropertyGroup>

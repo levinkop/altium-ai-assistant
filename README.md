@@ -93,7 +93,6 @@ Shared\         Composition root (App), thread marshalling, capability probe,
                 tool-result model, JSON util, agent file locator
 Skills\         Agent skills (design review, BOM review, routing, datasheets)
 UI\             WPF chat panel (MVVM, runtime-loaded XAML)
-agents.json     LLM provider profiles (deployed alongside the plugin)
 ```
 
 ## Adding an MCP tool
@@ -110,9 +109,8 @@ agents.json     LLM provider profiles (deployed alongside the plugin)
 
 - `App.config` — port, autostart, LLM defaults.
 - Agent profiles and sessions persist in the plugin data folder
-  (`agents.json`, `active_agent.txt`): next to the plugin DLL when writable,
-  otherwise `%LOCALAPPDATA%\AI Assistant\`.
-- Logs: `%TEMP%\AI Assistant\ai_assistant.log`.
+  (`agents.json`, `active_agent.txt`): `MyDocuments\AltiumMCP\`.
+- Logs: `MyDocuments\AltiumMCP\ai_assistant.log`.
 
 ## License
 

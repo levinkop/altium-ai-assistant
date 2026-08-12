@@ -133,10 +133,21 @@ namespace AI.Assistant
 
         private static string CreateDocumentFile(string fullPath, string kind)
         {
-            if (string.IsNullOrWhiteSpace(fullPath))
-                return "Error: fullPath is required.";
-            if (File.Exists(fullPath))
-                return "Error: file already exists at " + fullPath;
+            string resolved = ResolveCreatePath(fullPath, kind);
+            if (resolved == null) return "Error: fullPath is required.";
+
+            if (File.Exists(resolved))
+            {
+                // Idempotent create-or-open: an existing library/sheet/PCB doc is opened
+                // and brought to the front so the caller can continue working on it
+                // (e.g. sch_lib_add_symbol on the now-open library) instead of failing.
+                string opened = OpenDocument(resolved);
+                if (ToolResult.From(opened).IsError)
+                    return "Error: file already exists at " + resolved + " and could not be opened: " + opened;
+                return "'" + kind + "' file already exists at " + resolved + " - opened it. Use the " +
+                    (kind == "SCHLIB" ? "sch_lib_*" : kind == "PCBLIB" ? "pcb_lib_*" : "edit") +
+                    " tools to continue working on this document.";
+            }
 
             try
             {
@@ -145,25 +156,60 @@ namespace AI.Assistant
                 else
                     StartPcbServer();
 
-                string dir = Path.GetDirectoryName(fullPath);
+                string dir = Path.GetDirectoryName(resolved);
                 if (!string.IsNullOrEmpty(dir))
                     Directory.CreateDirectory(dir);
 
                 RT_ClientServerInterface.IServerDocument doc = DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
                 if (doc == null)
                     return "Error: Altium could not create a '" + kind + "' document.";
-                doc.SetFileName(fullPath);
+                doc.SetFileName(resolved);
                 if (!doc.DoFileSave(kind))
-                    return "Error: Altium could not save the '" + kind + "' document to " + fullPath;
+                    return "Error: Altium could not save the '" + kind + "' document to " + resolved;
 
-                AddToCurrentProject(fullPath);
+                AddToCurrentProject(resolved);
                 DXP.GlobalVars.Client.ShowDocument(doc);
-                return "Created '" + kind + "' document: " + fullPath;
+                return "Created '" + kind + "' document: " + resolved;
             }
             catch (Exception ex)
             {
                 return "Error creating '" + kind + "' document: " + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Resolves the target path for a new document. Accepts a full path, a relative
+        /// path, a bare file name, or an empty string - anything that is not a rooted
+        /// absolute path is placed into the default AI Projects folder
+        /// (Documents\AI Projects), so new files can be created even when no
+        /// project/document is open in Altium.
+        /// </summary>
+        private static string ResolveCreatePath(string fullPath, string kind)
+        {
+            string defaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
+            if (string.IsNullOrWhiteSpace(fullPath))
+            {
+                string defaultName;
+                switch (kind)
+                {
+                    case "SCH": defaultName = "Sheet1.SchDoc"; break;
+                    case "PCB": defaultName = "PCB1.PcbDoc"; break;
+                    case "SCHLIB": defaultName = "NewLibrary.SchLib"; break;
+                    case "PCBLIB": defaultName = "Footprints.PcbLib"; break;
+                    default: defaultName = "NewDocument" + kind; break;
+                }
+                return Path.Combine(defaultDir, defaultName);
+            }
+
+            try
+            {
+                if (Path.IsPathRooted(fullPath))
+                    return fullPath;
+            }
+            catch (Exception ex) { LogCatch("ResolveCreatePath", ex); }
+
+            string fileName = Path.GetFileName(fullPath);
+            return Path.Combine(defaultDir, fileName);
         }
 
         private static void AddToCurrentProject(string fullPath)

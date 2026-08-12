@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AI.Assistant.Controls;
@@ -24,6 +25,101 @@ namespace AI.Assistant
             return baseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    baseUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
         }
+    }
+
+    /// <summary>A known model provider that can be connected from the "Connect API keys" dialog.</summary>
+    public sealed class KnownProvider
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        /// <summary>"openai" (OpenAI-compatible), "anthropic" or "local".</summary>
+        public string Type { get; set; }
+        public string Base { get; set; }
+        public string Model { get; set; }
+        /// <summary>Remote providers need an API key; local servers (Ollama/LM Studio/llama.cpp) do not.</summary>
+        public bool RequiresKey { get; set; }
+        /// <summary>Where to obtain the API key, shown in the dialog.</summary>
+        public string KeyHint { get; set; }
+    }
+
+    /// <summary>Catalog of well-known model providers offered by the "Connect API keys" dialog.</summary>
+    public static class KnownProviders
+    {
+        public static readonly List<KnownProvider> All = new List<KnownProvider>
+        {
+            new KnownProvider
+            {
+                Id = "opencode-zen", Name = "OpenCode Zen (big-pickle)", Type = "openai",
+                Base = "https://opencode.ai/zen/v1", Model = "big-pickle", RequiresKey = true,
+                KeyHint = "Get a key at https://opencode.ai/auth"
+            },
+            new KnownProvider
+            {
+                Id = "opencode-go", Name = "OpenCode Go (deepseek-v4-flash)", Type = "openai",
+                Base = "https://opencode.ai/zen/go/v1", Model = "deepseek-v4-flash", RequiresKey = true,
+                KeyHint = "Get a key at https://opencode.ai/auth"
+            },
+            new KnownProvider
+            {
+                Id = "openai", Name = "OpenAI (gpt-4o-mini)", Type = "openai",
+                Base = "https://api.openai.com/v1", Model = "gpt-4o-mini", RequiresKey = true,
+                KeyHint = "Get a key at https://platform.openai.com/api-keys"
+            },
+            new KnownProvider
+            {
+                Id = "claude", Name = "Anthropic Claude (Sonnet)", Type = "anthropic",
+                Base = "https://api.anthropic.com", Model = "claude-sonnet-4-20250514", RequiresKey = true,
+                KeyHint = "Get a key at https://console.anthropic.com"
+            },
+            new KnownProvider
+            {
+                Id = "deepseek", Name = "DeepSeek", Type = "openai",
+                Base = "https://api.deepseek.com/v1", Model = "deepseek-chat", RequiresKey = true,
+                KeyHint = "Get a key at https://platform.deepseek.com/api_keys"
+            },
+            new KnownProvider
+            {
+                Id = "google", Name = "Google Gemini", Type = "openai",
+                Base = "https://generativelanguage.googleapis.com/v1beta/openai", Model = "gemini-2.0-flash", RequiresKey = true,
+                KeyHint = "Get a key at https://aistudio.google.com/apikey"
+            },
+            new KnownProvider
+            {
+                Id = "groq", Name = "Groq (Llama 3.3 70B)", Type = "openai",
+                Base = "https://api.groq.com/openai/v1", Model = "llama-3.3-70b-versatile", RequiresKey = true,
+                KeyHint = "Get a key at https://console.groq.com/keys"
+            },
+            new KnownProvider
+            {
+                Id = "mistral", Name = "Mistral AI", Type = "openai",
+                Base = "https://api.mistral.ai/v1", Model = "mistral-large-latest", RequiresKey = true,
+                KeyHint = "Get a key at https://console.mistral.ai"
+            },
+            new KnownProvider
+            {
+                Id = "together", Name = "Together AI (Llama 3.3 70B)", Type = "openai",
+                Base = "https://api.together.xyz/v1", Model = "meta-llama/Llama-3.3-70B-Instruct-Turbo", RequiresKey = true,
+                KeyHint = "Get a key at https://api.together.ai/settings/api-keys"
+            },
+            new KnownProvider
+            {
+                Id = "ollama", Name = "Ollama (local)", Type = "local",
+                Base = "http://localhost:11434/v1", Model = "llama3.2", RequiresKey = false,
+                KeyHint = "No API key required"
+            },
+            new KnownProvider
+            {
+                Id = "lmstudio", Name = "LM Studio (local)", Type = "local",
+                Base = "http://localhost:1234/v1", Model = "default", RequiresKey = false,
+                KeyHint = "No API key required"
+            },
+            new KnownProvider
+            {
+                Id = "llama-cpp", Name = "llama.cpp (local)", Type = "local",
+                Base = "http://localhost:8080/v1", Model = "qwen2.5-coder", RequiresKey = false,
+                KeyHint = "No API key required"
+            }
+        };
     }
 
     public sealed class AgentConversation
@@ -104,13 +200,52 @@ namespace AI.Assistant
             {
                 _profiles.Clear();
                 _profiles.AddRange(profiles);
-                try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch (Exception ex) { Catch.Log(ex); }
-                _configWriteTime = SafeGetWriteTime();
-                bool found = _profiles.Exists(p => p.Id == _activeId);
-                if (!found && _profiles.Count > 0)
-                    _activeId = _profiles[0].Id;
-                try { File.WriteAllText(_statePath, _activeId ?? ""); } catch (Exception ex) { Catch.Log(ex); }
+                Persist();
             }
+        }
+
+        /// <summary>
+        /// Rebuilds the profiles from the known-provider catalog using the given API keys.
+        /// A provider is connected only when its key is non-empty (remote) or always (local).
+        /// Custom profiles that are not part of the catalog are preserved. Keys are persisted
+        /// to agents.json and used for all subsequent LLM requests.
+        /// </summary>
+        public void ApplyApiKeys(IDictionary<string, string> keys)
+        {
+            lock (_profilesLock)
+            {
+                var catalogIds = new HashSet<string>(KnownProviders.All.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
+                _profiles.RemoveAll(p => catalogIds.Contains(p.Id));
+
+                foreach (var p in KnownProviders.All)
+                {
+                    string key = keys != null && keys.TryGetValue(p.Id, out string k)
+                        ? (k ?? "").Trim()
+                        : "";
+                    if (p.RequiresKey && string.IsNullOrEmpty(key))
+                        continue;
+                    _profiles.Add(new AgentProfile
+                    {
+                        Id = p.Id,
+                        Name = p.Name,
+                        Type = p.Type,
+                        Base = p.Base,
+                        Model = p.Model,
+                        Key = key
+                    });
+                }
+                Persist();
+            }
+        }
+
+        private void Persist()
+        {
+            try { File.WriteAllText(_configPath, JsonConvert.SerializeObject(_profiles, Formatting.Indented)); } catch (Exception ex) { Catch.Log(ex); }
+            _configWriteTime = SafeGetWriteTime();
+            bool found = _profiles.Exists(p => p.Id == _activeId);
+            if (!found && _profiles.Count > 0)
+                _activeId = _profiles[0].Id;
+            try { File.WriteAllText(_statePath, _activeId ?? ""); } catch (Exception ex) { Catch.Log(ex); }
         }
 
         public void SelectAgent(string id)
@@ -313,65 +448,13 @@ namespace AI.Assistant
             _configWriteTime = SafeGetWriteTime();
         }
 
+        /// <summary>
+        /// Fresh installs start with no models connected - the user explicitly connects the
+        /// providers they want via "Connect API keys..." (or adds a custom profile in Settings).
+        /// </summary>
         private List<AgentProfile> CreateDefaults()
         {
-            return new List<AgentProfile>
-            {
-                new AgentProfile
-                {
-                    Id = "opencode",
-                    Name = "OpenCode Zen (big-pickle)",
-                    Type = "openai",
-                    Base = "https://opencode.ai/zen/v1",
-                    Key = MCPSettings.LLMApiKey,
-                    Model = "big-pickle"
-                },
-                new AgentProfile
-                {
-                    Id = "opencode-deepseek-v4-flash",
-                    Name = "OpenCode DeepSeek V4 Flash",
-                    Type = "openai",
-                    Base = "https://opencode.ai/zen/go/v1",
-                    Key = MCPSettings.LLMApiKey,
-                    Model = "deepseek-v4-flash"
-                },
-                new AgentProfile
-                {
-                    Id = "openai",
-                    Name = "OpenAI gpt-4o-mini",
-                    Type = "openai",
-                    Base = "https://api.openai.com/v1",
-                    Key = MCPSettings.LLMApiKey,
-                    Model = "gpt-4o-mini"
-                },
-                new AgentProfile
-                {
-                    Id = "claude",
-                    Name = "Claude Sonnet",
-                    Type = "anthropic",
-                    Base = "https://api.anthropic.com",
-                    Key = "",
-                    Model = "claude-sonnet-4-20250514"
-                },
-                new AgentProfile
-                {
-                    Id = "deepseek",
-                    Name = "DeepSeek",
-                    Type = "openai",
-                    Base = "https://api.deepseek.com/v1",
-                    Key = "",
-                    Model = "deepseek-chat"
-                },
-                new AgentProfile
-                {
-                    Id = "qwen-coder",
-                    Name = "llama.cpp Qwen2.5-Coder-3B (local)",
-                    Type = "openai",
-                    Base = "http://localhost:8080/v1",
-                    Key = "",
-                    Model = "qwen2.5-coder"
-                }
-            };
+            return new List<AgentProfile>();
         }
     }
 }

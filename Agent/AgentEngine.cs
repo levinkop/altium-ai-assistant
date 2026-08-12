@@ -168,7 +168,7 @@ namespace AI.Assistant
             var profile = App.Agents?.Active;
             if (profile == null)
             {
-                await output(AgentOutput.Error + "No agent provider configured. Edit agents.json and restart Altium.");
+                await output(AgentOutput.Error + "No model connected. Use the model button in the panel and choose 'Connect API keys...' (or Settings) to add one, then send the request again.");
                 return;
             }
 
@@ -193,9 +193,9 @@ namespace AI.Assistant
 
             try
             {
-                var seenCalls = new HashSet<string>(StringComparer.Ordinal);
                 long totalSentBytes = 0;
                 long toolCalls = 0;
+                string lastSignature = null;
 
                 for (int i = 0; i < MaxIterations; i++)
                 {
@@ -235,13 +235,18 @@ namespace AI.Assistant
                     foreach (var call in msg.ToolCalls)
                     {
                         string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
-                        if (!seenCalls.Add(signature))
+                        // Loop guard: block only a call that repeats IMMEDIATELY after the same
+                        // call. A repeated state query after other tools ran in between (e.g.
+                        // create_sch_library fails -> get_open_library_info again) is legitimate
+                        // and must be allowed, otherwise the agent dead-ends.
+                        if (signature == lastSignature)
                         {
                             await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
                                 "If the previous result was insufficient, restate the request more specifically.)");
                             CloseOutToolCalls(messages, msg);
                             return;
                         }
+                        lastSignature = signature;
 
                         string args = LLMClient.Truncate(call.FunctionArguments ?? "", 200);
                         await output(AgentOutput.Step + call.FunctionName + "(" + args + ")");

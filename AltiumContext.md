@@ -7,6 +7,11 @@ Never guess design data — always read it first with a tool.
 ## Environment
 - Altium Designer with PCB and SCH servers; the current DXP project is the working scope.
 - Tools that need the board/document open it automatically when possible.
+- Creating new files: create_sch_library, create_pcb_library, create_schematic_sheet,
+  create_pcb_document accept a full path, a bare file name, or an empty fullPath. When no
+  project is open (get_current_project_name returns "Free Documents", get_project_documents
+  returns []), bare names and empty input are placed in Documents\AI Projects - creating
+  new files does NOT require an open project.
 - PCB and schematic coordinates/dimensions are in millimeters (mm). 1 mm = 39.37 mil.
 - Rotation is in degrees; components usually sit at 0/90/180/270.
 - Plugin diagnostics: `%TEMP%\AI Assistant\ai_assistant.log` (MCP/LLM/SDK/ECO lines).
@@ -24,6 +29,8 @@ Never guess design data — always read it first with a tool.
   pcb_list_primitives, pcb_get_stackup, pcb_get_board_shape, pcb_get_net_info,
   pcb_list_unrouted, pcb_list_rules, pcb_list_diff_pairs, pcb_list_classes,
   pcb_get_component_info, pcb_measure_distance.
+  PCB tools return "No PCB board open." when no .PcbDoc is open - call
+  open_pcb_document (or open_document with a .PcbDoc path) first.
 - PCB edit: pcb_move_component, pcb_rotate_component, pcb_flip_component,
   pcb_add_track, pcb_add_via, pcb_add_polygon, pcb_repolygonize,
   pcb_delete_primitives, pcb_apply_eco.
@@ -38,6 +45,11 @@ Never guess design data — always read it first with a tool.
   create_pcb_library, lib_info, sch_lib_list_symbols, sch_lib_add_symbol,
   pcb_lib_list_footprints, pcb_lib_add_pads, pcb_lib_generate_footprint.
   All sch_lib_*/pcb_lib_* tools accept an empty libraryPath to use the open library.
+  A symbol added with sch_lib_add_symbol becomes the visible current component in the
+  library editor automatically; the empty default placeholder is removed.
+  create_sch_library / create_pcb_library OPEN an already-existing file (never overwrite),
+  so the agent can continue adding symbols to an existing library. sch_lib_get_symbol
+  reports each pin's x_mm/y_mm so pin placement can be verified.
 - BOM: bom_extract, bom_export, bom_validate, bom_compare (diff two JSON exports).
 - Component DB: cmp_db_tables, cmp_db_query, cmp_db_schema, cmp_db_add, cmp_db_update,
   cmp_db_delete (.DbLib/.SVNDbLib via OleDb; destructive writes need an explicit

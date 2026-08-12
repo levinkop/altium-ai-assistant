@@ -20,6 +20,7 @@ namespace AI.Assistant
 
         private readonly List<AgentProfile> _profiles;
         private ListBox _agentList;
+        private Button _apiKeysButton;
         private Button _addButton;
         private Button _deleteButton;
         private Button _saveButton;
@@ -100,6 +101,7 @@ namespace AI.Assistant
                     Content = root;
 
                     _agentList = (ListBox)root.FindName("_agentList");
+                    _apiKeysButton = (Button)root.FindName("_apiKeysButton");
                     _addButton = (Button)root.FindName("_addButton");
                     _deleteButton = (Button)root.FindName("_deleteButton");
                     _saveButton = (Button)root.FindName("_saveButton");
@@ -112,6 +114,7 @@ namespace AI.Assistant
 
                     _agentList.SelectionChanged += (s, e) => LoadSelected();
                     _typeBox.SelectionChanged += (s, e) => OnTypeChanged();
+                    _apiKeysButton.Click += (s, e) => ApiKeysForm.Open();
                     _addButton.Click += (s, e) => AddAgent();
                     _deleteButton.Click += (s, e) => DeleteAgent();
                     _saveButton.Click += (s, e) => Save();
