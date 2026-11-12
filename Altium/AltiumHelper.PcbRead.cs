@@ -457,7 +457,7 @@ namespace AI.Assistant
                 ["Layer"] = LayerShortName((TV6_Layer)comp.Internal_GetState_Layer()),
                 ["X_mm"] = CoordToMMs(comp.GetState_XLocation()),
                 ["Y_mm"] = CoordToMMs(comp.GetState_YLocation()),
-                ["Rotation"] = SafeInt(() => (int)comp.GetState_Rotation()),
+                ["Rotation"] = Math.Round(comp.GetState_Rotation(), 2),
                 ["Height_mm"] = Math.Round(CoordToMMs(SafeInt(() => comp.GetState_Height())), 3),
                 ["Description"] = SafeStr(() => comp.GetState_SourceDescription())
             };

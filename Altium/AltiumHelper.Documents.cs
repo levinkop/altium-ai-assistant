@@ -19,9 +19,13 @@ namespace AI.Assistant
                 if (string.IsNullOrWhiteSpace(documentPath))
                     return "Error: document path is empty";
                 string name = Path.GetFileName(documentPath);
-                if (!File.Exists(documentPath))
-                    return "Error: file not found: " + documentPath;
 
+                // A freshly created document (create_pcb_document / create_schematic_sheet)
+                // is already open in Altium even when the disk file is not yet written (e.g.
+                // saved into an unsaved "Free Documents" workspace). Prefer the open document
+                // and only fall back to opening from disk when it is not open yet. Without
+                // this, OpenDocument fails with "file not found" for a board that IS open and
+                // the agent loops on pcb_update_from_schematic forever.
                 string kind = GetDocumentKind(documentPath);
                 RT_ClientServerInterface.IServerDocument srvDoc = null;
                 try
@@ -32,6 +36,8 @@ namespace AI.Assistant
                 catch (Exception ex) { Catch.Log(ex); }
                 if (srvDoc == null)
                 {
+                    if (!File.Exists(documentPath))
+                        return "Error: file not found: " + documentPath;
                     try { srvDoc = DXP.GlobalVars.Client.OpenDocument(kind, documentPath); } catch (Exception ex) { Catch.Log(ex); }
                 }
                 if (srvDoc == null)
@@ -54,6 +60,20 @@ namespace AI.Assistant
         {
             try
             {
+                // The board may already be the current board even when the disk file
+                // is missing (e.g. a freshly created PcbDoc in the Free Documents
+                // workspace). In that case just focus it - do NOT fail on "file not found".
+                IPCB_Board board = GetCurrentBoard();
+                if (board != null)
+                {
+                    FocusPcbBoard(board);
+                    string file = "";
+                    try { file = board.GetState_FileName() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                    return string.IsNullOrWhiteSpace(file)
+                        ? "PCB board is already the current document."
+                        : "Opened PCB document: " + file;
+                }
+
                 string path = GetProjectPcbDocumentPath();
                 if (path == null)
                     return "No PCB document found in the current project";

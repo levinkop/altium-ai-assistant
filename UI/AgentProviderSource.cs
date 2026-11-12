@@ -41,6 +41,7 @@ namespace AI.Assistant.Controls
         public const string Plan = "@@PLAN@@";
         public const string Info = "@@INFO@@";
         public const string Error = "@@ERROR@@";
+        public const string Reasoning = "@@REASONING@@";
 
         public static void Parse(string line, out string kind, out string text)
         {
@@ -56,6 +57,7 @@ namespace AI.Assistant.Controls
             if (line.StartsWith(Plan, StringComparison.Ordinal)) { kind = Plan; text = line.Substring(Plan.Length); return; }
             if (line.StartsWith(Info, StringComparison.Ordinal)) { kind = Info; text = line.Substring(Info.Length); return; }
             if (line.StartsWith(Error, StringComparison.Ordinal)) { kind = Error; text = line.Substring(Error.Length); return; }
+            if (line.StartsWith(Reasoning, StringComparison.Ordinal)) { kind = Reasoning; text = line.Substring(Reasoning.Length); return; }
             kind = Answer;
             text = line;
         }

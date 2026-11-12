@@ -3,9 +3,11 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using AI.Assistant.Controls.ViewModels;
 
 namespace AI.Assistant.Controls.Behaviors
@@ -171,6 +173,64 @@ namespace AI.Assistant.Controls.Behaviors
         }
     }
 
+    /// <summary>
+    /// Applies TextBoxBase-only members (IsReadOnly, IsReadOnlyCaretVisible, SelectionBrush,
+    /// CaretBrush) to a TextBox/RichTextBox at runtime instead of in XAML. Needed because
+    /// Altium Designer's panel hosting substitutes the standard WPF TextBox for its own
+    /// Altium.Controls.Wpf.TextBox while parsing panel XAML, and that substituted type's
+    /// XAML schema rejects inherited TextBoxBase members as "unknown member" at parse time.
+    /// The runtime object is still a real System.Windows.Controls.TextBoxBase subclass, so
+    /// applying the members in code works in every Altium version and in plain WPF.
+    /// </summary>
+    public static class ReadOnlyText
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(ReadOnlyText), new PropertyMetadata(false, OnChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        public static readonly DependencyProperty SelectionBrushProperty = DependencyProperty.RegisterAttached(
+            "SelectionBrush", typeof(Brush), typeof(ReadOnlyText), new PropertyMetadata(null, OnChanged));
+        public static void SetSelectionBrush(DependencyObject o, Brush v) => o.SetValue(SelectionBrushProperty, v);
+        public static Brush GetSelectionBrush(DependencyObject o) => (Brush)o.GetValue(SelectionBrushProperty);
+
+        public static readonly DependencyProperty CaretBrushProperty = DependencyProperty.RegisterAttached(
+            "CaretBrush", typeof(Brush), typeof(ReadOnlyText), new PropertyMetadata(null, OnChanged));
+        public static void SetCaretBrush(DependencyObject o, Brush v) => o.SetValue(CaretBrushProperty, v);
+        public static Brush GetCaretBrush(DependencyObject o) => (Brush)o.GetValue(CaretBrushProperty);
+
+        private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is TextBoxBase tb)
+            {
+                tb.Loaded -= OnLoaded;
+                if (GetEnabled(tb) || GetSelectionBrush(tb) != null || GetCaretBrush(tb) != null)
+                {
+                    tb.Loaded += OnLoaded;
+                    if (tb.IsLoaded) Apply(tb);
+                }
+            }
+        }
+
+        private static void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is TextBoxBase tb) Apply(tb);
+        }
+
+        private static void Apply(TextBoxBase tb)
+        {
+            if (GetEnabled(tb))
+            {
+                tb.IsReadOnly = true;
+                tb.IsReadOnlyCaretVisible = false;
+            }
+            var selectionBrush = GetSelectionBrush(tb);
+            if (selectionBrush != null) tb.SelectionBrush = selectionBrush;
+            var caretBrush = GetCaretBrush(tb);
+            if (caretBrush != null) tb.CaretBrush = caretBrush;
+        }
+    }
+
     /// <summary>Focuses an element on load and/or whenever a bound trigger value changes.</summary>
     public static class Focus
     {
@@ -295,6 +355,43 @@ namespace AI.Assistant.Controls.Behaviors
     }
 
     /// <summary>
+    /// Terminal-style prompt history for a multi-line input TextBox: Up/Down recall the
+    /// previous/next history entry ONLY while the input is empty. When there is any text
+    /// the keys are left to the TextBox for caret navigation. Attached via XAML.
+    /// </summary>
+    public static class HistoryKeys
+    {
+        public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+            "Enabled", typeof(bool), typeof(HistoryKeys), new PropertyMetadata(false, OnEnabledChanged));
+        public static void SetEnabled(DependencyObject o, bool v) => o.SetValue(EnabledProperty, v);
+        public static bool GetEnabled(DependencyObject o) => (bool)o.GetValue(EnabledProperty);
+
+        private static void OnEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (!(d is TextBox tb)) return;
+            if ((bool)e.NewValue) tb.PreviewKeyDown += OnPreviewKeyDown;
+            else tb.PreviewKeyDown -= OnPreviewKeyDown;
+        }
+
+        private static void OnPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!(sender is TextBox tb)) return;
+            if (e.Key != Key.Up && e.Key != Key.Down) return;
+            if (!string.IsNullOrEmpty(tb.Text)) return;
+
+            if (tb.DataContext is AIAssistantViewModel vm)
+            {
+                var command = e.Key == Key.Up ? vm.HistoryUpCommand : vm.HistoryDownCommand;
+                if (command != null && command.CanExecute(null))
+                {
+                    command.Execute(null);
+                    e.Handled = true;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Scales a TextBlock's FontSize proportionally to the available width so the title
     /// shrinks when the panel is resized narrower and never exceeds its base size. The
     /// scale reference is <see cref="ReferenceWidthProperty"/> - the design slot width at
@@ -363,6 +460,17 @@ namespace AI.Assistant.Controls.Behaviors
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
             => string.IsNullOrEmpty(value as string) ? Visibility.Visible : Visibility.Collapsed;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            => throw new NotSupportedException();
+    }
+
+    /// <summary>Converts a non-empty string to Visible and an empty one to Collapsed
+    /// (used for transient notices below the input field).</summary>
+    public sealed class EmptyToCollapsedConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            => string.IsNullOrEmpty(value as string) ? Visibility.Collapsed : Visibility.Visible;
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
             => throw new NotSupportedException();

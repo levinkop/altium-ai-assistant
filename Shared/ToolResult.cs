@@ -33,16 +33,22 @@ namespace AI.Assistant
         }
 
         /// <summary>
-        /// Interprets a legacy string result: a text starting with "Error" (or
-        /// "SDK call failed") is treated as a failure, everything else as success.
-        /// This is the single choke point that converts old string conventions.
+        /// Interprets a legacy string result. Only known failure prefixes are treated
+        /// as errors (e.g. "Error: ...", "Error creating/saving/executing ...",
+        /// "SDK call failed..."); a plain "Error budget: 3%" or a net named "Error_..."
+        /// is legitimate data and stays a success. This is the single choke point that
+        /// converts old string conventions.
         /// </summary>
         public static ToolResult From(string legacyText)
         {
             if (legacyText != null)
             {
                 string t = legacyText.TrimStart();
-                if (t.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+                if (t.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
+                    t.Equals("Error", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("Error creating ", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("Error saving ", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("Error executing ", StringComparison.OrdinalIgnoreCase) ||
                     t.StartsWith("SDK call failed", StringComparison.OrdinalIgnoreCase) ||
                     t.StartsWith("sdk_invoke requires", StringComparison.OrdinalIgnoreCase))
                     return Failure(legacyText);

@@ -305,6 +305,8 @@ namespace AI.Assistant
             foreach (object o in raw)
             {
                 var p2 = o as List<object> ?? Newtonsoft.Json.Linq.JArray.FromObject(o).ToObject<List<object>>();
+                if (p2 == null || p2.Count < 2)
+                    return "Error: each waypoint must be [x, y] mm (got: " + (o?.ToString() ?? "null") + ").";
                 pts.Add(new[]
                 {
                     Convert.ToDouble(DesignJson.Plain(p2[0]), System.Globalization.CultureInfo.InvariantCulture),

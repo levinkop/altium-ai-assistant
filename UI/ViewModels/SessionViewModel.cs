@@ -111,6 +111,7 @@ namespace AI.Assistant.Controls.ViewModels
         {
             EnsureReasoning();
             _reasoning.IsRunning = true;
+            _reasoning.IsExpanded = true;
         }
 
         public void AddStep(string text)
@@ -118,7 +119,7 @@ namespace AI.Assistant.Controls.ViewModels
             EnsureReasoning();
             _reasoning.StepCount++;
             _reasoning.IsRunning = true;
-            _reasoning.Steps.Add(new StepItem { Text = text });
+            _reasoning.Steps.Add(StepItem.ToolCall(text));
         }
 
         public void MarkLastStep(bool ok)
@@ -131,17 +132,17 @@ namespace AI.Assistant.Controls.ViewModels
             else last.IsFailed = true;
         }
 
-        public void AddStepDetail(string text)
+        public void AddStepDetail(string text, bool ok)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
             EnsureReasoning();
-            _reasoning.Steps.Add(new StepItem { Text = text, HasGlyph = false, Indent = new Thickness(24, 1, 0, 2) });
+            _reasoning.Steps.Add(StepItem.Detail(text, ok));
         }
 
         public void AddReasoningLine(string text)
         {
             EnsureReasoning();
-            _reasoning.Steps.Add(new StepItem { Text = text, HasGlyph = false, Indent = new Thickness(0, 1, 0, 2) });
+            _reasoning.Steps.Add(StepItem.PlainLine(text));
         }
 
         public void FinishReasoning()

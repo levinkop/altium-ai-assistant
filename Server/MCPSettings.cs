@@ -18,6 +18,97 @@ namespace AI.Assistant
             }
         }
 
+        /// <summary>Host the HTTP listener binds to. Default "localhost" = loopback
+        /// only (safe default). Set to "+" or "0.0.0.0" to expose on the network
+        /// (requires an auth token, and the Windows URL ACL must permit it).</summary>
+        public static string BindHost
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPBindHost"];
+                return string.IsNullOrWhiteSpace(val) ? "localhost" : val.Trim();
+            }
+        }
+
+        /// <summary>Maximum accepted HTTP request body (JSON-RPC) in bytes.</summary>
+        public static long MaxBodyBytes
+        {
+            get
+            {
+                long n = 8 * 1024 * 1024;
+                string val = ConfigurationManager.AppSettings["MCPMaxBodyBytes"];
+                if (!string.IsNullOrEmpty(val))
+                    long.TryParse(val, out n);
+                return n;
+            }
+        }
+
+        /// <summary>Maximum number of concurrent JSON-RPC requests being processed.</summary>
+        public static int MaxConcurrentRequests
+        {
+            get
+            {
+                int n = 32;
+                string val = ConfigurationManager.AppSettings["MCPMaxConcurrentRequests"];
+                if (!string.IsNullOrEmpty(val))
+                    int.TryParse(val, out n);
+                return n < 1 ? 1 : n;
+            }
+        }
+
+        /// <summary>
+        /// MCP log forwarding level. "none" (default) disables broadcasting log lines
+        /// to connected clients; "error"/"info"/"debug" broadcast matching severity
+        /// (CAUGHT lines are error, everything else info/debug). Clients can also
+        /// enable/disable per-session via the logging/setLevel notification.
+        /// </summary>
+        public static string MCPLogLevel
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPLogLevel"];
+                return string.IsNullOrWhiteSpace(val) ? "none" : val.Trim().ToLowerInvariant();
+            }
+        }
+
+        /// <summary>
+        /// Approval policy for destructive agent/MCP tool calls:
+        /// "off" (default, no confirmation, current behavior), "ask" (confirm each
+        /// destructive call in the panel when it is open; deny when no UI is present)
+        /// or "always-deny" (refuse every destructive call).
+        /// </summary>
+        public static string ApprovalMode
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPApprovalMode"];
+                if (string.IsNullOrWhiteSpace(val)) return "off";
+                string m = val.Trim().ToLowerInvariant();
+                if (m == "ask" || m == "always-deny") return m;
+                return "off";
+            }
+        }
+
+        /// <summary>Whether the agent auto-creates a project snapshot before starting a run.</summary>
+        public static bool AutoCheckpoint
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPAutoCheckpoint"];
+                return string.IsNullOrEmpty(val) || val.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>Whether old agent turns are compressed with an LLM summary instead of raw truncation.</summary>
+        public static bool ContextSummary
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPContextSummary"];
+                return string.IsNullOrEmpty(val) || val.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         public static bool AutoStart
         {
             get
@@ -36,19 +127,25 @@ namespace AI.Assistant
             }
         }
 
+        private static string _logPath;
+
         public static string LogPath
         {
             get
             {
-                string dir = DataDir;
-                if (!Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-                return Path.Combine(dir, "ai_assistant.log");
+                if (_logPath == null)
+                {
+                    string dir = DataDir;
+                    if (!Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
+                    _logPath = Path.Combine(dir, "ai_assistant.log");
+                }
+                return _logPath;
             }
         }
 
         /// <summary>Directory containing the plugin DLL. Read-only plugin content
-        /// (skills, system_prompt.md, altium_context.md) is loaded from here.</summary>
+        /// (skills, system_prompt.md, altium_context.md, concise_answers.md) is loaded from here.</summary>
         public static string PluginDir
         {
             get
@@ -168,8 +265,41 @@ namespace AI.Assistant
             }
         }
 
-        public const string MCPServerName = "AI Assistant";
-        public const string MCPVersion = "2.0.0";
-        public const string ProtocolVersion = "2025-03-26";
+        /// <summary>
+        /// Optional policy for destructive-tool approval over MCP: "true" (default)
+        /// asks the MCP client via MRTR elicitation when the client declares the
+        /// elicitation capability, falling back to the panel; "false" always uses
+        /// the panel/broker. Only relevant when MCPApprovalMode is "ask".
+        /// </summary>
+        public static bool ApprovalElicitation
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPApprovalElicitation"];
+                return string.IsNullOrEmpty(val) || val.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>
+        /// Tools/calls that may be dispatched through the io.modelcontextprotocol/tasks
+        /// extension (polled asynchronously) when the client opts in. "true" (default)
+        /// enables it for the long-running tools registered by the tool generator.
+        /// </summary>
+        public static bool TaskToolsEnabled
+        {
+            get
+            {
+                string val = ConfigurationManager.AppSettings["MCPTaskTools"];
+                return string.IsNullOrEmpty(val) || val.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        public const string MCPServerName = "aia-altium";
+        public const string MCPServerTitle = "AI Assistant for Altium Designer";
+        public const string MCPVersion = "3.0.0";
+        public const string MCPWebsiteUrl = "https://github.com/Altium-MCP";
+
+        /// <summary>Newest protocol revision this build implements (used by discovery).</summary>
+        public const string ProtocolVersion = McpProtocol.LatestVersion;
     }
 }

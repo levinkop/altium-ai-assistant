@@ -30,6 +30,44 @@ namespace AI.Assistant
             EcoEngine.RegisterOp("sch_move_component", a => SchMoveComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"), DesignJson.Str(a, "sheet")));
             EcoEngine.RegisterOp("sch_rotate_component", a => SchRotateComponent(DesignJson.Str(a, "designator"), DesignJson.Str(a, "sheet")));
             EcoEngine.RegisterOp("sch_delete_component", a => SchDeleteComponent(DesignJson.Str(a, "designator"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_update_wire", a => Dry(a, "Would update the wire.") ??
+                SchUpdateWire(DesignJson.Str(a, "uniqueId"), DesignJson.Str(a, "points"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_delete_object", a => Dry(a, "Would delete schematic objects.") ??
+                SchDeleteObject(DesignJson.Str(a, "kind"), DesignJson.Str(a, "match"), DesignJson.Str(a, "ids"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_text", a => Dry(a, "Would add a text frame.") ??
+                SchAddText(DesignJson.Str(a, "text"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"),
+                    DesignJson.Num(a, "width_mm", 40), DesignJson.Num(a, "height_mm", 15), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_bus", a => Dry(a, "Would add a bus.") ??
+                SchAddBus(DesignJson.Str(a, "points"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_bus_entry", a => Dry(a, "Would add a bus entry.") ??
+                SchAddBusEntry(DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"), DesignJson.Num(a, "size_mm", 2.54), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_sheet_symbol", a => Dry(a, "Would add a sheet symbol.") ??
+                SchAddSheetSymbol(DesignJson.Str(a, "symbolName"), DesignJson.Str(a, "fileName"),
+                    DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"), DesignJson.Num(a, "width_mm", 30),
+                    DesignJson.Num(a, "height_mm", 20), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_sheet_entry", a => Dry(a, "Would add a sheet entry.") ??
+                SchAddSheetEntry(DesignJson.Str(a, "symbolName"), DesignJson.Str(a, "entryName"),
+                    DesignJson.Str(a, "ioType", "unspecified"), DesignJson.Str(a, "side", "left"),
+                    DesignJson.Num(a, "distanceFromTop_mm", 5), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_no_erc", a => Dry(a, "Would add a No-ERC directive.") ??
+                SchAddNoERC(DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"), DesignJson.Str(a, "kinds"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_compile_mask", a => Dry(a, "Would add a compile mask.") ??
+                SchAddCompileMask(DesignJson.Num(a, "x1_mm"), DesignJson.Num(a, "y1_mm"),
+                    DesignJson.Num(a, "x2_mm"), DesignJson.Num(a, "y2_mm"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_add_parameter_set", a => Dry(a, "Would add a parameter set.") ??
+                SchAddParameterSet(DesignJson.Str(a, "name"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"),
+                    DesignJson.Str(a, "parametersJson"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_set_footprint", a => Dry(a, "Would set the footprint.") ??
+                SchSetFootprint(DesignJson.Str(a, "designator"), DesignJson.Str(a, "footprintName"),
+                    DesignJson.Str(a, "libraryPath"), DesignJson.Str(a, "sheet")));
+            EcoEngine.RegisterOp("sch_set_sheet_size", a => Dry(a, "Would set the sheet size.") ??
+                SchSetSheetSize(DesignJson.Num(a, "width_mm"), DesignJson.Num(a, "height_mm"), DesignJson.Str(a, "sheet")));
+        }
+
+        /// <summary>Returns a dry-run message when the current ECO batch is a validation pass.</summary>
+        private static string Dry(Dictionary<string, object> a, string message)
+        {
+            return DesignJson.Bool(a, "__dry") ? message : null;
         }
 
         private static bool IsDry(Dictionary<string, object> a) { return DesignJson.Bool(a, "__dry"); }

@@ -105,6 +105,87 @@ namespace AI.Assistant
             return false;
         }
 
+        /// <summary>Resolves a PCB.TRuleKind enum member by name across SDK versions (first hit wins).</summary>
+        private static int? ResolveRuleKind(params string[] memberNames)
+        {
+            foreach (string n in memberNames)
+            {
+                try
+                {
+                    object v = Enum.Parse(typeof(PCB.TRuleKind), n, ignoreCase: true);
+                    return (int)v;
+                }
+                catch (Exception ex) { Catch.Log(ex); }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Creates a minimum annular-ring design rule (via/pad ring width). scope1: query,
+        /// e.g. "All" or "InNet('VCC')". Available on Altium versions that expose the
+        /// annular-ring rule kind; otherwise returns a clear error.
+        /// </summary>
+        public static string PcbRuleCreateAnnularRing(string name, double min_mm, string scope1 = "All")
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
+            if (min_mm <= 0) return "Error: min_mm must be positive.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            if (FindRule(board, name) != null) return "Error: rule '" + name + "' already exists.";
+
+            int? kind = ResolveRuleKind("eRule_MinimumAnnularRing", "eRule_AnnularWidth");
+            if (kind == null)
+                return "Error: the annular-ring rule kind is not available in this Altium version.";
+
+            return WithPcbEdit(board, () =>
+            {
+                object srv = GetPcbServerObject();
+                object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory(kind.Value);
+                var rule = ruleObj as IPCB_Rule;
+                if (rule == null) return "Error: could not create an annular-ring rule object.";
+                rule.SetState_Name(name);
+                rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
+                rule.SetState_DRCEnabled(true);
+                bool set = TryInvokeInt(rule, new[] { "SetState_Minimum", "SetState_Width", "SetState_MinLimit" }, MMsToCoord(min_mm));
+                board.AddPCBObject(rule);
+                return "Created annular-ring rule '" + name + "' (min " + min_mm + " mm, " + scope1 + ")."
+                    + (set ? "" : " (warning: the value could not be set via this SDK version; set it in the GUI).");
+            });
+        }
+
+        /// <summary>
+        /// Creates a solder-mask expansion design rule (how far the mask opening extends
+        /// beyond the pad). expansion_mm: mask-to-pad expansion (typical 0.05-0.1 mm).
+        /// Available on Altium versions that expose the solder-mask rule kind.
+        /// </summary>
+        public static string PcbRuleCreateMask(string name, double expansion_mm, string scope1 = "All")
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
+            if (expansion_mm <= 0) return "Error: expansion_mm must be positive.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            if (FindRule(board, name) != null) return "Error: rule '" + name + "' already exists.";
+
+            int? kind = ResolveRuleKind("eRule_SolderMaskExpansion");
+            if (kind == null)
+                return "Error: the solder-mask rule kind is not available in this Altium version.";
+
+            return WithPcbEdit(board, () =>
+            {
+                object srv = GetPcbServerObject();
+                object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory(kind.Value);
+                var rule = ruleObj as IPCB_Rule;
+                if (rule == null) return "Error: could not create a solder-mask rule object.";
+                rule.SetState_Name(name);
+                rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
+                rule.SetState_DRCEnabled(true);
+                bool set = TryInvokeInt(rule, new[] { "SetState_Expansion", "SetState_Gap" }, MMsToCoord(expansion_mm));
+                board.AddPCBObject(rule);
+                return "Created solder-mask rule '" + name + "' (expansion " + expansion_mm + " mm, " + scope1 + ")."
+                    + (set ? "" : " (warning: the value could not be set via this SDK version; set it in the GUI).");
+            });
+        }
+
         /// <summary>Enables or disables a design rule by name (DRC check flag).</summary>
         public static string PcbRuleSetEnabled(string name, bool enabled)
         {

@@ -1,6 +1,7 @@
 extern alias SDKInterfaces;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PCB;
 
 namespace AI.Assistant
@@ -17,19 +18,97 @@ namespace AI.Assistant
         /// <summary>Registers PCB ECO ops with the <see cref="EcoEngine"/>.</summary>
         internal static void RegisterPcbEditOps()
         {
-            EcoEngine.RegisterOp("pcb_move_component", a => PcbMoveComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm")));
-            EcoEngine.RegisterOp("pcb_rotate_component", a => PcbRotateComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "degrees", 90)));
-            EcoEngine.RegisterOp("pcb_flip_component", a => PcbFlipComponent(DesignJson.Str(a, "designator")));
+            EcoEngine.RegisterOp("pcb_move_component", a => DesignJson.Bool(a, "__dry")
+                ? "Would move '" + DesignJson.Str(a, "designator") + "' to (" + DesignJson.Num(a, "x_mm") + ", " + DesignJson.Num(a, "y_mm") + ") mm."
+                : PcbMoveComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm")));
+            EcoEngine.RegisterOp("pcb_rotate_component", a => DesignJson.Bool(a, "__dry")
+                ? "Would rotate '" + DesignJson.Str(a, "designator") + "' by " + DesignJson.Num(a, "degrees", 90) + " degrees."
+                : PcbRotateComponent(DesignJson.Str(a, "designator"), DesignJson.Num(a, "degrees", 90)));
+            EcoEngine.RegisterOp("pcb_flip_component", a => DesignJson.Bool(a, "__dry")
+                ? "Would flip '" + DesignJson.Str(a, "designator") + "' to the opposite side."
+                : PcbFlipComponent(DesignJson.Str(a, "designator")));
             EcoEngine.RegisterOpResult("pcb_add_track", a => PcbAddTrackCore(a));
             EcoEngine.RegisterOpResult("pcb_add_via", a => PcbAddViaCore(a));
             EcoEngine.RegisterOpResult("pcb_add_polygon", a => PcbAddPolygonCore(a));
-            EcoEngine.RegisterOp("pcb_delete_net_primitives", a => PcbDeletePrimitives(DesignJson.Str(a, "type"), DesignJson.Str(a, "net"), DesignJson.Str(a, "layer")));
+            EcoEngine.RegisterOp("pcb_delete_net_primitives", a => DesignJson.Bool(a, "__dry")
+                ? "Would delete " + (string.IsNullOrEmpty(DesignJson.Str(a, "type")) ? "any" : DesignJson.Str(a, "type")) +
+                    " primitives" + (string.IsNullOrEmpty(DesignJson.Str(a, "net")) ? "" : " on net '" + DesignJson.Str(a, "net") + "'") +
+                    (string.IsNullOrEmpty(DesignJson.Str(a, "layer")) ? "" : " on layer '" + DesignJson.Str(a, "layer") + "'") + "."
+                : PcbDeletePrimitives(DesignJson.Str(a, "type"), DesignJson.Str(a, "net"), DesignJson.Str(a, "layer")));
+            EcoEngine.RegisterOp("pcb_set_board_outline", a => DesignJson.Bool(a, "__dry")
+                ? "Would set board outline" + (string.IsNullOrEmpty(DesignJson.Str(a, "points")) ? " " + DesignJson.Num(a, "width_mm") + " x " + DesignJson.Num(a, "height_mm") + " mm" : " (polygon)") + "."
+                : PcbSetBoardOutline(DesignJson.Num(a, "width_mm"), DesignJson.Num(a, "height_mm"), DesignJson.Num(a, "center_x_mm"), DesignJson.Num(a, "center_y_mm"), DesignJson.Str(a, "points")));
+            EcoEngine.RegisterOp("pcb_create_net", a => DesignJson.Bool(a, "__dry")
+                ? "Would create net '" + DesignJson.Str(a, "net_name") + "'."
+                : PcbCreateNet(DesignJson.Str(a, "net_name")));
+            EcoEngine.RegisterOp("pcb_add_text", a => DesignJson.Bool(a, "__dry")
+                ? "Would add text '" + DesignJson.Str(a, "text") + "' at (" + DesignJson.Num(a, "x_mm") + ", " + DesignJson.Num(a, "y_mm") + ") mm."
+                : PcbAddText(DesignJson.Str(a, "text"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"), DesignJson.Num(a, "height_mm", 1.5), DesignJson.Str(a, "layer", "Top Overlay"), DesignJson.Num(a, "rotation")));
+            EcoEngine.RegisterOp("sch_annotate", a => DesignJson.Bool(a, "__dry")
+                ? "Would annotate schematic components" + (string.IsNullOrEmpty(DesignJson.Str(a, "prefix")) ? "" : " (prefix '" + DesignJson.Str(a, "prefix") + "')") + "."
+                : SchAnnotate(DesignJson.Str(a, "prefix"), DesignJson.Bool(a, "reset")));
+
+            // Extended primitives / objects.
+            EcoEngine.RegisterOp("pcb_add_arc", a => Dry(a, "Would add an arc.") ??
+                PcbAddArc(DesignJson.Str(a, "layer", "Top"), DesignJson.Num(a, "cx_mm"), DesignJson.Num(a, "cy_mm"),
+                    DesignJson.Num(a, "radius_mm"), DesignJson.Num(a, "start_deg"), DesignJson.Num(a, "end_deg", 360),
+                    DesignJson.Num(a, "width_mm", 0.2), DesignJson.Str(a, "net")));
+            EcoEngine.RegisterOp("pcb_add_fill", a => Dry(a, "Would add a fill.") ??
+                PcbAddFill(DesignJson.Str(a, "layer", "Top"), DesignJson.Num(a, "x1_mm"), DesignJson.Num(a, "y1_mm"),
+                    DesignJson.Num(a, "x2_mm"), DesignJson.Num(a, "y2_mm"), DesignJson.Str(a, "net"), DesignJson.Num(a, "rotation")));
+            EcoEngine.RegisterOp("pcb_add_region", a => Dry(a, "Would add a region.") ??
+                PcbAddRegion(DesignJson.Str(a, "layer", "Top"), DesignJson.Str(a, "points"), DesignJson.Str(a, "net"),
+                    DesignJson.Str(a, "holes"), DesignJson.Bool(a, "cutout")));
+            EcoEngine.RegisterOp("pcb_add_keepout", a => Dry(a, "Would add a keepout.") ??
+                PcbAddKeepout(DesignJson.Str(a, "layer", "Keep-Out Layer"), DesignJson.Str(a, "points"), DesignJson.Str(a, "net")));
+            EcoEngine.RegisterOp("pcb_add_pad", a => Dry(a, "Would add a pad.") ??
+                PcbAddPad(DesignJson.Str(a, "name"), DesignJson.Num(a, "x_mm"), DesignJson.Num(a, "y_mm"),
+                    DesignJson.Num(a, "size_x_mm", 1), DesignJson.Num(a, "size_y_mm", 1),
+                    DesignJson.Num(a, "hole_mm"), DesignJson.Str(a, "shape", "rect"), DesignJson.Str(a, "net"),
+                    DesignJson.Num(a, "rotation"), DesignJson.Str(a, "layer", "top")));
+            EcoEngine.RegisterOp("pcb_add_dimension", a => Dry(a, "Would add a dimension.") ??
+                PcbAddDimension(DesignJson.Str(a, "layer", "Mechanical 1"), DesignJson.Num(a, "x1_mm"), DesignJson.Num(a, "y1_mm"),
+                    DesignJson.Num(a, "x2_mm"), DesignJson.Num(a, "y2_mm"), DesignJson.Str(a, "text")));
+            EcoEngine.RegisterOp("pcb_set_pad", a => Dry(a, "Would update pad '" + DesignJson.Str(a, "padName") + "'.") ??
+                PcbSetPad(DesignJson.Str(a, "designator"), DesignJson.Str(a, "padName"), DesignJson.Num(a, "size_x_mm"),
+                    DesignJson.Num(a, "size_y_mm"), DesignJson.Num(a, "hole_mm", -1), DesignJson.Str(a, "shape"),
+                    DesignJson.Num(a, "rotation", -1), DesignJson.Str(a, "layer")));
+            EcoEngine.RegisterOp("pcb_rename_net", a => Dry(a, "Would rename net.") ??
+                PcbRenameNet(DesignJson.Str(a, "oldName"), DesignJson.Str(a, "newName")));
+            EcoEngine.RegisterOp("pcb_add_teardrops", a => Dry(a, "Would set teardrops.") ??
+                PcbSetTeardrops(DesignJson.Str(a, "net"), DesignJson.Bool(a, "enable", true)));
+            EcoEngine.RegisterOp("pcb_delete_component", a => Dry(a, "Would delete component '" + DesignJson.Str(a, "designator") + "'.") ??
+                PcbDeleteComponent(DesignJson.Str(a, "designator")));
+            EcoEngine.RegisterOp("pcb_select_primitives", a => Dry(a, "Would change the selection.") ??
+                PcbSelectPrimitives(DesignJson.Str(a, "type"), DesignJson.Str(a, "net"), DesignJson.Str(a, "layer"),
+                    DesignJson.Bool(a, "select", true), DesignJson.Bool(a, "include_components")));
+            EcoEngine.RegisterOp("pcb_delete_selected", a => Dry(a, "Would delete the selected objects.") ??
+                PcbDeleteSelected());
+            EcoEngine.RegisterOp("pcb_move_selected", a => Dry(a, "Would move the selected objects.") ??
+                PcbMoveSelected(DesignJson.Num(a, "dx_mm"), DesignJson.Num(a, "dy_mm")));
+            EcoEngine.RegisterOp("pcb_create_diff_pair", a => Dry(a, "Would create differential pair '" + DesignJson.Str(a, "pairName") + "'.") ??
+                PcbCreateDiffPair(DesignJson.Str(a, "pairName"), DesignJson.Str(a, "posNet"), DesignJson.Str(a, "negNet")));
+            EcoEngine.RegisterOp("pcb_create_component_class", a => Dry(a, "Would create/extend component class.") ??
+                PcbCreateComponentClass(DesignJson.Str(a, "className"), DesignJson.Str(a, "designators")));
+            EcoEngine.RegisterOp("pcb_create_net_class", a => Dry(a, "Would create/extend net class.") ??
+                PcbCreateNetClass(DesignJson.Str(a, "className"), DesignJson.Str(a, "netNames")));
+            EcoEngine.RegisterOp("pcb_rule_create", a => Dry(a, "Would create rule '" + DesignJson.Str(a, "name") + "'.") ??
+                PcbRuleCreate(DesignJson.Str(a, "kind"), DesignJson.Str(a, "name"), DesignJson.Str(a, "scope1", "All"),
+                    DesignJson.Str(a, "scope2"), DesignJson.Str(a, "propsJson")));
         }
 
         /// <summary>Runs <paramref name="edit"/> inside PCB edit brackets (undo + repaint).</summary>
         private static string WithPcbEdit(IPCB_Board board, Func<string> edit)
         {
             if (board == null) return "Error: no PCB board open.";
+            if (EcoEngine.IsInsideBatch)
+            {
+                // The EcoEngine already opened Pre/PostProcess + undo brackets around the
+                // whole batch; nesting another pair here would end the batch's undo
+                // transaction prematurely. Just run the edit body.
+                try { return edit(); }
+                catch (Exception ex) { return "Error: " + ex.Message; }
+            }
             object srv = GetPcbServerObject();
             try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
             try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
@@ -198,7 +277,8 @@ namespace AI.Assistant
         private static bool IsDryEco(Dictionary<string, object> a) { return DesignJson.Bool(a, "__dry"); }
 
         /// <summary>Adds a via. size_mm: pad diameter; hole_mm: drill diameter; net optional.</summary>
-        public static string PcbAddVia(double x_mm, double y_mm, double size_mm = 0.8, double hole_mm = 0.4, string net = null)
+        public static string PcbAddVia(double x_mm, double y_mm, double size_mm = 0.8, double hole_mm = 0.4, string net = null,
+            string from_layer = null, string to_layer = null)
         {
             var a = new Dictionary<string, object>
             {
@@ -206,7 +286,9 @@ namespace AI.Assistant
                 ["y_mm"] = y_mm,
                 ["size_mm"] = size_mm,
                 ["hole_mm"] = hole_mm,
-                ["net"] = net
+                ["net"] = net,
+                ["from_layer"] = from_layer,
+                ["to_layer"] = to_layer
             };
             return PcbAddViaCore(a).ToString();
         }
@@ -216,6 +298,8 @@ namespace AI.Assistant
             double x = DesignJson.Num(a, "x_mm"), y = DesignJson.Num(a, "y_mm");
             double size = DesignJson.Num(a, "size_mm", 0.8), hole = DesignJson.Num(a, "hole_mm", 0.4);
             string netName = DesignJson.Str(a, "net");
+            string fromLayer = DesignJson.Str(a, "from_layer");
+            string toLayer = DesignJson.Str(a, "to_layer");
             if (IsDryEco(a)) return ToolResult.Success("Would add via at (" + x + ", " + y + ") mm, size " + size + "/" + hole + " mm, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
@@ -230,9 +314,47 @@ namespace AI.Assistant
             via.SetState_Size(MMsToCoord(size));
             via.SetState_HoleSize(MMsToCoord(hole));
             TrySetViaLayers(via);
+            if (!string.IsNullOrWhiteSpace(fromLayer) || !string.IsNullOrWhiteSpace(toLayer))
+            {
+                if (!TrySetViaLayer(via, board, fromLayer ?? "Top", true))
+                    return ToolResult.Failure("unknown from_layer '" + fromLayer + "'.");
+                if (!TrySetViaLayer(via, board, toLayer ?? "Bottom", false))
+                    return ToolResult.Failure("unknown to_layer '" + toLayer + "'.");
+            }
             if (net != null) via.SetState_Net(net);
             board.AddPCBObject(via);
-            return ToolResult.Success("Added via at (" + x + ", " + y + ") mm" + (net != null ? " (net " + netName + ")" : "") + ".");
+            string span = string.IsNullOrWhiteSpace(fromLayer) && string.IsNullOrWhiteSpace(toLayer)
+                ? ""
+                : " (" + (fromLayer ?? "Top") + " -> " + (toLayer ?? "Bottom") + ")";
+            return ToolResult.Success("Added via at (" + x + ", " + y + ") mm" + (net != null ? " (net " + netName + ")" : "") + span + ".");
+        }
+
+        /// <summary>Resolves a layer name to the SDK V7 layer object used by via/pad spans.</summary>
+        private static IV7_Layer PcbV7Layer(IPCB_Board board, string layerName)
+        {
+            try
+            {
+                TV6_Layer resolved;
+                if (!TryResolveLayer(layerName, out resolved)) return null;
+                var stack = board.Internal_GetState_LayerStack() as IPCB_LayerStack;
+                if (stack == null) return null;
+                IPCB_LayerObject layer = stack.LayerObject(resolved);
+                return layer == null ? null : layer.Internal_V7_LayerID();
+            }
+            catch (Exception ex) { LogCatch("PcbV7Layer", ex); return null; }
+        }
+
+        private static bool TrySetViaLayer(IPCB_Via via, IPCB_Board board, string layerName, bool low)
+        {
+            IV7_Layer layer = PcbV7Layer(board, layerName);
+            if (layer == null) return false;
+            try
+            {
+                if (low) via.SetState_LowLayer(layer);
+                else via.SetState_HighLayer(layer);
+                return true;
+            }
+            catch (Exception ex) { LogCatch("TrySetViaLayer", ex); return false; }
         }
 
         private static void TrySetViaLayers(IPCB_Via via)
@@ -377,6 +499,113 @@ namespace AI.Assistant
                 }
                 return "Deleted " + victims.Count + " primitive(s).";
             });
+        }
+
+        /// <summary>
+        /// Adds a grid of stitching vias inside every polygon pour on the given net
+        /// (default GND). Staggered grid, spacing_mm apart, vias connect the plane
+        /// layers and shorten ground return paths. Skips vias outside the polygon.
+        /// Returns the created count.
+        /// </summary>
+        public static string PcbAddStitchingVias(string net = "GND", double spacing_mm = 2.5, double via_size_mm = 0.6, double via_hole_mm = 0.3)
+        {
+            if (string.IsNullOrWhiteSpace(net)) return "Error: net is required (e.g. GND).";
+            if (spacing_mm <= 0) return "Error: spacing_mm must be positive.";
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+
+            double spacing = spacing_mm;
+            var candidates = new List<double[]>();
+            var polygons = new List<string>();
+
+            ForEachPcbObject(board, PCB.TObjectId.ePolyObject, "PcbAddStitchingVias.Collect", prim =>
+            {
+                var poly = prim as IPCB_Polygon;
+                if (poly == null) return true;
+                if (!string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
+
+                var verts = ReadPolygonVerticesMm(poly);
+                if (verts == null || verts.Count < 3) return true;
+                polygons.Add(poly.GetType().Name);
+
+                double minX = verts.Min(v => v[0]), maxX = verts.Max(v => v[0]);
+                double minY = verts.Min(v => v[1]), maxY = verts.Max(v => v[1]);
+                double inset = spacing / 2.0;
+                double x0 = minX + inset, y0 = minY + inset;
+                double stepX = spacing, stepY = spacing * 0.866; // staggered hex-ish rows
+
+                for (int gy = 0; ; gy++)
+                {
+                    double y = y0 + gy * stepY;
+                    if (y > maxY - inset) break;
+                    double offsetX = (gy % 2 == 0) ? 0 : stepX / 2.0;
+                    for (int gx = 0; ; gx++)
+                    {
+                        double x = x0 + offsetX + gx * stepX;
+                        if (x > maxX - inset) break;
+                        if (PointInPolygonMm(x, y, verts))
+                        {
+                            candidates.Add(new[] { x, y });
+                            if (candidates.Count >= 1500) return false;
+                        }
+                    }
+                }
+                return true;
+            });
+
+            if (candidates.Count == 0)
+                return "No polygon pour found on net '" + net + "'. Add a pour first (pcb_add_polygon) or check the net name.";
+
+            return WithPcbEdit(board, () =>
+            {
+                IPCB_Net n = FindNet(board, net);
+                int created = 0;
+                foreach (var c in candidates)
+                {
+                    var via = (IPCB_Via)PcbCreate(PCB.TObjectId.eViaObject);
+                    via.SetState_XLocation(MMsToCoord(c[0]));
+                    via.SetState_YLocation(MMsToCoord(c[1]));
+                    via.SetState_Size(MMsToCoord(via_size_mm));
+                    via.SetState_HoleSize(MMsToCoord(via_hole_mm));
+                    TrySetViaLayers(via);
+                    if (n != null) via.SetState_Net(n);
+                    board.AddPCBObject(via);
+                    created++;
+                }
+                return "Added " + created + " stitching via(s) on net '" + net + "' (spacing " + spacing_mm + " mm, via " +
+                    via_size_mm + "/" + via_hole_mm + " mm) inside " + polygons.Count + " polygon pour(s).";
+            });
+        }
+
+        private static List<double[]> ReadPolygonVerticesMm(IPCB_Polygon poly)
+        {
+            var verts = new List<double[]>();
+            try
+            {
+                int count = SafeInt(() => poly.GetState_PointCount());
+                for (int i = 0; i < count; i++)
+                {
+                    PCB.IPolySegment seg = null;
+                    try { seg = poly.Internal_GetState_Segments(i); } catch (Exception ex) { LogCatch("ReadPolygonVerticesMm." + i, ex); }
+                    if (seg == null) continue;
+                    verts.Add(new[] { CoordToMMs(seg.GetVx()), CoordToMMs(seg.GetVy()) });
+                }
+            }
+            catch (Exception ex) { LogCatch("ReadPolygonVerticesMm", ex); }
+            return verts;
+        }
+
+        private static bool PointInPolygonMm(double px, double py, List<double[]> pts)
+        {
+            bool inside = false;
+            for (int i = 0, j = pts.Count - 1; i < pts.Count; j = i++)
+            {
+                double xi = pts[i][0], yi = pts[i][1];
+                double xj = pts[j][0], yj = pts[j][1];
+                if (((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi))
+                    inside = !inside;
+            }
+            return inside;
         }
 
         /// <summary>

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  checks:
+    name: Repo checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # A full compile needs the proprietary Altium SDK (not redistributed here).
+      # Verify what we can without it: structure, docs, and absence of secrets.
+
+      - name: No Altium SDK binaries in the tree
+        run: |
+          shopt -s globstar
+          if ls SDK/**/*.dll 2>/dev/null | grep -q .; then
+            echo "::error::SDK DLLs must not be committed. Run tools/Get-AltiumSDK.ps1 locally instead."
+            exit 1
+          fi
+
+      - name: No machine-specific paths in project files
+        run: |
+          if grep -rniE 'C:\\\\|C:/|D:\\\\|D:/|/home/|/Users/' --include=*.csproj --include=*.sln --include=*.config --include=*.ps1 .; then
+            echo "::error::Machine-specific absolute paths found. Keep the repo portable."
+            exit 1
+          fi
+          exit 0
+
+      - name: No Cyrillic in source
+        run: |
+          if grep -rniP '[\u0400-\u04FF]' --include=*.cs --include=*.xaml --include=*.md --include=*.config .; then
+            echo "::error::Cyrillic text found in source files."
+            exit 1
+          fi
+          exit 0
+
+      - name: No obvious secrets in tracked files
+        run: |
+          if grep -rniE '(sk-[A-Za-z0-9]{16,}|-----BEGIN [A-Z]+ PRIVATE KEY-----|api[_-]?key["'"'"']?\s*[:=]\s*["'"'"'][^"'"'"']{12,})' --exclude-dir=.git --exclude=*.log .; then
+            echo "::error::Possible secret committed to the repository."
+            exit 1
+          fi
+          exit 0
+
+      - name: LICENSE and README present
+        run: |
+          test -f LICENSE
+          test -f README.md
+          test -f AI.Assistant.ins
+          test -f AI.Assistant.sln

@@ -71,6 +71,15 @@ namespace AI.Assistant
             if (profile == null)
                 return new LLMChatResult { Error = "No active agent provider configured" };
 
+            return await ChatAsync(profile, messages, tools, ct);
+        }
+
+        /// <summary>Non-streaming chat against a specific profile (used by context summarization and fallback).</summary>
+        public async Task<LLMChatResult> ChatAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct)
+        {
+            if (profile == null)
+                return new LLMChatResult { Error = "No active agent provider configured" };
+
             return string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase)
                 ? await ChatAnthropicAsync(profile, messages, tools, ct)
                 : await ChatOpenAIAsync(profile, messages, tools, ct);
@@ -80,24 +89,38 @@ namespace AI.Assistant
         /// Chat completion with real token streaming for OpenAI-compatible providers.
         /// Text deltas are delivered to <paramref name="onText"/> as they arrive; the
         /// full accumulated assistant message (including tool calls) is returned when
-        /// the stream ends. Cancelling <paramref name="ct"/> aborts the in-flight HTTP
-        /// request, so "stop" works mid-generation. Anthropic stays non-streaming.
+        /// the stream ends. Reasoning deltas (reasoning_content) are delivered to
+        /// <paramref name="onReasoning"/> when supplied. Cancelling <paramref name="ct"/>
+        /// aborts the in-flight HTTP request, so "stop" works mid-generation.
         /// </summary>
-        public async Task<LLMChatResult> ChatStreamAsync(List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText)
+        public async Task<LLMChatResult> ChatStreamAsync(List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct,
+            Func<string, Task> onText, Func<string, Task> onReasoning = null)
         {
             var profile = App.Agents?.Active;
             if (profile == null)
                 return new LLMChatResult { Error = "No active agent provider configured" };
 
-            if (string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase) || onText == null)
-                return string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase)
-                    ? await ChatAnthropicAsync(profile, messages, tools, ct)
-                    : await ChatOpenAIAsync(profile, messages, tools, ct);
-
-            return await ChatOpenAIStreamAsync(profile, messages, tools, ct, onText);
+            return await ChatStreamAsync(profile, messages, tools, ct, onText, onReasoning);
         }
 
-        private async Task<LLMChatResult> ChatOpenAIStreamAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText)
+        /// <summary>Streaming chat against a specific profile (used for provider fallback).</summary>
+        public async Task<LLMChatResult> ChatStreamAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools,
+            CancellationToken ct, Func<string, Task> onText, Func<string, Task> onReasoning = null)
+        {
+            if (profile == null)
+                return new LLMChatResult { Error = "No active agent provider configured" };
+
+            if (string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase))
+                return onText != null
+                    ? await ChatAnthropicStreamAsync(profile, messages, tools, ct, onText)
+                    : await ChatAnthropicAsync(profile, messages, tools, ct);
+
+            return onText != null
+                ? await ChatOpenAIStreamAsync(profile, messages, tools, ct, onText, onReasoning)
+                : await ChatOpenAIAsync(profile, messages, tools, ct);
+        }
+
+        private async Task<LLMChatResult> ChatOpenAIStreamAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText, Func<string, Task> onReasoning)
         {
             try
             {
@@ -145,8 +168,9 @@ namespace AI.Assistant
                 using (var req = new HttpRequestMessage(HttpMethod.Post, url))
                 {
                     req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
-                    if (!string.IsNullOrEmpty(profile.Key))
-                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + profile.Key);
+                    string bearer = await ResolveBearerAsync(profile).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(bearer))
+                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearer);
 
                     using (HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
@@ -187,7 +211,14 @@ namespace AI.Assistant
 
                                 string reasoning = delta["reasoning_content"]?.Value<string>();
                                 if (!string.IsNullOrEmpty(reasoning))
+                                {
                                     reasoningSb.Append(reasoning);
+                                    if (onReasoning != null)
+                                    {
+                                        try { await onReasoning(reasoning); }
+                                        catch (Exception ex) { Catch.Log("ChatStream.Reasoning", ex); }
+                                    }
+                                }
 
                                 if (delta["tool_calls"] is JArray tcs)
                                 {
@@ -201,9 +232,17 @@ namespace AI.Assistant
                                         }
                                         if (slot.Id == null) slot.Id = tc["id"]?.Value<string>();
                                         if (slot.FunctionName == null) slot.FunctionName = tc["function"]?["name"]?.Value<string>();
-                                        string argDelta = tc["function"]?["arguments"]?.Value<string>();
-                                        if (!string.IsNullOrEmpty(argDelta))
-                                            slot.FunctionArguments = (slot.FunctionArguments ?? "") + argDelta;
+                                        JToken argTok = tc["function"]?["arguments"];
+                                        if (argTok != null)
+                                        {
+                                            // Some providers send `arguments` as a complete JSON object
+                                            // in a single chunk rather than a string fragment.
+                                            string argDelta = argTok.Type == JTokenType.String
+                                                ? argTok.Value<string>()
+                                                : argTok.ToString(Formatting.None);
+                                            if (!string.IsNullOrEmpty(argDelta))
+                                                slot.FunctionArguments = (slot.FunctionArguments ?? "") + argDelta;
+                                        }
                                     }
                                 }
                             }
@@ -301,10 +340,11 @@ namespace AI.Assistant
 
                 Log("req -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
 
+                string bearer = await ResolveBearerAsync(profile).ConfigureAwait(false);
                 HttpResult call = await PostWithRetryAsync(url, body, req =>
                 {
-                    if (!string.IsNullOrEmpty(profile.Key))
-                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + profile.Key);
+                    if (!string.IsNullOrEmpty(bearer))
+                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearer);
                 }, ct).ConfigureAwait(false);
 
                 if (call.Error != null)
@@ -397,6 +437,232 @@ namespace AI.Assistant
             }
         }
 
+        private async Task<LLMChatResult> ChatAnthropicStreamAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct, Func<string, Task> onText)
+        {
+            try
+            {
+                string url = profile.Base.TrimEnd('/') + "/v1/messages";
+
+                string system = null;
+                var msgs = BuildAnthropicMessages(messages, ref system);
+
+                var body = new JObject
+                {
+                    ["model"] = profile.Model,
+                    ["max_tokens"] = 4096,
+                    ["stream"] = true,
+                    ["messages"] = msgs
+                };
+                if (system != null)
+                    body["system"] = system;
+                if (tools != null && tools.Count > 0)
+                {
+                    var arr = new JArray();
+                    foreach (var t in tools)
+                    {
+                        arr.Add(new JObject
+                        {
+                            ["name"] = t.Name,
+                            ["description"] = t.Description ?? "",
+                            ["input_schema"] = t.InputSchema ?? new JObject
+                            {
+                                ["type"] = "object",
+                                ["properties"] = new JObject()
+                            }
+                        });
+                    }
+                    body["tools"] = arr;
+                    body["tool_choice"] = new JObject { ["type"] = "auto" };
+                    LogRequestSize("anthropic", body, "msgs=" + msgs.Count + " tools=" + tools.Count + " stream");
+                }
+
+                Log("stream -> " + url + " model=" + profile.Model + " msgs=" + messages.Count + " tools=" + (tools?.Count ?? 0));
+
+                var contentSb = new StringBuilder();
+                var toolCalls = new Dictionary<int, ToolCallInfo>();
+
+                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                    if (!string.IsNullOrEmpty(profile.Key))
+                        req.Headers.TryAddWithoutValidation("x-api-key", profile.Key);
+                    req.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+
+                    using (HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                    {
+                        if (!resp.IsSuccessStatusCode)
+                        {
+                            string errBody = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            return new LLMChatResult { Error = $"HTTP {(int)resp.StatusCode}: {Truncate(errBody, 400)}" };
+                        }
+
+                        using (Stream stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var reader = new StreamReader(stream, Encoding.UTF8))
+                        using (ct.Register(() => { try { stream.Dispose(); } catch (Exception ex) { Catch.Log("ChatAnthropicStream.Cancel", ex); } }))
+                        {
+                            string eventType = null;
+                            var dataSb = new StringBuilder();
+                            string line;
+                            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                            {
+                                if (line.Length == 0)
+                                {
+                                    if (eventType != null && dataSb.Length > 0)
+                                        await ProcessAnthropicEventAsync(eventType, dataSb.ToString(), contentSb, toolCalls, onText);
+                                    eventType = null;
+                                    dataSb.Clear();
+                                    continue;
+                                }
+                                if (line.StartsWith("event:", StringComparison.Ordinal))
+                                    eventType = line.Substring(6).Trim();
+                                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                                    dataSb.Append(line.Substring(5).Trim());
+                            }
+                        }
+                    }
+                }
+
+                if (ct.IsCancellationRequested)
+                    ct.ThrowIfCancellationRequested();
+
+                var result = new ChatMessage { Role = "assistant", Content = contentSb.ToString() };
+                if (toolCalls.Count > 0)
+                {
+                    result.ToolCalls = new List<ToolCallInfo>();
+                    foreach (var kvp in toolCalls.OrderBy(k => k.Key))
+                    {
+                        var tc = kvp.Value;
+                        if (string.IsNullOrEmpty(tc.Id)) tc.Id = "call_" + kvp.Key;
+                        if (string.IsNullOrEmpty(tc.FunctionArguments)) tc.FunctionArguments = "{}";
+                        result.ToolCalls.Add(tc);
+                        Log("tool_call(anthropic) " + tc.FunctionName + "(" + Truncate(tc.FunctionArguments, 300) + ")");
+                    }
+                }
+                return new LLMChatResult { Message = result };
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested)
+                    throw new OperationCanceledException(ct);
+                Log("anthropic stream error " + ex.Message);
+                return new LLMChatResult { Error = ex.Message };
+            }
+        }
+
+        private static async Task ProcessAnthropicEventAsync(string eventType, string data, StringBuilder contentSb,
+            Dictionary<int, ToolCallInfo> toolCalls, Func<string, Task> onText)
+        {
+            try
+            {
+                JObject ev = JObject.Parse(data);
+                switch (eventType)
+                {
+                    case "content_block_start":
+                    {
+                        int idx = ev["index"]?.Value<int>() ?? 0;
+                        string type = ev["content_block"]?["type"]?.Value<string>();
+                        if (type == "tool_use")
+                        {
+                            toolCalls[idx] = new ToolCallInfo
+                            {
+                                Id = ev["content_block"]?["id"]?.Value<string>(),
+                                FunctionName = ev["content_block"]?["name"]?.Value<string>(),
+                                FunctionArguments = ""
+                            };
+                        }
+                        break;
+                    }
+                    case "content_block_delta":
+                    {
+                        var delta = ev["delta"];
+                        if (delta == null) break;
+                        string dType = delta["type"]?.Value<string>();
+                        if (dType == "text_delta")
+                        {
+                            string text = delta["text"]?.Value<string>() ?? "";
+                            if (text.Length > 0)
+                            {
+                                contentSb.Append(text);
+                                if (onText != null)
+                                {
+                                    try { await onText(text); }
+                                    catch (Exception ex) { Catch.Log("Anthropic.Delta", ex); }
+                                }
+                            }
+                        }
+                        else if (dType == "input_json_delta")
+                        {
+                            int idx = ev["index"]?.Value<int>() ?? 0;
+                            if (toolCalls.TryGetValue(idx, out ToolCallInfo slot))
+                            {
+                                string partial = delta["partial_json"]?.Value<string>() ?? "";
+                                slot.FunctionArguments = (slot.FunctionArguments ?? "") + partial;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Catch.Log("Anthropic.Event", ex);
+            }
+        }
+
+        private static JArray BuildAnthropicMessages(List<ChatMessage> messages, ref string system)
+        {
+            var msgs = new JArray();
+            foreach (var m in messages)
+            {
+                if (m.Role == "system")
+                {
+                    system = (system ?? "") + m.Content;
+                    continue;
+                }
+                if (m.Role == "tool")
+                {
+                    msgs.Add(new JObject
+                    {
+                        ["role"] = "user",
+                        ["content"] = new JArray
+                        {
+                            new JObject
+                            {
+                                ["type"] = "tool_result",
+                                ["tool_use_id"] = m.ToolCallId,
+                                ["content"] = m.Content ?? ""
+                            }
+                        }
+                    });
+                    continue;
+                }
+                if (m.Role == "assistant" && m.ToolCalls != null && m.ToolCalls.Count > 0)
+                {
+                    var blocks = new JArray();
+                    if (!string.IsNullOrEmpty(m.Content))
+                        blocks.Add(new JObject { ["type"] = "text", ["text"] = m.Content });
+                    foreach (var tc in m.ToolCalls)
+                    {
+                        blocks.Add(new JObject
+                        {
+                            ["type"] = "tool_use",
+                            ["id"] = tc.Id,
+                            ["name"] = tc.FunctionName,
+                            ["input"] = SafeJson(tc.FunctionArguments)
+                        });
+                    }
+                    msgs.Add(new JObject { ["role"] = "assistant", ["content"] = blocks });
+                    continue;
+                }
+                msgs.Add(new JObject { ["role"] = "user", ["content"] = m.Content ?? "" });
+            }
+            return msgs;
+        }
+
         private async Task<LLMChatResult> ChatAnthropicAsync(AgentProfile profile, List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct)
         {
             try
@@ -404,51 +670,7 @@ namespace AI.Assistant
                 string url = profile.Base.TrimEnd('/') + "/v1/messages";
 
                 string system = null;
-                var msgs = new JArray();
-                foreach (var m in messages)
-                {
-                    if (m.Role == "system")
-                    {
-                        system = (system ?? "") + m.Content;
-                        continue;
-                    }
-                    if (m.Role == "tool")
-                    {
-                        msgs.Add(new JObject
-                        {
-                            ["role"] = "user",
-                            ["content"] = new JArray
-                            {
-                                new JObject
-                                {
-                                    ["type"] = "tool_result",
-                                    ["tool_use_id"] = m.ToolCallId,
-                                    ["content"] = m.Content ?? ""
-                                }
-                            }
-                        });
-                        continue;
-                    }
-                    if (m.Role == "assistant" && m.ToolCalls != null && m.ToolCalls.Count > 0)
-                    {
-                        var blocks = new JArray();
-                        if (!string.IsNullOrEmpty(m.Content))
-                            blocks.Add(new JObject { ["type"] = "text", ["text"] = m.Content });
-                        foreach (var tc in m.ToolCalls)
-                        {
-                            blocks.Add(new JObject
-                            {
-                                ["type"] = "tool_use",
-                                ["id"] = tc.Id,
-                                ["name"] = tc.FunctionName,
-                                ["input"] = SafeJson(tc.FunctionArguments)
-                            });
-                        }
-                        msgs.Add(new JObject { ["role"] = "assistant", ["content"] = blocks });
-                        continue;
-                    }
-                    msgs.Add(new JObject { ["role"] = "user", ["content"] = m.Content ?? "" });
-                }
+                var msgs = BuildAnthropicMessages(messages, ref system);
 
                 var body = new JObject
                 {
@@ -550,25 +772,27 @@ namespace AI.Assistant
                 {
                     req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     configure?.Invoke(req);
-                    HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-                    raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-                    if (resp.IsSuccessStatusCode)
-                        return new HttpResult { Raw = raw };
-
-                    int code = (int)resp.StatusCode;
-                    bool transient = code >= 500 || code == 429;
-                    if (transient && attempt < 3)
+                    using (HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false))
                     {
-                        Log("retry " + attempt + " after HTTP " + code);
-                    }
-                    else
-                    {
-                        string error = $"HTTP {code}: {Truncate(raw, 400)}";
-                        if (transient)
-                            error += " (retried " + attempt + " times)";
-                        Log("error " + error);
-                        return new HttpResult { Error = error };
+                        raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                        if (resp.IsSuccessStatusCode)
+                            return new HttpResult { Raw = raw };
+
+                        int code = (int)resp.StatusCode;
+                        bool transient = code >= 500 || code == 429;
+                        if (transient && attempt < 3)
+                        {
+                            Log("retry " + attempt + " after HTTP " + code);
+                        }
+                        else
+                        {
+                            string error = $"HTTP {code}: {Truncate(raw, 400)}";
+                            if (transient)
+                                error += " (retried " + attempt + " times)";
+                            Log("error " + error);
+                            return new HttpResult { Error = error };
+                        }
                     }
                 }
                 await Task.Delay(attempt * 1000, ct).ConfigureAwait(false);
@@ -587,19 +811,21 @@ namespace AI.Assistant
                 if (!AgentProfile.IsLocalUrl(baseUrl)) return null;
 
                 string url = baseUrl.TrimEnd('/') + "/models";
-                HttpResponseMessage resp = await _http.GetAsync(url).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return null;
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                var json = JObject.Parse(body);
-                if (json["data"] is JArray arr)
+                using (HttpResponseMessage resp = await _http.GetAsync(url).ConfigureAwait(false))
                 {
-                    var names = new List<string>();
-                    foreach (var m in arr)
+                    if (!resp.IsSuccessStatusCode) return null;
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var json = JObject.Parse(body);
+                    if (json["data"] is JArray arr)
                     {
-                        string id = m["id"]?.Value<string>();
-                        if (id != null) names.Add(id);
+                        var names = new List<string>();
+                        foreach (var m in arr)
+                        {
+                            string id = m["id"]?.Value<string>();
+                            if (id != null) names.Add(id);
+                        }
+                        return names.Count > 0 ? string.Join(", ", names) : null;
                     }
-                    return names.Count > 0 ? string.Join(", ", names) : null;
                 }
             }
             catch (Exception ex) { Catch.Log(ex); }
@@ -680,6 +906,36 @@ namespace AI.Assistant
         {
             if (text == null) return "";
             return text.Length <= max ? text : text.Substring(0, max) + "...";
+        }
+
+        /// <summary>
+        /// Returns the Authorization bearer token for a profile: an OAuth access token (refreshed
+        /// from Google when expired) when the profile was connected via "Sign in with Google",
+        /// otherwise the plain API key.
+        /// </summary>
+        private static async Task<string> ResolveBearerAsync(AgentProfile profile)
+        {
+            if (!profile.HasOAuth)
+                return profile.Key;
+
+            if (string.IsNullOrEmpty(profile.OAuthAccessToken) ||
+                profile.OAuthAccessTokenExpiry <= DateTime.UtcNow.AddMinutes(1))
+            {
+                try
+                {
+                    var fresh = await GoogleOAuth.RefreshAccessTokenAsync(
+                        profile.OAuthClientId, profile.OAuthClientSecret, profile.OAuthRefreshToken, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    profile.OAuthAccessToken = fresh.AccessToken;
+                    profile.OAuthAccessTokenExpiry = fresh.ExpiresUtc;
+                    App.Agents?.PersistProfile(profile);
+                }
+                catch (Exception ex)
+                {
+                    Catch.Log("LLM.OAuthRefresh", ex);
+                }
+            }
+            return profile.OAuthAccessToken;
         }
 
         private static void Log(string msg)

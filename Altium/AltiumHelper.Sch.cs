@@ -9,17 +9,17 @@ namespace AI.Assistant
     /// <summary>
     /// Schematic reading tools. All work through the classic ISch_* API
     /// (SCH.GlobalVars.SchServer) which exists in every Altium version.
-    /// Schematic coordinates are internal units (1 unit = 10 mils = 0.254 mm).
+    /// Coordinates are reported in millimetres; internal units are 1 mil = 10000 units.
     /// Every public static method with simple parameters is auto-registered as an
     /// MCP tool by <see cref="SdkToolGenerator"/>.
     /// </summary>
     public static partial class AltiumHelper
     {
-        // 1 SCH internal unit = 10 mils = 0.254 mm (DXP schematic coordinate grid).
-        internal const double SchUnitMM = 0.254;
-
-        internal static double SchToMM(int units) { return Math.Round(units * SchUnitMM, 3); }
-        internal static int MMToSch(double mm) { return (int)Math.Round(mm / SchUnitMM); }
+        // Altium internal coordinates: 1 mil = 10000 internal units (1 unit = 2.54 nm).
+        // Delegate to the SDK's own EDP.Utils converters (identical for PCB and SCH),
+        // so geometry is written/read in the exact units Altium expects.
+        internal static double SchToMM(int units) { return CoordToMMs(units); }
+        internal static int MMToSch(double mm) { return MMsToCoord(mm); }
 
         /// <summary>Returns the schematic server interface or null when not running.</summary>
         internal static ISch_ServerInterface GetSchServer()
@@ -167,10 +167,54 @@ namespace AI.Assistant
             {
                 var g = obj as ISch_GraphicalObject;
                 if (g == null) return false;
-                DXP.IPoint p = g.Internal_GetState_Location();
-                if (p == null) return false;
-                xMm = SchToMM(p.GetX());
-                yMm = SchToMM(p.GetY());
+
+                // Prefer the public helper accessor: it returns the real stored location
+                // for pins/graphics both in library symbols and on sheets. The raw
+                // Internal_GetState_Location() may return (0,0) for objects inside a
+                // SchLib component, which made sch_lib_get_symbol report 0 coordinates.
+                int px = 0, py = 0;
+                try
+                {
+                    DXP.Point pt = ISch_GraphicalObjectHelper.GetState_Location(g);
+                    if (pt != null) { px = pt.X; py = pt.Y; }
+                }
+                catch
+                {
+                    DXP.IPoint p = g.Internal_GetState_Location();
+                    if (p == null) return false;
+                    px = p.GetX();
+                    py = p.GetY();
+                }
+                xMm = SchToMM(px);
+                yMm = SchToMM(py);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Reads the opposite corner of a rectangle (mm). Uses the public helper accessor.</summary>
+        internal static bool SchCorner(ISch_BasicContainer obj, out double xMm, out double yMm)
+        {
+            xMm = 0; yMm = 0;
+            try
+            {
+                var rect = obj as ISch_Rectangle;
+                if (rect == null) return false;
+                int px = 0, py = 0;
+                try
+                {
+                    DXP.Point pt = ISch_RectangleHelper.GetState_Corner(rect);
+                    if (pt != null) { px = pt.X; py = pt.Y; }
+                }
+                catch
+                {
+                    DXP.IPoint p = rect.Internal_GetState_Corner();
+                    if (p == null) return false;
+                    px = p.GetX();
+                    py = p.GetY();
+                }
+                xMm = SchToMM(px);
+                yMm = SchToMM(py);
                 return true;
             }
             catch { return false; }
@@ -214,7 +258,7 @@ namespace AI.Assistant
                 ["SheetSizeY_mm"] = SchToMM(SafeInt(() => doc.GetState_SheetSizeY())),
                 ["SnapGrid_units"] = SafeInt(() => doc.GetState_SnapGridSize()),
                 ["VisibleGrid_units"] = SafeInt(() => doc.GetState_VisibleGridSize()),
-                ["Unit_note"] = "1 SCH unit = 10 mils = 0.254 mm"
+                ["Unit_note"] = "Coordinates in mm; internal units = 1 mil = 10000 units"
             };
 
             var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

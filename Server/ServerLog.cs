@@ -13,24 +13,39 @@ namespace AI.Assistant
         private static readonly object Sync = new object();
         private static readonly System.Text.UTF8Encoding Utf8 = new System.Text.UTF8Encoding(true); // with BOM so editors/IDEs decode it as UTF-8
 
+        /// <summary>
+        /// Raised for every <see cref="Write(string,string)"/> call so the MCP server can
+        /// forward log lines to connected clients as logging/notifications (MCP logging
+        /// capability). Subscribers must be re-entrant and never call back into
+        /// <c>ServerLog</c> synchronously (the event is raised inside a lock).
+        /// </summary>
+        public static event Action<string, string> Message;
+
         /// <summary>Appends a message to the plugin log file. Never throws.</summary>
         public static void Write(string message)
         {
+            Write(null, message);
+        }
+
+        /// <summary>Logs a message with an optional subsystem prefix, e.g. "MCP", "LLM", "SDK".</summary>
+        public static void Write(string source, string message)
+        {
+            string line = string.IsNullOrEmpty(source) ? message : source + ": " + message;
             lock (Sync)
             {
                 try
                 {
                     File.AppendAllText(MCPSettings.LogPath,
-                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}" + Environment.NewLine, Utf8);
+                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {line}" + Environment.NewLine, Utf8);
                 }
                 catch (Exception ex) { Catch.Log(ex); }
+                Action<string, string> evt = Message;
+                if (evt != null)
+                {
+                    try { evt(source ?? "", message ?? ""); }
+                    catch (Exception ex) { try { File.AppendAllText(MCPSettings.LogPath, "[broadcast failed] " + ex.Message + Environment.NewLine, Utf8); } catch { } }
+                }
             }
-        }
-
-        /// <summary>Logs a message with a subsystem prefix, e.g. "MCP", "LLM", "SDK".</summary>
-        public static void Write(string source, string message)
-        {
-            Write(source + ": " + message);
         }
     }
 

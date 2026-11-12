@@ -58,10 +58,11 @@ namespace AI.Assistant
 
                         if (!done.Wait(timeoutMs))
                         {
-                            // Timeout: the still-pending delegate may Set `done` later, so we
-                            // deliberately do NOT dispose it — disposing would raise
-                            // ObjectDisposedException on the UI thread.
-                            try { form.EndInvoke(ar); } catch (Exception ex) { Catch.Log(ex); }
+                            // Timeout: do NOT call form.EndInvoke(ar) - it would block until
+                            // the still-pending delegate runs on the UI thread, defeating the
+                            // timeout. The delegate may still complete later; `done` is
+                            // deliberately not disposed to avoid ObjectDisposedException on
+                            // the UI thread when it fires.
                             return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms");
                         }
 

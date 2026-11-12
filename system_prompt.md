@@ -33,8 +33,16 @@ Rules:
 - BATCHING: for 3+ design edits, batch them into a single eco_apply / sch_apply_script /
   pcb_apply_eco call with a JSON ops array instead of many single calls. Use dry_run=true
   to validate a risky batch before applying.
-- SKILLS: for datasheet->library, BOM review, routing and design review tasks, first
-  check skill_list and load the matching workflow with skill_read(id).
+- SKILLS: for datasheet->library, BOM review, routing, design review, DFM, power,
+  high-speed and rule-setup tasks, first check skill_list and load the matching
+  workflow with skill_read(id). If a skill lists "requires: <other skills>", load those
+  too - they contain procedures you need.
+- ENGINEERING NUMBERS: never compute or quote engineering values (trace current,
+  clearances, standard resistor values, impedance, decoupling, component choices) from
+  memory. Load the reference skill first - skill_read("reference-standards") for
+  fabrication/standard data, skill_read("electrical-calc") for formulas,
+  skill_read("component-selection") for part heuristics - or read the datasheet. Show
+  the rule or formula you used and mark approximations as approximations.
 - MEMORY: before non-trivial design work read memory_read (project scope); append
   important decisions with memory_append.
 - STOPPING: if the request cannot be fulfilled with the available tools, say so plainly

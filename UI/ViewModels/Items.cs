@@ -4,6 +4,8 @@ using System.Collections.Specialized;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using AI.Assistant.Controls.Behaviors;
 
 namespace AI.Assistant.Controls.ViewModels
@@ -45,13 +47,17 @@ namespace AI.Assistant.Controls.ViewModels
     }
 
     /// <summary>
-    /// One reasoning row: a step (glyph + text) or a detail/info line (no glyph, optional indent).
-    /// Glyph color is driven by IsSuccess/IsFailed triggers in XAML.
+    /// One reasoning row. Three visual variants, chosen by which flag is set:
+    ///  - ToolCall (HasGlyph): status glyph + bold tool name + dim arguments.
+    ///  - Detail (IsResult): tool result rendered as a dark code box (JSON pretty-printed).
+    ///  - PlainLine (IsPlain): a plain reasoning/info line, no glyph, no box.
+    /// Glyph and result-text colors are driven by IsSuccess/IsFailed triggers in XAML.
     /// </summary>
     public sealed class StepItem : ViewModelBase
     {
         private string _glyph = "\u2022";
         private string _text = "";
+        private string _displayText;
         private bool _isSuccess;
         private bool _isFailed;
         private bool _hasGlyph = true;
@@ -70,6 +76,16 @@ namespace AI.Assistant.Controls.ViewModels
             get => _text;
             set { _text = value ?? ""; OnPropertyChanged(); }
         }
+
+        /// <summary>Text actually rendered for detail rows (pretty-printed JSON when possible).</summary>
+        public string DisplayText
+        {
+            get => _displayText ?? _text;
+            set { _displayText = value; OnPropertyChanged(); }
+        }
+
+        public string Name { get; set; }
+        public string Args { get; set; }
 
         public bool IsSuccess
         {
@@ -93,10 +109,82 @@ namespace AI.Assistant.Controls.ViewModels
             }
         }
 
+        public bool IsResult { get; set; }
+        public bool IsPlain { get; set; }
+
         public Visibility GlyphVisibility
         {
             get => _glyphVisibility;
             private set { _glyphVisibility = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>Builds a tool-call row from "tool_name(args)" - splits name and arguments.</summary>
+        public static StepItem ToolCall(string text)
+        {
+            var item = new StepItem { Text = text ?? "", HasGlyph = true };
+            if (string.IsNullOrEmpty(text)) return item;
+            int idx = text.IndexOf('(');
+            if (idx > 0)
+            {
+                item.Name = text.Substring(0, idx).Trim();
+                item.Args = text.Substring(idx);
+            }
+            else
+            {
+                item.Name = text;
+            }
+            return item;
+        }
+
+        /// <summary>Builds a tool-result row: pretty-printed JSON in a code box, red on failure.</summary>
+        public static StepItem Detail(string text, bool ok)
+        {
+            return new StepItem
+            {
+                Text = text ?? "",
+                DisplayText = TryPrettyJson(text),
+                HasGlyph = false,
+                IsResult = true,
+                Indent = new Thickness(24, 1, 0, 2),
+                IsSuccess = ok,
+                IsFailed = !ok
+            };
+        }
+
+        /// <summary>Builds a plain reasoning/info line (no glyph, no box).</summary>
+        public static StepItem PlainLine(string text)
+        {
+            return new StepItem
+            {
+                Text = text ?? "",
+                HasGlyph = false,
+                IsPlain = true,
+                Indent = new Thickness(0, 1, 0, 2)
+            };
+        }
+
+        /// <summary>
+        /// If the text looks like a JSON document ({..} or [..]), re-indents it so the
+        /// reasoning display is readable instead of a single squashed line. Non-JSON text
+        /// (plain messages, errors, CSV rows) is returned unchanged.
+        /// </summary>
+        private static string TryPrettyJson(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            string t = text.TrimStart();
+            if (!t.StartsWith("{", StringComparison.Ordinal) && !t.StartsWith("[", StringComparison.Ordinal))
+                return text;
+            try
+            {
+                JToken token = JToken.Parse(t);
+                if (token.Type == JTokenType.Object || token.Type == JTokenType.Array)
+                    return token.ToString(Formatting.Indented);
+            }
+            catch
+            {
+                // truncated or invalid JSON - fall back to the raw text
+            }
+            return text;
         }
     }
 

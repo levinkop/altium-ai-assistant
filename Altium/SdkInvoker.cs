@@ -27,7 +27,13 @@ namespace AI.Assistant
         {
             if (Refs.ContainsKey(id))
             {
+                // Re-storing refreshes the eviction position so a frequently reused ref
+                // does not linger near the head of the queue and get evicted while active.
                 Refs[id] = value;
+                var requeued = RefOrder.Where(x => !string.Equals(x, id, StringComparison.OrdinalIgnoreCase)).ToList();
+                RefOrder.Clear();
+                foreach (string q in requeued) RefOrder.Enqueue(q);
+                RefOrder.Enqueue(id);
                 return;
             }
             Refs[id] = value;

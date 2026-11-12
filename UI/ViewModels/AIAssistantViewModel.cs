@@ -41,10 +41,6 @@ namespace AI.Assistant.Controls.ViewModels
         private readonly DispatcherTimer _spinnerTimer;
         private readonly DispatcherTimer _streamTimer;
 
-        private VoiceInput _voiceInput;
-        private bool _isListening;
-        private readonly bool _isVoiceSupported = VoiceInput.IsSupported;
-
         private CancellationTokenSource _cts;
         private string _inputText = "";
         private string _placeholderText = Placeholders[0];
@@ -78,7 +74,6 @@ namespace AI.Assistant.Controls.ViewModels
             CopyConversationCommand = new RelayCommand(_ => CopyConversation(), _ => ActiveSession?.Items.Count > 0);
             HistoryUpCommand = new RelayCommand(_ => HistoryUp());
             HistoryDownCommand = new RelayCommand(_ => HistoryDown());
-            ToggleVoiceCommand = new RelayCommand(_ => ToggleVoice());
             CloseSessionCommand = new RelayCommand(p => CloseSession(p as SessionViewModel));
             ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
@@ -86,6 +81,12 @@ namespace AI.Assistant.Controls.ViewModels
             OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
 
             RefreshAgentProfiles();
+
+            // Wire the destructive-tool approval gate to a modal dialog on this panel.
+            // Only the panel registers a requester; external hosts can still ask through
+            // MCPApprovalMode settings, and headless calls are denied when ask is enabled.
+            if (ApprovalBroker.Requester == null)
+                ApprovalBroker.Requester = AskApprovalAsync;
 
             _placeholderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             _placeholderTimer.Tick += (s, e) =>
@@ -115,7 +116,6 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand CopyConversationCommand { get; }
         public RelayCommand HistoryUpCommand { get; }
         public RelayCommand HistoryDownCommand { get; }
-        public RelayCommand ToggleVoiceCommand { get; }
         public RelayCommand CloseSessionCommand { get; }
         public RelayCommand ActivateSessionCommand { get; }
         public RelayCommand SelectAgentCommand { get; }
@@ -160,19 +160,6 @@ namespace AI.Assistant.Controls.ViewModels
             }
         }
 
-        public bool IsListening
-        {
-            get => _isListening;
-            private set
-            {
-                if (_isListening == value) return;
-                _isListening = value;
-                OnPropertyChanged();
-            }
-        }
-
-        public bool IsVoiceSupported => _isVoiceSupported;
-
         public string ActiveAgentName
         {
             get => _activeAgentName;
@@ -193,7 +180,13 @@ namespace AI.Assistant.Controls.ViewModels
 
         // ----- Commands / actions -------------------------------------------------
 
-        private bool CanSend() => !string.IsNullOrWhiteSpace(InputText) && !IsRunning;
+        private bool HasConnectedModel()
+        {
+            if (_agentSource == null) return true; // external host manages providers
+            return !string.IsNullOrEmpty(_agentSource.ActiveAgentId);
+        }
+
+        private bool CanSend() => !string.IsNullOrWhiteSpace(InputText) && !IsRunning && HasConnectedModel();
 
         private async void Send()
         {
@@ -205,6 +198,12 @@ namespace AI.Assistant.Controls.ViewModels
 
             var session = ActiveSession;
             if (session == null) return;
+
+            if (!HasConnectedModel())
+            {
+                session.AddInfo("No model connected. Use the model menu -> 'Connect API keys...' (or Settings) to add one, then send the request again.");
+                return;
+            }
 
             session.History.Add(cmd);
             session.HistoryIndex = session.History.Count;
@@ -319,52 +318,6 @@ namespace AI.Assistant.Controls.ViewModels
             try { _cts?.Cancel(); } catch (Exception ex) { Catch.Log(ex); }
         }
 
-        private void ToggleVoice()
-        {
-            if (!_isVoiceSupported)
-            {
-                ActiveSession?.AddInfo("Voice input unavailable: no Windows speech recognizer installed.");
-                return;
-            }
-
-            if (IsListening)
-            {
-                _voiceInput?.Stop();
-                return;
-            }
-
-            if (_voiceInput == null)
-            {
-                _voiceInput = new VoiceInput();
-                _voiceInput.SpeechRecognized += OnVoiceRecognized;
-                _voiceInput.Stopped += OnVoiceStopped;
-                _voiceInput.Error += OnVoiceError;
-            }
-
-            if (_voiceInput.Start())
-                IsListening = true;
-        }
-
-        private void OnVoiceRecognized(string text)
-        {
-            string current = InputText ?? "";
-            string sep = (current.Length > 0 && !current.EndsWith(" ", StringComparison.Ordinal))
-                ? " "
-                : "";
-            InputText = (current + sep + text).TrimStart();
-        }
-
-        private void OnVoiceStopped()
-        {
-            IsListening = false;
-        }
-
-        private void OnVoiceError(string message)
-        {
-            IsListening = false;
-            ActiveSession?.AddInfo(message);
-        }
-
         private void CopyLastAnswer()
         {
             var message = ActiveSession?.CurrentAssistant;
@@ -464,6 +417,95 @@ namespace AI.Assistant.Controls.ViewModels
             ActiveAgentName = name;
         }
 
+        // ----- Destructive-action approval ------------------------------------------
+
+        /// <summary>
+        /// ApprovalBroker requester: marshals to the panel dispatcher and shows a modal
+        /// "Approve AI action?" dialog. Used by the in-panel agent and by external MCP
+        /// clients when MCPApprovalMode=ask.
+        /// </summary>
+        private Task<bool> AskApprovalAsync(string description)
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            try
+            {
+                _dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        bool? ok = ShowApprovalDialog(description);
+                        tcs.TrySetResult(ok == true);
+                    }
+                    catch (Exception ex)
+                    {
+                        Catch.Log(ex);
+                        tcs.TrySetResult(false);
+                    }
+                }));
+            }
+            catch (Exception ex)
+            {
+                Catch.Log(ex);
+                tcs.TrySetResult(false);
+            }
+            return tcs.Task;
+        }
+
+        private bool? ShowApprovalDialog(string description)
+        {
+            var window = new Window
+            {
+                Title = "AI Assistant \u2014 Approve action?",
+                Width = 520,
+                Height = 320,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                ShowInTaskbar = false,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStyle = WindowStyle.ToolWindow,
+                Topmost = true
+            };
+            try
+            {
+                if (Commands.Panel?.PanelForm != null && Commands.Panel.PanelForm.IsHandleCreated)
+                {
+                    var source = System.Windows.Interop.HwndSource.FromHwnd(Commands.Panel.PanelForm.Handle);
+                    if (source?.RootVisual is Window owner)
+                        window.Owner = owner;
+                }
+            }
+            catch (Exception ex) { Catch.Log(ex); }
+
+            var text = new TextBlock
+            {
+                Text = "The agent wants to perform a destructive design action. Approve?\n\n" + description,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(16),
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+
+            var approve = new Button { Content = "Approve", Width = 100, Margin = new Thickness(0, 0, 8, 0) };
+            var deny = new Button { Content = "Deny", Width = 100, IsCancel = true };
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(16)
+            };
+            buttons.Children.Add(approve);
+            buttons.Children.Add(deny);
+
+            var panel = new DockPanel();
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            panel.Children.Add(text);
+            panel.Children.Add(buttons);
+            window.Content = panel;
+
+            approve.Click += (s, e) => { window.DialogResult = true; };
+            approve.Focus();
+
+            return window.ShowDialog();
+        }
+
         // ----- Agent output line protocol -----------------------------------------
 
         private Task EmitOutput(SessionViewModel session, string line)
@@ -514,10 +556,13 @@ namespace AI.Assistant.Controls.ViewModels
                     else if (text.StartsWith("err:", StringComparison.Ordinal))
                         text = text.Substring(4);
                     session.MarkLastStep(stepOk);
-                    session.AddStepDetail(text);
+                    session.AddStepDetail(text, stepOk);
                     break;
                 case AgentOutput.Plan:
                     session.ShowPlan(text);
+                    break;
+                case AgentOutput.Reasoning:
+                    session.AddReasoningLine(text);
                     break;
                 case AgentOutput.Info:
                     session.AddInfo(text);
@@ -587,14 +632,10 @@ namespace AI.Assistant.Controls.ViewModels
 
         public void Dispose()
         {
-            if (_voiceInput != null)
-            {
-                _voiceInput.SpeechRecognized -= OnVoiceRecognized;
-                _voiceInput.Stopped -= OnVoiceStopped;
-                _voiceInput.Error -= OnVoiceError;
-                _voiceInput.Dispose();
-                _voiceInput = null;
-            }
+            _disposed = true;
+            _placeholderTimer?.Stop();
+            _spinnerTimer?.Stop();
+            _streamTimer?.Stop();
         }
     }
 }

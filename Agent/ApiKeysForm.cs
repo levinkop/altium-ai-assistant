@@ -30,6 +30,8 @@ namespace AI.Assistant
             public KnownProvider Provider;
             public CheckBox Check;
             public PasswordBox Key;
+            public Button GoogleButton;
+            public GoogleOAuthTokens OAuth;
         }
 
         public static void Open()
@@ -162,38 +164,98 @@ namespace AI.Assistant
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 Grid.SetColumn(check, 0);
                 Grid.SetColumn(metaStack, 1);
-                Grid.SetColumn(key, 2);
+
+                Row row = null;
+                if (string.Equals(prov.Id, "google", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Google Gemini can also be connected via "Sign in with Google" (OAuth)
+                    // instead of an API key. The button runs the OAuth flow; the key box then
+                    // becomes optional and is only used when no OAuth tokens exist.
+                    var googleButton = new Button
+                    {
+                        Content = "Sign in with Google",
+                        Width = 170,
+                        Height = 26,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11,
+                        Padding = new Thickness(6, 0, 6, 0),
+                        Margin = new Thickness(0, 0, 0, 0)
+                    };
+                    var stack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    key.Width = 160;
+                    stack.Children.Add(key);
+                    stack.Children.Add(googleButton);
+                    Grid.SetColumn(stack, 2);
+                    grid.Children.Add(stack);
+
+                    row = new Row { Provider = prov, Check = check, Key = key, GoogleButton = googleButton };
+                    googleButton.Click += (s, e) => SignInGoogle(row);
+                }
+                else
+                {
+                    Grid.SetColumn(key, 2);
+                    grid.Children.Add(key);
+                    row = new Row { Provider = prov, Check = check, Key = key };
+                }
+
                 grid.Children.Add(check);
                 grid.Children.Add(metaStack);
-                grid.Children.Add(key);
 
                 _rowsHost.Children.Add(grid);
-                _rows.Add(new Row { Provider = prov, Check = check, Key = key });
+                _rows.Add(row);
+            }
+        }
+
+        private void SignInGoogle(Row row)
+        {
+            try
+            {
+                var tokens = GoogleOAuthForm.Open();
+                if (tokens == null) return;
+                row.OAuth = tokens;
+                row.Key.Password = "";
+                row.Check.IsChecked = true;
+                MessageBox.Show(this, "Google account connected. Tokens will be saved with the profile.",
+                    "Sign in with Google", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                Catch.Log("ApiKeys.SignInGoogle", ex);
+                MessageBox.Show(this, "Google sign-in failed: " + ex.Message, "Sign in with Google",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
         private void Save()
         {
             var keys = new Dictionary<string, string>();
+            var oauth = new Dictionary<string, GoogleOAuthTokens>();
             int connected = 0;
             foreach (var row in _rows)
             {
                 if (row.Check.IsChecked != true) continue;
                 string key = row.Key.Password.Trim();
-                if (row.Provider.RequiresKey && string.IsNullOrEmpty(key))
+                if (row.Provider.RequiresKey && string.IsNullOrEmpty(key) && row.OAuth == null)
                 {
                     MessageBox.Show(this, "Enter an API key for '" + row.Provider.Name +
-                        "' or uncheck it.", "Connect API keys",
+                        "' (or use 'Sign in with Google' for Gemini), or uncheck it.", "Connect API keys",
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                keys[row.Provider.Id] = key;
+                if (row.OAuth != null)
+                {
+                    oauth[row.Provider.Id] = row.OAuth;
+                }
+                else
+                {
+                    keys[row.Provider.Id] = key;
+                }
                 connected++;
             }
 
             try
             {
-                App.Agents.ApplyApiKeys(keys);
+                App.Agents.ApplyApiKeys(keys, oauth);
             }
             catch (Exception ex)
             {

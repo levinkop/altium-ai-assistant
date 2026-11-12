@@ -132,13 +132,82 @@ namespace AI.Assistant
             try
             {
                 var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                return ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedProject(ws);
+                if (ws == null) return null;
+                IDXPProject focused = DXP.IDXPWorkSpaceHelper.DM_FocusedProject(ws);
+
+                // Altium reports the "Free Documents" pseudo-project as the focused project
+                // when the user/agent never explicitly focused a real project in the Projects
+                // panel (e.g. right after create_project opened a new .PrjPcb). Treat it as
+                // "no project" and fall back to the real project that owns the focused
+                // document (or the first real project if there is exactly one).
+                if (focused != null)
+                {
+                    string file = "";
+                    try { file = focused.DM_ProjectFileName() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                    bool isFreeDocs = string.IsNullOrWhiteSpace(file) ||
+                        string.Equals(file.Trim(), "Free Documents", StringComparison.OrdinalIgnoreCase);
+                    if (!isFreeDocs)
+                        return focused;
+                }
+
+                int n = 0;
+                try { n = ws.DM_ProjectCount(); } catch (Exception ex) { Catch.Log(ex); }
+                IDXPProject docProject = null;
+                IDXPProject single = null;
+                int realCount = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    IDXPProject prj = null;
+                    try { prj = DXP.IDXPWorkSpaceHelper.DM_Projects(ws, i); } catch (Exception ex) { Catch.Log(ex); }
+                    if (prj == null) continue;
+                    string prjFile = "";
+                    try { prjFile = prj.DM_ProjectFileName() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                    if (string.IsNullOrWhiteSpace(prjFile) ||
+                        string.Equals(prjFile.Trim(), "Free Documents", StringComparison.OrdinalIgnoreCase))
+                        continue; // skip the pseudo-project itself
+                    single = prj;
+                    realCount++;
+                    if (docProject == null && ProjectOwnsFocusedDocument(ws, prj))
+                        docProject = prj;
+                }
+
+                if (docProject != null) return docProject;
+                if (single != null && realCount == 1) return single;
+                // No real project: keep the Free Documents pseudo-project so document
+                // listing still works for standalone open documents.
+                return focused;
             }
             catch (Exception ex)
             {
                 LogCatch("GetCurrentProject", ex);
                 return null;
             }
+        }
+
+        private static bool ProjectOwnsFocusedDocument(DXP.IDXPWorkSpace ws, DXP.IDXPProject prj)
+        {
+            try
+            {
+                DXP.IDXPDocument focus = DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                if (focus == null) return false;
+                string focusPath = "";
+                try { focusPath = focus.DM_FullPath() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                if (string.IsNullOrEmpty(focusPath)) return false;
+
+                int count = prj.DM_LogicalDocumentCount();
+                for (int i = 0; i < count; i++)
+                {
+                    DXP.IDXPDocument doc = null;
+                    try { doc = prj.Internal_DM_LogicalDocuments(i) as DXP.IDXPDocument; } catch (Exception ex) { Catch.Log(ex); }
+                    if (doc == null) continue;
+                    string docPath = "";
+                    try { docPath = doc.DM_FullPath() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
+                    if (string.Equals(docPath, focusPath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch (Exception ex) { LogCatch("ProjectOwnsFocusedDocument", ex); }
+            return false;
         }
 
         /// <summary>Logs an SDK failure with the calling operation name; never throws.</summary>

@@ -96,7 +96,16 @@ namespace AI.Assistant
                 var workspace = DXP.GlobalVars.DXPWorkSpace as EDP.IWorkspace;
                 if (workspace == null)
                     return "Created project file (could not open it in Altium): " + path;
-                EDP.IWorkspaceHelper.DM_OpenProject(workspace, path, true);
+                EDP.IProject prj = EDP.IWorkspaceHelper.DM_OpenProject(workspace, path, true);
+                if (prj != null)
+                {
+                    // Make the new project the current/focused project so GetCurrentProject()
+                    // and AddToCurrentProject() operate on it (not the "Free Documents"
+                    // pseudo-project). Without this every project-scoped tool keeps reporting
+                    // "Free Documents" and documents are never added to the created project.
+                    try { prj.DM_SetAsCurrentProject(); }
+                    catch (Exception ex) { LogCatch("CreateProject.SetCurrent", ex); }
+                }
             }
             catch (Exception ex)
             {
@@ -180,13 +189,13 @@ namespace AI.Assistant
         /// <summary>
         /// Resolves the target path for a new document. Accepts a full path, a relative
         /// path, a bare file name, or an empty string - anything that is not a rooted
-        /// absolute path is placed into the default AI Projects folder
-        /// (Documents\AI Projects), so new files can be created even when no
-        /// project/document is open in Altium.
+        /// absolute path is placed into the current project's folder (or, when no project
+        /// is open, into the default AI Projects folder (Documents\AI Projects)), so new
+        /// files can be created even when no project/document is open in Altium.
         /// </summary>
         private static string ResolveCreatePath(string fullPath, string kind)
         {
-            string defaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
+            string defaultDir = DefaultCreateDir();
             if (string.IsNullOrWhiteSpace(fullPath))
             {
                 string defaultName;
@@ -210,6 +219,28 @@ namespace AI.Assistant
 
             string fileName = Path.GetFileName(fullPath);
             return Path.Combine(defaultDir, fileName);
+        }
+
+        /// <summary>Directory used for new documents when no explicit path is given: the
+        /// current project's folder when a project is open, otherwise Documents\AI Projects.</summary>
+        private static string DefaultCreateDir()
+        {
+            try
+            {
+                IDXPProject prj = GetCurrentProject();
+                if (prj != null)
+                {
+                    string full = prj.DM_ProjectFullPath();
+                    if (!string.IsNullOrWhiteSpace(full))
+                    {
+                        string dir = System.IO.Path.GetDirectoryName(full);
+                        if (!string.IsNullOrWhiteSpace(dir))
+                            return dir;
+                    }
+                }
+            }
+            catch (Exception ex) { LogCatch("DefaultCreateDir", ex); }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
         }
 
         private static void AddToCurrentProject(string fullPath)

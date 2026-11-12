@@ -2,6 +2,8 @@
 
 description: Plan and execute routing with the route_* tools (Altium has no public autorouter API).
 
+requires: edit-verify-loop
+
 ## When to use
 The user asks to route the board or specific nets.
 
@@ -15,11 +17,11 @@ The user asks to route the board or specific nets.
 4. Route net by net: `pcb_net_topology(net)` to get pad coordinates, then
    `route_net(net, waypoints, width_mm)` with waypoints in mm. Use
    [x, y, "Layer"] waypoint form to drop a via and switch layers.
-5. Diff pairs: `route_diffpair(pair_name, waypoints, width_mm, gap_mm)`.
+5. Diff pairs: `route_diff_pair(pair_name, waypoints, width_mm, gap_mm)`.
 6. Length-critical nets: `pcb_length_report(net)` before/after; add accordion
    segments with extra waypoints when length must increase.
 7. Clean up: `route_cleanup()` removes zero-length/duplicate tracks.
-   `pcb_repolygonize(net)` after copper changes.
+   `pcb_repour_polygons(net)` after copper changes.
 8. Verify: `pcb_run_drc` + `pcb_list_unrouted` must both be clean. Report remaining issues.
 
 ## Rules

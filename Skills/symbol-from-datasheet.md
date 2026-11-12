@@ -2,6 +2,8 @@
 
 description: End-to-end pipeline from a datasheet PDF to a placed schematic component with a generated footprint.
 
+requires: library-audit, footprint-from-datasheet
+
 ## When to use
 The user asks to add a real part (IC, connector, module) to the design from a datasheet URL or local PDF.
 

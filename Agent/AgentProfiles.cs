@@ -18,6 +18,20 @@ namespace AI.Assistant
         public string Key { get; set; }
         public string Model { get; set; }
 
+        /// <summary>Google OAuth Client ID (Desktop app) used for "Sign in with Google".</summary>
+        public string OAuthClientId { get; set; }
+        /// <summary>Google OAuth Client Secret (Desktop app) used for "Sign in with Google".</summary>
+        public string OAuthClientSecret { get; set; }
+        /// <summary>Google OAuth access token (cached; refreshed via <see cref="OAuthRefreshToken"/>).</summary>
+        public string OAuthAccessToken { get; set; }
+        /// <summary>Google OAuth refresh token, kept so the user signs in only once.</summary>
+        public string OAuthRefreshToken { get; set; }
+        /// <summary>UTC expiry of <see cref="OAuthAccessToken"/>.</summary>
+        public DateTime OAuthAccessTokenExpiry { get; set; }
+
+        /// <summary>True when the profile was connected through the Google OAuth flow.</summary>
+        public bool HasOAuth => !string.IsNullOrEmpty(OAuthRefreshToken);
+
         /// <summary>True when the base URL points at a local LLM server (Ollama/LM Studio/llama.cpp).</summary>
         public static bool IsLocalUrl(string baseUrl)
         {
@@ -127,6 +141,9 @@ namespace AI.Assistant
         public string Id { get; set; }
         public string Name { get; set; }
         public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
+        /// <summary>Serializes runs against this conversation so two concurrent prompts
+        /// (double submit, MCP + panel) cannot interleave messages or issue parallel LLM calls.</summary>
+        public SemaphoreSlim RunLock { get; } = new SemaphoreSlim(1, 1);
     }
 
     public sealed class AgentManager : IAgentProviderSource, IAgentSessionSource
@@ -206,11 +223,12 @@ namespace AI.Assistant
 
         /// <summary>
         /// Rebuilds the profiles from the known-provider catalog using the given API keys.
-        /// A provider is connected only when its key is non-empty (remote) or always (local).
-        /// Custom profiles that are not part of the catalog are preserved. Keys are persisted
-        /// to agents.json and used for all subsequent LLM requests.
+        /// A provider is connected only when its key is non-empty (remote) or always (local),
+        /// or when it carries OAuth tokens (<paramref name="oauth"/>). Custom profiles that are
+        /// not part of the catalog are preserved. Keys/tokens are persisted to agents.json and
+        /// used for all subsequent LLM requests.
         /// </summary>
-        public void ApplyApiKeys(IDictionary<string, string> keys)
+        public void ApplyApiKeys(IDictionary<string, string> keys, IDictionary<string, GoogleOAuthTokens> oauth = null)
         {
             lock (_profilesLock)
             {
@@ -222,9 +240,13 @@ namespace AI.Assistant
                     string key = keys != null && keys.TryGetValue(p.Id, out string k)
                         ? (k ?? "").Trim()
                         : "";
-                    if (p.RequiresKey && string.IsNullOrEmpty(key))
+                    GoogleOAuthTokens tok = oauth != null && oauth.TryGetValue(p.Id, out GoogleOAuthTokens t)
+                        ? t
+                        : null;
+                    bool hasOAuth = tok != null && !string.IsNullOrEmpty(tok.RefreshToken);
+                    if (p.RequiresKey && string.IsNullOrEmpty(key) && !hasOAuth)
                         continue;
-                    _profiles.Add(new AgentProfile
+                    var profile = new AgentProfile
                     {
                         Id = p.Id,
                         Name = p.Name,
@@ -232,9 +254,35 @@ namespace AI.Assistant
                         Base = p.Base,
                         Model = p.Model,
                         Key = key
-                    });
+                    };
+                    if (hasOAuth)
+                    {
+                        profile.OAuthClientId = tok.ClientId;
+                        profile.OAuthClientSecret = tok.ClientSecret;
+                        profile.OAuthAccessToken = tok.AccessToken;
+                        profile.OAuthRefreshToken = tok.RefreshToken;
+                        profile.OAuthAccessTokenExpiry = tok.ExpiresUtc;
+                    }
+                    _profiles.Add(profile);
                 }
                 Persist();
+            }
+        }
+
+        /// <summary>Persists a single (possibly token-refreshed) profile back to agents.json.</summary>
+        public void PersistProfile(AgentProfile updated)
+        {
+            lock (_profilesLock)
+            {
+                for (int i = 0; i < _profiles.Count; i++)
+                {
+                    if (_profiles[i].Id == updated.Id)
+                    {
+                        _profiles[i] = updated;
+                        Persist();
+                        return;
+                    }
+                }
             }
         }
 
@@ -267,7 +315,15 @@ namespace AI.Assistant
         public async Task RunAgentAsync(string prompt, Func<string, Task> output, CancellationToken ct)
         {
             var conv = GetOrCreateActiveConversation();
-            await AgentEngine.RunAsync(conv.Messages, prompt, output, ct);
+            await conv.RunLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await AgentEngine.RunAsync(conv.Messages, prompt, output, ct);
+            }
+            finally
+            {
+                conv.RunLock.Release();
+            }
         }
 
         public IList<AgentSessionInfo> Sessions

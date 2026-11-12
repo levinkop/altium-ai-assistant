@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using DXP;
 using SCH;
+using Newtonsoft.Json.Linq;
 
 namespace AI.Assistant
 {
@@ -22,6 +23,7 @@ namespace AI.Assistant
             public string Description;
             public string LibRef;
             public string Sheet;
+            public string UniqueId;
             public Dictionary<string, string> Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
@@ -64,7 +66,8 @@ namespace AI.Assistant
                         Footprint = FirstFootprintName(comp),
                         Description = SafeStr(() => comp.GetState_ComponentDescription()),
                         LibRef = SafeStr(() => comp.GetState_LibReference()),
-                        Sheet = Path.GetFileName(sheetPath)
+                        Sheet = Path.GetFileName(sheetPath),
+                        UniqueId = SafeStr(() => comp.GetState_UniqueId())
                     };
                     ForEachSchObject(comp, SCH.TObjectId.eParameter, "CollectBom.Params", pobj =>
                     {
@@ -274,9 +277,66 @@ namespace AI.Assistant
             });
         }
 
+        /// <summary>
+        /// Applies BOM data to schematic components in one batch. dataJson = JSON array of
+        /// {"designator": "R1", "value": "10k", "footprint": "0603", "parameters": {"MPN": "..."}}.
+        /// value sets the comment, footprint sets the Footprint parameter, parameters sets
+        /// arbitrary parameters. Returns per-row errors for designators not found.
+        /// </summary>
+        public static string BomImport(string dataJson, string sheet = null)
+        {
+            if (string.IsNullOrWhiteSpace(dataJson)) return "Error: dataJson is required.";
+            JArray rows;
+            try { rows = JArray.Parse(dataJson); }
+            catch (Exception ex) { return "Error: dataJson must be a JSON array: " + ex.Message; }
+            if (rows.Count == 0) return "Error: dataJson is empty.";
+
+            var errors = new StringBuilder();
+            int ok = 0, failed = 0;
+            foreach (JToken rowTok in rows)
+            {
+                var row = rowTok as JObject;
+                if (row == null) { failed++; continue; }
+                string des = row["designator"]?.ToString() ?? "";
+                if (string.IsNullOrWhiteSpace(des)) { failed++; errors.AppendLine("  row without designator skipped"); continue; }
+
+                var rowErrors = new List<string>();
+                string value = row["value"]?.ToString();
+                string footprint = row["footprint"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    string r = SchSetComment(des, value, sheet);
+                    if (ToolResult.From(r).IsError) rowErrors.Add(r);
+                }
+                if (!string.IsNullOrWhiteSpace(footprint))
+                {
+                    string r = SchSetParameter(des, "Footprint", footprint, sheet);
+                    if (ToolResult.From(r).IsError) rowErrors.Add(r);
+                }
+                if (row["parameters"] is JObject pars)
+                {
+                    foreach (var prop in pars.Properties())
+                    {
+                        string r = SchSetParameter(des, prop.Name, prop.Value?.ToString() ?? "", sheet);
+                        if (ToolResult.From(r).IsError) rowErrors.Add(r);
+                    }
+                }
+                if (rowErrors.Count == 0) ok++;
+                else
+                {
+                    failed++;
+                    foreach (string e in rowErrors) errors.AppendLine("  " + e);
+                }
+            }
+
+            string tail = failed > 0 ? "\n" + errors.ToString().TrimEnd('\n') : "";
+            return "BOM import: " + ok + " component(s) updated, " + failed + " failed." + tail;
+        }
+
         private sealed class BomGroup
         {
             public int Quantity;
+            public readonly List<string> DesignatorsList = new List<string>();
             public string Designators;
         }
 
@@ -296,8 +356,12 @@ namespace AI.Assistant
                 }
                 g.Quantity++;
                 if (!string.IsNullOrEmpty(des))
-                    g.Designators = string.IsNullOrEmpty(g.Designators) ? des : g.Designators + ", " + des;
+                    g.DesignatorsList.Add(des);
             }
+            // Stable, order-independent designator string so two BOM files with the same
+            // parts but different row order compare equal (bom_compare).
+            foreach (var g in groups.Values)
+                g.Designators = string.Join(", ", g.DesignatorsList.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
             return groups;
         }
 

@@ -5,12 +5,12 @@ namespace AI.Assistant
 {
     public class MCPanel : ServerPanelView, IDisposable
     {
-        public const string PanelName = "MCPanel";
+        public const string PanelName = "AI";
 
         private MCPanelForm _form;
 
         public MCPanel(MCPanelForm form, string name)
-            : base(form, name, "AI Assistant")
+            : base(form, name, "AI")
         {
             _form = form;
         }
@@ -20,9 +20,10 @@ namespace AI.Assistant
             get { return _form; }
         }
 
-        public new void Dispose()
+        public void Dispose()
         {
             _form?.Dispose();
+            _form = null;
         }
     }
 }

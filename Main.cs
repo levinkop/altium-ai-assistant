@@ -14,6 +14,16 @@ namespace CSharpPlugin
     [ClassInterface(ClassInterfaceType.None)]
     public class PluginFactory : IPluginFactory
     {
+        static PluginFactory()
+        {
+            // Altium resolves the factory's IClient signature (RT_ClientServerInterface,
+            // which lives in Altium.Dxp.Interfaces) before the InvokePluginFactory body
+            // runs, and in AD24+ that assembly is not loaded yet. The CLR runs this static
+            // constructor when Altium instantiates the factory - i.e. before the method is
+            // invoked - so the dependency resolver is in place in time.
+            AI.Assistant.AssemblyResolver.Install();
+        }
+
         public object InvokePluginFactory(RT_ClientServerInterface.IClient client)
         {
             AI.Assistant.AIAssistantServerModule.InstallAssemblyResolver();
@@ -28,24 +38,14 @@ namespace AI.Assistant
     public class AIAssistantServerModule : ServerModule
     {
         /// <summary>
-        /// Altium loads the extension from its own folder but the CLR probing path is bound
-        /// to the Altium System directory, and the extension's .config (binding redirects)
-        /// is ignored (DXP.exe.config wins). Hook AssemblyResolve so Newtonsoft.Json.dll
-        /// (and any other dependency sitting next to this assembly) is loaded from here.
+        /// Installs the dependency resolver (see <see cref="AI.Assistant.AssemblyResolver"/>).
+        /// Kept as a public helper for the factory entry point; the resolver is also
+        /// installed earlier via a module initializer so it is in place before Altium
+        /// resolves any SDK signature.
         /// </summary>
         public static void InstallAssemblyResolver()
         {
-            AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
-            {
-                var requested = new AssemblyName(e.Name).Name;
-
-                string dir;
-                try { dir = Path.GetDirectoryName(typeof(AIAssistantServerModule).Assembly.Location); }
-                catch { dir = AppDomain.CurrentDomain.BaseDirectory; }
-
-                var candidate = Path.Combine(dir, requested + ".dll");
-                return File.Exists(candidate) ? Assembly.LoadFrom(candidate) : null;
-            };
+            AssemblyResolver.Install();
         }
 
         public AIAssistantServerModule(RT_ClientServerInterface.IClient argClient, string argModuleName)

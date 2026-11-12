@@ -13,6 +13,10 @@ __out__/
 packages/
 *.nupkg
 
+## Altium SDK (proprietary binaries; fetch via tools/Get-AltiumSDK.ps1)
+SDK/**/*.dll
+!SDK/**/.gitkeep
+
 ## VS
 .vs/
 

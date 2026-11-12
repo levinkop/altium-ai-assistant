@@ -1,9 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace AI.Assistant
 {
+    /// <summary>
+    /// Async tool handler with progress reporting. <paramref name="progress"/> receives
+    /// (current, total, message); <paramref name="ct"/> cancels the in-flight call.
+    /// Optional - most tools stay synchronous via <see cref="MCPTool.Handler"/>.
+    /// </summary>
+    public delegate Task<ToolResult> AsyncToolHandler(
+        Dictionary<string, object> args,
+        Func<int, int, string, Task> progress,
+        CancellationToken ct);
+
     public class MCPTool
     {
         public string Name { get; set; }
@@ -12,6 +26,33 @@ namespace AI.Assistant
         public JObject InputSchema { get; set; }
         public Func<Dictionary<string, object>, ToolResult> Handler { get; set; }
 
+        /// <summary>Optional async handler with progress reporting and cancellation.</summary>
+        public AsyncToolHandler AsyncHandler { get; set; }
+
+        /// <summary>
+        /// When true, the call goes through the approval gate (MCPApprovalMode=ask).
+        /// Set for tools that modify or delete design data (see the auto-registration
+        /// and the manual eco_apply/sdk_invoke registrations).
+        /// </summary>
+        public bool RequiresApproval { get; set; }
+
+        /// <summary>Human-friendly display name (MCP <c>Tool.title</c>); falls back to <see cref="Name"/>.</summary>
+        public string Title { get; set; }
+
+        /// <summary>
+        /// Optional JSON Schema (2020-12) describing the tool's <c>structuredContent</c>
+        /// (MCP <c>Tool.outputSchema</c>). When set, a result whose text parses as JSON
+        /// is also returned as <c>structuredContent</c>.
+        /// </summary>
+        public JObject OutputSchema { get; set; }
+
+        /// <summary>
+        /// When true the tool is dispatched through the io.modelcontextprotocol/tasks
+        /// extension (asynchronous polling) for clients that opt in. Used for tools that
+        /// routinely run for more than a few seconds (crawls, batches, compiles).
+        /// </summary>
+        public bool RunAsTask { get; set; }
+
         /// <summary>
         /// In-panel agent result budget (characters). Tools that return large payloads
         /// (PDF pages, pin tables) can raise it so the model still sees the data.
@@ -19,58 +60,113 @@ namespace AI.Assistant
         /// </summary>
         public int? MaxResultChars { get; set; }
 
-        /// <summary>MCP tool annotations (readOnlyHint / destructiveHint) inferred from the name.</summary>
+        /// <summary>MCP tool annotations (title / readOnlyHint / destructiveHint / idempotentHint / openWorldHint).</summary>
         public JObject Annotations
         {
             get
             {
-                bool readOnly = IsReadOnlyName(Name);
-                return new JObject
+                bool readOnly = IsReadOnlyToolName(Name);
+                var annotations = new JObject
                 {
                     ["readOnlyHint"] = readOnly,
-                    ["destructiveHint"] = !readOnly && IsDestructiveName(Name),
+                    ["destructiveHint"] = !readOnly && IsDestructiveToolName(Name),
                     ["openWorldHint"] = Name != null && (Name.StartsWith("web_") || Name.StartsWith("docs_crawl"))
                 };
+                string title = DisplayTitle;
+                if (!string.IsNullOrEmpty(title))
+                    annotations["title"] = title;
+                if (readOnly)
+                    annotations["idempotentHint"] = true;
+                return annotations;
             }
         }
 
-        private static bool IsReadOnlyName(string n)
+        /// <summary>Display title: explicit <see cref="Title"/>, else a Title-Cased form of the tool name.</summary>
+        public string DisplayTitle
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(Title)) return Title;
+                if (string.IsNullOrEmpty(Name)) return null;
+                var sb = new StringBuilder();
+                foreach (string part in Name.Split('_'))
+                {
+                    if (part.Length == 0) continue;
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(char.ToUpperInvariant(part[0]));
+                    if (part.Length > 1) sb.Append(part.Substring(1));
+                }
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>True when the snake_case tool name reads like a read-only query.</summary>
+        public static bool IsReadOnlyToolName(string n)
         {
             if (string.IsNullOrEmpty(n)) return false;
             string[] prefixes = { "get_", "list_", "show_pcb", "find_", "count_", "docs_search", "docs_ask", "docs_status",
                 "web_search", "skill_", "memory_read", "bom_extract", "bom_validate", "bom_compare", "pcb_measure", "pcb_length",
-                "pcb_net", "pcb_get", "pcb_component", "pcb_unrouted", "pcb_bom", "sch_get", "sch_list", "sch_find", "sch_pin",
+                "pcb_net", "pcb_get", "pcb_list_", "pcb_component", "pcb_unrouted", "pcb_bom", "sch_get", "sch_list", "sch_find", "sch_pin",
                 "cmp_db_query", "cmp_db_tables", "cmp_db_schema", "lib_info", "datasheet_", "design_health", "zoom_to_board",
-                "start_", "self_test", "capabilities" };
+                "start_", "self_test", "capabilities", "pcb_check", "pcb_capture", "pcb_get_layer", "checkpoint_list",
+                "pcb_rule_coverage", "design_report_export", "pcb_net_length" };
             foreach (string p in prefixes)
                 if (n.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
-        private static bool IsDestructiveName(string n)
+        /// <summary>True when the snake_case tool name suggests it modifies or deletes design data.</summary>
+        public static bool IsDestructiveToolName(string n)
         {
             if (string.IsNullOrEmpty(n)) return false;
             string[] markers = { "delete", "clear", "remove", "apply", "create", "move", "rotate", "flip",
                 "add_", "set_", "route_", "repour", "save", "insert", "update", "write", "place", "cleanup",
-                "prune", "run_command", "cmp_db_add", "memory_" };
+                "prune", "run_command", "cmp_db_add", "memory_", "restore", "checkpoint_restore" };
             foreach (string m in markers)
                 if (n.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             return false;
         }
 
+        /// <summary>Compact single-line representation of tool arguments (for approval prompts).</summary>
+        public static string FormatArguments(Dictionary<string, object> args)
+        {
+            if (args == null || args.Count == 0) return "{}";
+            try
+            {
+                string json = JToken.FromObject(args).ToString(Newtonsoft.Json.Formatting.None);
+                return json.Length <= 400 ? json : json.Substring(0, 397) + "...";
+            }
+            catch (Exception ex)
+            {
+                Catch.Log("MCPTool.FormatArguments", ex);
+                return "{}";
+            }
+        }
+
         public JObject ToJson()
         {
+            var inputSchema = InputSchema ?? new JObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JObject(),
+                ["required"] = new JArray()
+            };
+            if (inputSchema["$schema"] == null)
+                inputSchema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
+
             var obj = new JObject
             {
                 ["name"] = Name,
+                ["title"] = DisplayTitle,
                 ["description"] = Description,
-                ["inputSchema"] = InputSchema ?? new JObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JObject(),
-                    ["required"] = new JArray()
-                }
+                ["inputSchema"] = inputSchema
             };
+            if (OutputSchema != null)
+            {
+                if (OutputSchema["$schema"] == null)
+                    OutputSchema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
+                obj["outputSchema"] = OutputSchema;
+            }
             if (!string.IsNullOrEmpty(Category))
                 obj["category"] = Category;
             obj["annotations"] = Annotations;
@@ -132,7 +228,8 @@ namespace AI.Assistant
                     },
                     ["required"] = new JArray()
                 },
-                Handler = (args) => ToolResult.From(SdkInvoker.Run(args))
+                Handler = (args) => ToolResult.From(SdkInvoker.Run(args)),
+                RequiresApproval = true
             });
 
             RegisterTool(new MCPTool
@@ -144,7 +241,14 @@ namespace AI.Assistant
                     "sch_add_wire, sch_add_net_label, sch_add_power_port, sch_add_port, sch_add_junction, " +
                     "sch_set_comment, sch_set_parameter, sch_set_designator, sch_move_component, " +
                     "sch_rotate_component, sch_delete_component, pcb_move_component, pcb_rotate_component, " +
-                    "pcb_flip_component, pcb_add_track, pcb_add_via, pcb_add_polygon, pcb_delete_net_primitives. " +
+                    "pcb_flip_component, pcb_add_track, pcb_add_via, pcb_add_polygon, pcb_delete_net_primitives, " +
+                    "pcb_add_arc, pcb_add_fill, pcb_add_region, pcb_add_keepout, pcb_add_pad, pcb_set_pad, " +
+                    "pcb_add_dimension, pcb_add_teardrops, pcb_delete_component, pcb_create_diff_pair, " +
+                    "pcb_create_component_class, pcb_create_net_class, pcb_rule_create, pcb_rename_net, " +
+                    "sch_add_text, sch_add_bus, sch_add_bus_entry, sch_add_sheet_symbol, sch_add_sheet_entry, " +
+                    "sch_add_no_erc, sch_add_compile_mask, sch_add_parameter_set, sch_set_footprint, " +
+                    "sch_set_sheet_size, sch_delete_object, sch_update_wire. " +
+                    "Call capabilities_list to get the exact op list for this build. " +
                     "Prefer batching many edits into one eco_apply call instead of many single tool calls.",
                 Category = "Design ECO",
                 InputSchema = new JObject
@@ -166,7 +270,8 @@ namespace AI.Assistant
                     var list = AltiumHelper.ParseOps(ops);
                     if (list == null) return ToolResult.Failure("ops must be a JSON array of op objects.");
                     return ToolResult.From((string)MainThreadDispatcher.InvokeOrThrow(() => EcoEngine.ApplyBatch(list, dry, stop)));
-                }
+                },
+                RequiresApproval = true
             });
 
             RegisterTool(new MCPTool
@@ -211,9 +316,13 @@ namespace AI.Assistant
             return tool;
         }
 
+        /// <summary>
+        /// All registered tools in a deterministic (name-ordered) sequence, so clients can
+        /// cache the list and LLM prompt caches stay stable across listings (2026-07-28).
+        /// </summary>
         public static List<MCPTool> GetAllTools()
         {
-            return new List<MCPTool>(_tools.Values);
+            return _tools.Values.OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
         }
     }
 }

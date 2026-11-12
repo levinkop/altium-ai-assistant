@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,8 @@ namespace AI.Assistant
     {
         private const int MaxIterations = 40;
         private const int MaxToolResultChars = 4000;
+        private const string ConciseAnswersFileName = "concise_answers.md";
+        private const long SummaryThresholdBytes = 48000;
 
         private static string BuildSystemPrompt()
         {
@@ -34,6 +37,11 @@ namespace AI.Assistant
                 prompt += "\n\nAvailable tools: " + toolList + ".";
             }
 
+            // Editable response-style rules; when present they apply on top of the base prompt.
+            string style = LoadOptionalFile(ConciseAnswersFileName);
+            if (style != null)
+                prompt += "\n\n" + style.Trim();
+
             string context = AgentContext.Load();
             if (context != null)
                 prompt += "\n\n== Altium Designer domain context ==\n" + context;
@@ -47,12 +55,24 @@ namespace AI.Assistant
             return prompt;
         }
 
+        private static string LoadOptionalFile(string fileName)
+        {
+            try
+            {
+                string path = AgentFileLocator.Find(fileName);
+                return path != null ? System.IO.File.ReadAllText(path) : null;
+            }
+            catch (Exception ex) { Catch.Log(ex); }
+            return null;
+        }
+
         /// <summary>
         /// Keeps the conversation within a sane size: tool results older than the last
         /// few messages are compacted to a short stub (the full data was already used).
         /// Results that still look like pin-table data (datasheet_datasheet_pin_parse /
         /// datasheet_pin_table) are preserved for longer - the model needs them until it
-        /// has built the symbol.
+        /// has built the symbol. Long histories are additionally summarized by the LLM
+        /// (see <see cref="TrySummarizeHistoryAsync"/>) instead of only truncating.
         /// </summary>
         private static void CompactMessages(List<ChatMessage> messages)
         {
@@ -80,6 +100,82 @@ namespace AI.Assistant
                 }
                 if (!string.IsNullOrEmpty(c) && c.Length > stubLen)
                     messages[i].Content = c.Substring(0, stubLen) + "... (compacted)";
+            }
+        }
+
+        /// <summary>
+        /// One-shot LLM summarization of the old turns. When the conversation exceeds the
+        /// size threshold, everything before the last <paramref name="keepRecent"/> messages
+        /// is compressed into a single "Earlier conversation summary" system message. Called
+        /// at most once per run. Never throws; on any failure the caller falls back to the
+        /// plain stub compaction.
+        /// </summary>
+        private static async Task<bool> TrySummarizeHistoryAsync(List<ChatMessage> messages, int keepRecent, CancellationToken ct)
+        {
+            try
+            {
+                var profile = App.Agents?.Active;
+                if (profile == null) return false;
+
+                int systemIdx = -1;
+                for (int i = 0; i < messages.Count; i++)
+                {
+                    if (messages[i].Role == "system") { systemIdx = i; break; }
+                }
+                int cut = messages.Count - keepRecent;
+                if (cut <= systemIdx + 2) return false;
+
+                var sb = new StringBuilder();
+                for (int i = systemIdx + 1; i < cut; i++)
+                {
+                    var m = messages[i];
+                    sb.Append(m.Role).Append(": ");
+                    if (m.Role == "tool") sb.Append(m.Content ?? "");
+                    else if (!string.IsNullOrEmpty(m.Content)) sb.Append(m.Content);
+                    else if (m.ToolCalls != null)
+                    {
+                        foreach (var tc in m.ToolCalls)
+                            sb.Append("[call ").Append(tc.FunctionName).Append("] ");
+                    }
+                    sb.Append('\n');
+                }
+                string transcript = sb.ToString();
+                if (transcript.Length < 4000) return false;
+
+                var summarizeMessages = new List<ChatMessage>
+                {
+                    new ChatMessage
+                    {
+                        Role = "system",
+                        Content = "You compress a conversation transcript of an Altium Designer automation agent into a concise factual summary. " +
+                            "Preserve every design decision, every created/modified object, exact component designators, net names, values, " +
+                            "file paths and coordinates. Keep units. Output only the summary text, no preamble."
+                    },
+                    new ChatMessage { Role = "user", Content = "Summarize this transcript:\n\n" + transcript }
+                };
+
+                var client = new LLMClient();
+                var result = await client.ChatAsync(profile, summarizeMessages, null, ct);
+                if (result.Error != null || string.IsNullOrWhiteSpace(result.Message?.Content)) return false;
+
+                string summary = result.Message.Content.Trim();
+                messages.RemoveRange(systemIdx + 1, cut - (systemIdx + 1));
+                messages.Insert(systemIdx + 1, new ChatMessage
+                {
+                    Role = "system",
+                    Content = "Earlier conversation summary:\n" + summary
+                });
+                ServerLog.Write("LLM", "context summarized: dropped " + (cut - (systemIdx + 1)) + " message(s)");
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Catch.Log("TrySummarizeHistoryAsync", ex);
+                return false;
             }
         }
 
@@ -163,6 +259,13 @@ namespace AI.Assistant
                 tokens + " tokens (~" + (sentBytes / 1024) + " KB) sent to the model.";
         }
 
+        /// <summary>Tool call + its result, produced in parallel and consumed in order.</summary>
+        private sealed class ToolOutcome
+        {
+            public ToolCallInfo Call;
+            public ToolResult Result;
+        }
+
         public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct)
         {
             var profile = App.Agents?.Active;
@@ -173,8 +276,20 @@ namespace AI.Assistant
             }
 
             bool isLocal = AgentProfile.IsLocalUrl(profile.Base);
-            if (string.IsNullOrWhiteSpace(profile.Key) && !isLocal)
+            if (string.IsNullOrWhiteSpace(profile.Key) && !isLocal && !profile.HasOAuth)
                 await output(AgentOutput.Info + "Hint: agent key is empty for '" + profile.Name + "'. Set it in agents.json if the provider requires one.");
+
+            // Snapshot the project before any modification so a bad change can be rolled back.
+            if (MCPSettings.AutoCheckpoint)
+            {
+                try
+                {
+                    string cp = (string)MainThreadDispatcher.InvokeOrThrow(() => DesignCheckpoint.Create());
+                    if (cp != null && cp.StartsWith("Checkpoint created", StringComparison.Ordinal))
+                        await output(AgentOutput.Info + cp);
+                }
+                catch (Exception ex) { Catch.Log("AgentEngine.Checkpoint", ex); }
+            }
 
             if (messages == null)
                 messages = new List<ChatMessage>();
@@ -190,24 +305,61 @@ namespace AI.Assistant
             messages.Add(new ChatMessage { Role = "user", Content = userPrompt });
 
             var client = new LLMClient();
+            List<AgentProfile> profiles = App.Agents?.GetProfiles() ?? new List<AgentProfile>();
+            // Try the active profile first; the rest are fallbacks for transient errors.
+            string activeId = App.Agents?.ActiveAgentId;
+            if (!string.IsNullOrEmpty(activeId))
+            {
+                int ai = profiles.FindIndex(p => p.Id == activeId);
+                if (ai > 0)
+                {
+                    var active = profiles[ai];
+                    profiles.RemoveAt(ai);
+                    profiles.Insert(0, active);
+                }
+            }
 
             try
             {
                 long totalSentBytes = 0;
                 long toolCalls = 0;
                 string lastSignature = null;
+                bool lastSignatureErrored = false;
+                var signatureCount = new Dictionary<string, int>(StringComparer.Ordinal);
+                const int maxSignatureRepeats = 4;
+                bool summaryDone = false;
 
                 for (int i = 0; i < MaxIterations; i++)
                 {
                     ct.ThrowIfCancellationRequested();
+
+                    // Summarize the old context once per run when it grows large.
+                    if (!summaryDone && MCPSettings.ContextSummary && MessagesBytes(messages) > SummaryThresholdBytes)
+                    {
+                        if (await TrySummarizeHistoryAsync(messages, keepRecent: 10, ct))
+                            summaryDone = true;
+                    }
                     CompactMessages(messages);
 
-                    // Stream the model's answer text live (first token arrives fast, stop works mid-token).
-                    var stream = new StreamAssembler(output);
-                    var result = await client.ChatStreamAsync(messages, GetAgentTools(), ct, stream.AppendAsync);
-                    if (result.Error != null)
+                    // Stream the model's answer text live (first token arrives fast, stop
+                    // works mid-token). On a transient provider error, fall back to the
+                    // next configured profile; a fresh assembler discards partial output.
+                    LLMChatResult result = null;
+                    StreamAssembler stream = null;
+                    for (int pi = 0; pi < profiles.Count; pi++)
                     {
-                        await output(AgentOutput.Error + "LLM error: " + result.Error);
+                        AgentProfile p = profiles[pi];
+                        stream = new StreamAssembler(output);
+                        result = await client.ChatStreamAsync(p, messages, GetAgentTools(), ct,
+                            stream.AppendAsync, stream.AppendReasoningAsync);
+                        if (result.Error == null) break;
+                        ServerLog.Write("LLM", "provider " + p.Name + " failed: " + result.Error);
+                        if (pi > 0 || profiles.Count > 1)
+                            await output(AgentOutput.Info + "Provider '" + p.Name + "' failed: " + LLMClient.Truncate(result.Error, 300));
+                    }
+                    if (result == null || result.Error != null)
+                    {
+                        await output(AgentOutput.Error + "LLM error: " + (result?.Error ?? "no provider configured"));
                         return;
                     }
 
@@ -217,7 +369,7 @@ namespace AI.Assistant
                     if (msg.ToolCalls == null || msg.ToolCalls.Count == 0)
                     {
                         await stream.FinishAsync();
-                        // Fallback for non-streaming providers (Anthropic) or an empty stream:
+                        // Fallback for non-streaming providers or an empty stream:
                         // emit plan/answer in one shot as before.
                         if (!stream.StreamedAny && !string.IsNullOrEmpty(msg.Content))
                         {
@@ -232,40 +384,64 @@ namespace AI.Assistant
                         return;
                     }
 
+                    // Flush whatever plan/answer/reasoning the model already streamed
+                    // before its tool calls so the panel shows it (it was dropped before).
+                    await stream.FinishAsync();
+
+                    // --- loop guards and step lines (sequential, before execution) ---
+                    var batchSeen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var call in msg.ToolCalls)
                     {
                         string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
-                        // Loop guard: block only a call that repeats IMMEDIATELY after the same
-                        // call. A repeated state query after other tools ran in between (e.g.
-                        // create_sch_library fails -> get_open_library_info again) is legitimate
-                        // and must be allowed, otherwise the agent dead-ends.
-                        if (signature == lastSignature)
+                        // Block only a call that repeats IMMEDIATELY after a SUCCESSFUL
+                        // identical call (or another identical call in the same batch).
+                        // A retry of a failed call is legitimate (transient error), and
+                        // repeated state queries after other tools ran in between are
+                        // allowed; hard failures are handled by signatureCount below.
+                        if ((signature == lastSignature && !lastSignatureErrored) || batchSeen.Contains(signature))
                         {
                             await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
                                 "If the previous result was insufficient, restate the request more specifically.)");
                             CloseOutToolCalls(messages, msg);
                             return;
                         }
-                        lastSignature = signature;
+                        batchSeen.Add(signature);
 
                         string args = LLMClient.Truncate(call.FunctionArguments ?? "", 200);
                         await output(AgentOutput.Step + call.FunctionName + "(" + args + ")");
+                    }
+                    if (msg.ToolCalls.Count > 0)
+                        lastSignature = msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionName + "|" + (msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionArguments ?? "");
 
-                        ToolResult toolResult;
-                        MCPTool tool = null;
-                        try
-                        {
-                            tool = MCPToolRegistry.GetTool(call.FunctionName);
-                            if (tool == null)
-                                toolResult = ToolResult.Failure("unknown tool '" + call.FunctionName + "'");
-                            else
-                                toolResult = tool.Handler(ParseArguments(call.FunctionArguments));
-                        }
-                        catch (Exception ex)
-                        {
-                            toolResult = ToolResult.Failure("Error: " + ex.Message);
-                        }
+                    // --- execute independent calls in parallel ---
+                    var tasks = msg.ToolCalls.Select(call => Task.Run(async () =>
+                    {
+                        var tool = MCPToolRegistry.GetTool(call.FunctionName);
+                        if (tool == null)
+                            return new ToolOutcome { Call = call, Result = ToolResult.Failure("unknown tool '" + call.FunctionName + "'") };
 
+                        if (tool.RequiresApproval && !await ApprovalBroker.ShouldApprove(call.FunctionName, call.FunctionArguments ?? ""))
+                            return new ToolOutcome { Call = call, Result = ToolResult.Failure("call to destructive tool '" + call.FunctionName + "' was not approved") };
+
+                        ToolResult tr;
+                        try { tr = tool.Handler(ParseArguments(call.FunctionArguments)); }
+                        catch (Exception ex) { tr = ToolResult.Failure("Error: " + ex.Message); }
+                        return new ToolOutcome { Call = call, Result = tr };
+                    })).ToArray();
+
+                    await Task.WhenAll(tasks);
+
+                    // --- consume results in the original call order ---
+                    foreach (var t in tasks)
+                    {
+                        var outcome = await t;
+                        var call = outcome.Call;
+                        var toolResult = outcome.Result;
+                        string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
+                        if (signature == lastSignature)
+                            lastSignatureErrored = toolResult.IsError;
+
+                        MCPTool tool = MCPToolRegistry.GetTool(call.FunctionName);
                         string resultText = toolResult.ToString();
                         int cap = MaxToolResultChars;
                         if (tool != null && tool.MaxResultChars.HasValue)
@@ -278,6 +454,24 @@ namespace AI.Assistant
                         }
 
                         messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = resultText });
+
+                        // Stop early when the exact same tool call keeps failing, even if the
+                        // model interleaves other calls between retries.
+                        if (toolResult.IsError)
+                        {
+                            int n = 0;
+                            signatureCount.TryGetValue(signature, out n);
+                            n++;
+                            signatureCount[signature] = n;
+                            if (n >= maxSignatureRepeats)
+                            {
+                                await output(AgentOutput.Error + "Tool '" + call.FunctionName + "' failed " + n +
+                                    " times with the same arguments (" + LLMClient.Truncate(call.FunctionArguments ?? "", 150) +
+                                    "). Stopping to avoid burning iterations. The last error was: " + LLMClient.Truncate(oneLineOf(resultText), 400));
+                                CloseOutToolCalls(messages, msg);
+                                return;
+                            }
+                        }
                     }
                     toolCalls += msg.ToolCalls.Count;
                 }
@@ -365,11 +559,18 @@ namespace AI.Assistant
             return false;
         }
 
+        private static string oneLineOf(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            return text.Replace("\r\n", " ").Replace("\n", " ");
+        }
+
         /// <summary>
-        /// Turns a stream of LLM text deltas into plan/answer output lines. Delimits on
-        /// newlines so @@PLAN@@-prefixed lines are routed to the plan card and the rest
-        /// to the answer bubble; the answer is flushed in chunks for smooth pacing. The
-        /// full accumulated text is returned by the client for the conversation history.
+        /// Turns a stream of LLM text deltas into plan/answer output lines, and LLM
+        /// reasoning deltas into reasoning lines. Delimits on newlines so @@PLAN@@-prefixed
+        /// lines are routed to the plan card and the rest to the answer bubble; the answer
+        /// is flushed in chunks for smooth pacing. The full accumulated text is returned by
+        /// the client for the conversation history.
         /// </summary>
         private sealed class StreamAssembler
         {
@@ -377,6 +578,7 @@ namespace AI.Assistant
             private readonly StringBuilder _lineBuf = new StringBuilder();
             private readonly StringBuilder _answerBuf = new StringBuilder();
             private readonly StringBuilder _planBuf = new StringBuilder();
+            private readonly StringBuilder _reasoningBuf = new StringBuilder();
             private const int FlushThreshold = 120;
 
             public bool StreamedAny { get; private set; }
@@ -399,6 +601,25 @@ namespace AI.Assistant
                 foreach (string rawLine in complete.Replace("\r\n", "\n").Split('\n'))
                     Route(rawLine);
                 await FlushAnswerAsync();
+            }
+
+            /// <summary>Appends an LLM reasoning delta as reasoning-section lines.</summary>
+            public async Task AppendReasoningAsync(string delta)
+            {
+                if (string.IsNullOrEmpty(delta)) return;
+                _reasoningBuf.Append(delta);
+                string s = _reasoningBuf.ToString();
+                int lastNl = s.LastIndexOf('\n');
+                if (lastNl < 0) return;
+                string complete = s.Substring(0, lastNl);
+                _reasoningBuf.Clear();
+                _reasoningBuf.Append(s.Substring(lastNl + 1));
+                foreach (string rawLine in complete.Replace("\r\n", "\n").Split('\n'))
+                {
+                    if (rawLine.Trim().Length > 0)
+                        await _output(AgentOutput.Reasoning + rawLine);
+                }
+                StreamedAny = true;
             }
 
             private void Route(string rawLine)
@@ -440,6 +661,16 @@ namespace AI.Assistant
                 }
                 if (_planBuf.Length > 0)
                     await _output(AgentOutput.Plan + _planBuf.ToString().Trim('\n'));
+                if (_reasoningBuf.Length > 0)
+                {
+                    string rem = _reasoningBuf.ToString();
+                    _reasoningBuf.Clear();
+                    foreach (string rawLine in rem.Replace("\r\n", "\n").Split('\n'))
+                    {
+                        if (rawLine.Trim().Length > 0)
+                            await _output(AgentOutput.Reasoning + rawLine);
+                    }
+                }
             }
         }
     }

@@ -21,7 +21,6 @@ namespace AI.Assistant
         private readonly List<AgentProfile> _profiles;
         private ListBox _agentList;
         private Button _apiKeysButton;
-        private Button _addButton;
         private Button _deleteButton;
         private Button _saveButton;
         private TextBox _nameBox;
@@ -102,7 +101,6 @@ namespace AI.Assistant
 
                     _agentList = (ListBox)root.FindName("_agentList");
                     _apiKeysButton = (Button)root.FindName("_apiKeysButton");
-                    _addButton = (Button)root.FindName("_addButton");
                     _deleteButton = (Button)root.FindName("_deleteButton");
                     _saveButton = (Button)root.FindName("_saveButton");
                     _nameBox = (TextBox)root.FindName("_nameBox");
@@ -115,7 +113,6 @@ namespace AI.Assistant
                     _agentList.SelectionChanged += (s, e) => LoadSelected();
                     _typeBox.SelectionChanged += (s, e) => OnTypeChanged();
                     _apiKeysButton.Click += (s, e) => ApiKeysForm.Open();
-                    _addButton.Click += (s, e) => AddAgent();
                     _deleteButton.Click += (s, e) => DeleteAgent();
                     _saveButton.Click += (s, e) => Save();
                 }
@@ -200,23 +197,6 @@ namespace AI.Assistant
                 _modelBox.Text = "deepseek-v4-flash";
                 _keyBox.Text = "";
             }
-        }
-
-        private void AddAgent()
-        {
-            _profiles.Add(new AgentProfile
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Name = "New Agent",
-                Type = "openai",
-                Base = "https://api.openai.com/v1",
-                Key = "",
-                Model = "gpt-4o-mini"
-            });
-            LoadList();
-            _agentList.SelectedIndex = _agentList.Items.Count - 1;
-            _nameBox.Focus();
-            _nameBox.SelectAll();
         }
 
         private void DeleteAgent()

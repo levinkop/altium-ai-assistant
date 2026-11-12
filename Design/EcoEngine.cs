@@ -18,6 +18,14 @@ namespace AI.Assistant
             new Dictionary<string, Func<Dictionary<string, object>, ToolResult>>(StringComparer.OrdinalIgnoreCase);
         private static bool _defaultsRegistered;
 
+        /// <summary>
+        /// True while a batch is being applied. Individual op handlers must not open their
+        /// own Pre/PostProcess + undo brackets in that case (the engine already opened them
+        /// for the whole batch) - see <see cref="AltiumHelper.WithPcbEdit"/>. Serialized by
+        /// the main thread: batches and tool calls all run there one at a time.
+        /// </summary>
+        internal static bool IsInsideBatch { get; private set; }
+
         /// <summary>Registers a named ECO op handler (string-returning, wrapped into a ToolResult).</summary>
         public static void RegisterOp(string name, Func<Dictionary<string, object>, string> handler)
         {
@@ -111,13 +119,21 @@ namespace AI.Assistant
             try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
             try { if (board != null) board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
 
-            for (int i = 0, k = 0; i < results.Count && !aborted; i++)
+            IsInsideBatch = true;
+            try
             {
-                if (results[i] != null) continue;
-                var od = toRun[k++];
-                var r = RunOne(_ops[DesignJson.Str(od, "op")], od, false);
-                results[i] = r;
-                if (stopOnError && r["status"].ToString() == "error") aborted = true;
+                for (int i = 0, k = 0; i < results.Count && !aborted; i++)
+                {
+                    if (results[i] != null) continue;
+                    var od = toRun[k++];
+                    var r = RunOne(_ops[DesignJson.Str(od, "op")], od, false);
+                    results[i] = r;
+                    if (stopOnError && r["status"].ToString() == "error") aborted = true;
+                }
+            }
+            finally
+            {
+                IsInsideBatch = false;
             }
 
             try { if (board != null) board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }

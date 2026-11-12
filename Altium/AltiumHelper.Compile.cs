@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using DXP;
 using EDP;
 
 namespace AI.Assistant
@@ -14,6 +15,12 @@ namespace AI.Assistant
         {
             try
             {
+                // Use the same fallback as GetCurrentProject(): after create_project the
+                // workspace may still report "Free Documents" as the focused project even
+                // though a real project is open; compiling "Free Documents" yields nothing.
+                IDXPProject dxp = GetCurrentProject();
+                if (dxp is IProject edp) return edp;
+
                 var ws = DXP.GlobalVars.DXPWorkSpace as IWorkspace;
                 if (ws == null) return null;
                 return IWorkspaceHelper.DM_FocusedProject(ws);

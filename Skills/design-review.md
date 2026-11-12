@@ -2,6 +2,8 @@
 
 description: End-to-end audit of the project: ERC, BOM, layout, DRC, manufacturability.
 
+requires: library-audit, dfm-check
+
 ## When to use
 The user asks for a design review, audit, or "check my board".
 

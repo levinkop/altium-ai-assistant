@@ -76,8 +76,48 @@ namespace AI.Assistant
             ["DatasheetPinParse"] = 16000,
             ["DocsCrawl"] = 20000,
             ["DocsAsk"] = 16000,
-            ["WebFetch"] = 16000
+            ["WebFetch"] = 16000,
+            ["PcbNetConnections"] = 16000,
+            ["PcbGetComponentPins"] = 16000,
+            ["PcbCheckPlacement"] = 12000,
+            ["PcbCheckOrientation"] = 12000,
+            ["PcbGetLayerVisibility"] = 12000,
+            ["PcbRulesExport"] = 16000,
+            ["PcbGetLayerStack"] = 8000
         };
+
+        /// <summary>
+        /// Methods that routinely take more than a few seconds and can be dispatched
+        /// through the io.modelcontextprotocol/tasks extension when the client opts in.
+        /// </summary>
+        private static readonly HashSet<string> TaskPreferredMethods = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ProjectCompile", "PcbRunDrc", "PcbCheckSilkscreen", "PcbCheckPlacement", "PcbCheckOrientation",
+            "DesignHealthReport", "DocsCrawl", "DocsAsk", "DesignReportExport", "RouteFanout", "RouteCleanup",
+            "PcbExportOutputs", "OutjobGenerate", "PcbExportStep", "SaveAllDocuments", "PcbRulesExport",
+            "PcbPlaceComponent"
+        };
+
+        /// <summary>Methods whose payload is a JSON object (advertised as an outputSchema hint).</summary>
+        private static readonly HashSet<string> ObjectOutputMethods = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "GetBoardInfo", "GetProjectSummary", "PcbGetLayerVisibility", "DesignHealthReport",
+            "PcbUnroutedSummary", "PcbLengthReport", "BomValidate", "BomCompare"
+        };
+
+        /// <summary>Methods whose payload is a JSON array (advertised as an outputSchema hint).</summary>
+        private static readonly HashSet<string> ArrayOutputMethods = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ListComponents", "ListNets", "ListLayers", "GetProjectDocuments", "PcbListUnrouted"
+        };
+
+        /// <summary>Output schema (JSON Schema 2020-12) hint for tools with structured JSON payloads.</summary>
+        private static JObject BuildOutputSchema(string methodName)
+        {
+            if (ObjectOutputMethods.Contains(methodName)) return new JObject { ["type"] = "object" };
+            if (ArrayOutputMethods.Contains(methodName)) return new JObject { ["type"] = "array" };
+            return null;
+        }
 
         private static readonly Dictionary<string, string> Categories = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -103,7 +143,70 @@ namespace AI.Assistant
             ["Compile"] = "Project",
             ["Document"] = "Document",
             ["Eco"] = "Design ECO",
-            ["Ui"] = "UI"
+            ["Ui"] = "UI",
+            // Longer keys win over the short ones above (resolved by length, first match).
+            ["Checkpoint"] = "Checkpoints",
+            ["DesignHealthReport"] = "QA",
+            ["DesignReportExport"] = "QA",
+            ["BomExtractVariant"] = "BOM",
+            ["PcbRunDrc"] = "Rules/DRC",
+            ["PcbListViolations"] = "Rules/DRC",
+            ["PcbRuleCreate"] = "Rules/DRC",
+            ["PcbRuleGet"] = "Rules/DRC",
+            ["PcbRuleSetScopes"] = "Rules/DRC",
+            ["PcbRulesExport"] = "Rules/DRC",
+            ["PcbCreateComponentClass"] = "Classes",
+            ["PcbCreateDiffPair"] = "Classes",
+            ["PcbAddToClass"] = "Classes",
+            ["PcbRemoveFromClass"] = "Classes",
+            ["PcbDeleteClass"] = "Classes",
+            ["PcbDeleteDiffPair"] = "Classes",
+            ["PcbClassMembers"] = "Classes",
+            ["PcbGetLayerStack"] = "Stackup",
+            ["PcbAddLayer"] = "Stackup",
+            ["PcbRemoveLayer"] = "Stackup",
+            ["PcbSetLayerProperty"] = "Stackup",
+            ["PcbSetDielectric"] = "Stackup",
+            ["PcbSetInternalPlaneNet"] = "Stackup",
+            ["PcbAddLayerPair"] = "Stackup",
+            ["PcbSetStackStyle"] = "Stackup",
+            ["Outjob"] = "Outputs",
+            ["Variant"] = "Variants",
+            ["ProjectAddVariant"] = "Variants",
+            ["ProjectListVariants"] = "Variants",
+            ["ProjectSetVariant"] = "Variants",
+            ["ProjectDeleteVariant"] = "Variants",
+            ["PlaceComponents"] = "PCB",
+            ["GetBoardInfo"] = "PCB",
+            ["ListComponents"] = "PCB",
+            ["ListNets"] = "PCB",
+            ["ListLayers"] = "PCB",
+            ["SelectComponents"] = "PCB",
+            ["ClearSelection"] = "PCB",
+            ["ZoomToBoard"] = "PCB",
+            ["ShowPcbComponent"] = "PCB",
+            ["ShowMessage"] = "UI",
+            ["RunCommand"] = "UI",
+            ["StartPcbServer"] = "PCB",
+            ["StartSchServer"] = "Schematic",
+            ["CreateSchematicSheet"] = "Schematic",
+            ["CreatePcbDocument"] = "PCB",
+            ["CreatePcbLibrary"] = "Libraries",
+            ["CreateProject"] = "Project",
+            ["GetCurrentProjectName"] = "Project",
+            ["GetProjectSummary"] = "Project",
+            ["GetProjectDocuments"] = "Document",
+            ["GetProjectPcbDocumentPath"] = "Document",
+            ["GetCurrentDocumentName"] = "Document",
+            ["OpenDocument"] = "Document",
+            ["OpenPcbDocument"] = "Document",
+            ["SaveDocument"] = "Document",
+            ["SaveAllDocuments"] = "Document",
+            ["CloseDocument"] = "Document",
+            ["ProjectAddDocument"] = "Document",
+            ["ProjectRemoveDocument"] = "Document",
+            ["ProjectSetParameter"] = "Project",
+            ["ProjectGetParameters"] = "Project"
         };
 
         /// <summary>Registers every public static method of <typeparamref name="T"/> as an MCP tool.</summary>
@@ -129,7 +232,10 @@ namespace AI.Assistant
                     Description = BuildDescription(m, ps),
                     Category = ResolveCategory(m.Name),
                     InputSchema = BuildSchema(ps),
+                    OutputSchema = BuildOutputSchema(m.Name),
+                    RunAsTask = TaskPreferredMethods.Contains(m.Name),
                     MaxResultChars = LargeResultTools.TryGetValue(m.Name, out int budget) ? budget : (int?)null,
+                    RequiresApproval = IsHighRiskTool(ToSnake(m.Name)),
                     Handler = (args) => ToolResult.From(InvokeHelper(m, ps, args))
                 });
             }
@@ -148,6 +254,26 @@ namespace AI.Assistant
                     methodName.IndexOf(kvp.Key, StringComparison.OrdinalIgnoreCase) >= 0)
                     return kvp.Value;
             return "Altium";
+        }
+
+        /// <summary>
+        /// High-risk auto-registered tools go through the approval gate when
+        /// MCPApprovalMode=ask. These are bulk/destructive operations the user would
+        /// want to confirm (deletes, repours, ECO imports, database writes, restores).
+        /// Iterative single-object edits (add/set/place/move) stay un-gated.
+        /// </summary>
+        private static bool IsHighRiskTool(string snakeName)
+        {
+            if (string.IsNullOrEmpty(snakeName)) return false;
+            string[] markers =
+            {
+                "delete", "clear", "remove", "repour", "cleanup", "prune",
+                "apply_eco", "update_from_schematic", "checkpoint_restore",
+                "cmp_db_add", "cmp_db_update", "cmp_db_delete"
+            };
+            foreach (string m in markers)
+                if (snakeName.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
         }
 
         private static string InvokeHelper(MethodInfo m, ParameterInfo[] ps, Dictionary<string, object> args)
@@ -190,7 +316,7 @@ namespace AI.Assistant
             string baseText = Hints.TryGetValue(m.Name, out string hint) ? hint : "Altium.SDK helper.";
             string args = ps.Length == 0
                 ? "No arguments."
-                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + JsonTypeName(p.ParameterType) + (IsOptional(p) ? ", optional, default " + (p.DefaultValue ?? "null") : "") + ")"));
+                : "Arguments: " + string.Join(", ", ps.Select(p => p.Name + " (" + JsonTypeName(p.ParameterType) + (IsOptional(p) ? ", optional, default " + FormatDefault(p) : "") + ")"));
             return $"{baseText} Calls {m.DeclaringType.Name}.{m.Name}(). {args}";
         }
 
@@ -203,7 +329,7 @@ namespace AI.Assistant
                 props[p.Name] = new JObject
                 {
                     ["type"] = JsonTypeName(p.ParameterType),
-                    ["description"] = p.Name + (IsOptional(p) ? " (optional, default " + (p.DefaultValue ?? "null") + ")" : "")
+                    ["description"] = p.Name + (IsOptional(p) ? " (optional, default " + FormatDefault(p) + ")" : "")
                 };
                 if (!IsOptional(p))
                     required.Add(p.Name);
@@ -214,6 +340,24 @@ namespace AI.Assistant
                 ["properties"] = props,
                 ["required"] = required
             };
+        }
+
+        /// <summary>
+        /// Renders a parameter default for the tool schema. Handles the [Optional] attribute
+        /// without a CLR default (DefaultValue is DBNull) and formats numbers culture-
+        /// invariantly so "0.25" stays "0.25" for LLMs in comma-decimal locales.
+        /// </summary>
+        private static string FormatDefault(ParameterInfo p)
+        {
+            if (!p.HasDefaultValue || p.DefaultValue == null || p.DefaultValue is DBNull)
+                return "null";
+            if (p.DefaultValue is double d) return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (p.DefaultValue is float f) return f.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (p.DefaultValue is decimal dec) return dec.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (p.DefaultValue is bool b) return b ? "true" : "false";
+            if (p.DefaultValue is string s) return "\"" + s + "\"";
+            if (p.DefaultValue is Enum) return p.DefaultValue.ToString();
+            return Convert.ToString(p.DefaultValue, System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private static bool IsOptional(ParameterInfo p)
