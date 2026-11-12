@@ -95,6 +95,20 @@ namespace AI.Assistant
             g.SetState_Location(SchPoint(xMm, yMm));
         }
 
+        // SCH robot messages keep editor subsystems and undo informed about existing objects.
+        private static void ModifySchObject(ISch_BasicContainer obj, Action edit)
+        {
+            var server = GetSchServer();
+            var robot = server == null ? null : server.Internal_GetState_RobotManager() as ISch_RobotManager;
+            if (robot == null) throw new InvalidOperationException("Schematic robot manager is unavailable.");
+            object noEventData = GetSdkStaticProperty("SCH.SCHConstant", "NoEventData");
+            const ushort beginModify = 2, endModify = 3;
+            robot.SendMessage(obj, null, beginModify, noEventData);
+            try { edit(); }
+            finally { robot.SendMessage(obj, null, endModify, noEventData); }
+            (obj as ISch_GraphicalObject)?.GraphicallyInvalidate();
+        }
+
         private static void SchAddToDoc(ISch_Document doc, ISch_BasicContainer obj)
         {
             ISch_BasicContainerHelper.AddSchObject(doc, obj);
@@ -206,22 +220,16 @@ namespace AI.Assistant
 
         private static void SchSetDesignator(ISch_Component comp, string designator)
         {
-            try
-            {
-                ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
-                if (d != null) d.SetState_Text(designator);
-            }
-            catch (Exception ex) { LogCatch("SchSetDesignator", ex); }
+            ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
+            if (d == null) throw new InvalidOperationException("Component has no designator object.");
+            ModifySchObject(d, () => d.SetState_Text(designator));
         }
 
         private static void SchSetCommentText(ISch_Component comp, string comment)
         {
-            try
-            {
-                ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
-                if (c != null) c.SetState_Text(comment);
-            }
-            catch (Exception ex) { LogCatch("SchSetCommentText", ex); }
+            ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
+            if (c == null) throw new InvalidOperationException("Component has no comment object.");
+            ModifySchObject(c, () => c.SetState_Text(comment));
         }
 
         /// <summary>
@@ -530,9 +538,12 @@ namespace AI.Assistant
                 {
                     target = ISch_ComponentHelper.AddSchParameter(comp);
                     if (target == null) return "Error: could not create parameter on " + designator + ".";
-                    target.SetState_Name(name);
                 }
-                target.SetState_Text(value ?? "");
+                ModifySchObject(target, () =>
+                {
+                    target.SetState_Name(name);
+                    target.SetState_Text(value ?? "");
+                });
                 SchRefreshDoc(doc);
                 return "Set parameter '" + name + "' = '" + value + "' on " + designator + ".";
             }
@@ -550,7 +561,7 @@ namespace AI.Assistant
             if (doc == null) return "Error: " + err;
             ISch_Component comp = SchFindComponent(doc, designator);
             if (comp == null) return "Error: component '" + designator + "' not found.";
-            SchSetLocation(comp, x_mm, y_mm);
+            ModifySchObject(comp, () => SchSetLocation(comp, x_mm, y_mm));
             try { (comp as ISch_GraphicalObject)?.GraphicallyInvalidate(); } catch (Exception ex) { Catch.Log(ex); }
             SchRefreshDoc(doc);
             return "Moved " + designator + " to (" + x_mm + ", " + y_mm + ") mm.";
@@ -567,7 +578,7 @@ namespace AI.Assistant
             try
             {
                 int cur = (int)ISch_ComponentHelper.GetState_Orientation(comp);
-                ISch_ComponentHelper.SetState_Orientation(comp, (TRotationBy90)((cur + 1) % 4));
+                ModifySchObject(comp, () => ISch_ComponentHelper.SetState_Orientation(comp, (TRotationBy90)((cur + 1) % 4)));
                 SchRefreshDoc(doc);
                 return "Rotated " + designator + " by 90 degrees.";
             }

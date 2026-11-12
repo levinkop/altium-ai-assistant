@@ -6,7 +6,8 @@
 .DESCRIPTION
   Single entry point for building and deploying the plugin. Uses the solution's
   default properties only - no per-machine paths are baked in (the csproj reads
-  the Altium SDK from SDK\AD17\ and outputs to bin\<Configuration>\).
+  the Altium SDK from SDK\Current\ (or the legacy SDK\AD17\ fallback) and outputs
+  to bin\<Configuration>\).
 
   Deploying overwrites the target folder entirely (the csproj DeployToAltium
   target removes it first), so point -DeployTo at an Altium extensions folder

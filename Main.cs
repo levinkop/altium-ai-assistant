@@ -18,7 +18,7 @@ namespace CSharpPlugin
         {
             // Altium resolves the factory's IClient signature (RT_ClientServerInterface,
             // which lives in Altium.Dxp.Interfaces) before the InvokePluginFactory body
-            // runs, and in AD24+ that assembly is not loaded yet. The CLR runs this static
+            // runs, and in some versions that assembly is not loaded yet. The CLR runs this static
             // constructor when Altium instantiates the factory - i.e. before the method is
             // invoked - so the dependency resolver is in place in time.
             AI.Assistant.AssemblyResolver.Install();

@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Fetches the unsigned Altium AD17 SDK assemblies needed to build the plugin
-  into .\SDK\AD17\.
+  Fetches Altium SDK reference assemblies into .\SDK\Current\.
 
 .DESCRIPTION
-  The plugin builds against the unsigned AD17 SDK so that one binary loads in
-  every Altium Designer version (AD17 and AD18+). Altium's SDK assemblies are
+  The plugin can be built against the SDK from an installed Altium version.
+  A strong-named SDK does not produce a binary compatible with unsigned AD17.
+  Altium's SDK assemblies are
   proprietary and are NOT redistributed in this repository, so contributors must
   copy them from a local Altium Designer installation before building.
 
@@ -20,15 +20,16 @@
   powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1 -AltiumRoot "D:\Altium\AD17" -Verbose
+  powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1 -AltiumRoot $env:ALTIUM_ROOT -Verbose
 #>
 [CmdletBinding()]
 param(
     [string]$AltiumRoot,
-    [string]$OutDir = (Join-Path $PSScriptRoot "..\SDK\AD17")
+    [string]$OutDir
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot "..\SDK\Current" }
 
 $Required = @(
     "Altium.SDK.Interfaces.dll",
@@ -44,38 +45,33 @@ function Get-AltiumRoot {
         throw "AltiumRoot '$Explicit' does not exist."
     }
 
-    # Registry: HKLM\SOFTWARE\Altium\Altium Designer (64-bit view)
-    $regPaths = @(
-        "HKLM:\SOFTWARE\WOW6432Node\Altium",
-        "HKLM:\SOFTWARE\Altium"
-    )
-    foreach ($rp in $regPaths) {
-        if (Test-Path $rp) {
-            $sub = Get-ChildItem $rp -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
-            if ($sub) {
-                $ps = Get-ItemProperty $sub.PSPath -ErrorAction SilentlyContinue
-                foreach ($pn in @("ProgramFiles", "InstallPath", "InstallDir", "Path")) {
-                    if ($ps.PSObject.Properties[$pn] -and $ps.$pn) { return $ps.$pn }
-                }
-            }
-        }
-    }
-
-    # Common install roots: try newest Altium version folder.
     $candidates = @()
-    $pf32 = $env:ProgramFiles
-    $pf64 = ${env:ProgramFiles(x86)}
-    if ($pf64) { $candidates += (Join-Path $pf64 "Altium") }
-    if ($pf32 -and $pf32 -ne $pf64) { $candidates += (Join-Path $pf32 "Altium") }
-    foreach ($root in $candidates) {
-        if (Test-Path -LiteralPath $root) {
-            $ver = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
-                Sort-Object { if ($_.Name -match '^AD(\d+)$') { [int]$Matches[1] } else { 0 } } -Descending |
-                Select-Object -First 1
-            if ($ver) { return $ver.FullName }
-        }
+    foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        try {
+            $builds = $base.OpenSubKey('SOFTWARE\Altium\Builds')
+            if (-not $builds) { continue }
+            try {
+                foreach ($name in $builds.GetSubKeyNames()) {
+                    $key = $builds.OpenSubKey($name)
+                    try {
+                        if ([string]$key.GetValue('Installed') -ne 'True') { continue }
+                        $path = [string]$key.GetValue('ProgramsInstallPath')
+                        if (-not $path) { continue }
+                        $version = [version]'0.0'
+                        [void][version]::TryParse([string]$key.GetValue('Version'), [ref]$version)
+                        foreach ($dir in @((Join-Path $path 'System'), $path)) {
+                            $missing = @($Required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dir $_) -PathType Leaf) })
+                            if ($missing.Count -eq 0) { $candidates += [pscustomobject]@{ Path = $path; Version = $version }; break }
+                        }
+                    } finally { $key.Dispose() }
+                }
+            } finally { $builds.Dispose() }
+        } finally { $base.Dispose() }
     }
-    throw "Altium Designer not found. Pass -AltiumRoot <path to Altium installation>."
+    $selected = $candidates | Sort-Object Version -Descending | Select-Object -First 1
+    if ($selected) { return $selected.Path }
+    throw 'No installed Altium SDK was found. Install Altium Designer or pass -AltiumRoot to a directory containing the SDK assemblies.'
 }
 
 function Find-SdkSource {

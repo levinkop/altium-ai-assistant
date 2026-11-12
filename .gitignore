@@ -23,3 +23,10 @@ SDK/**/*.dll
 ## Temp
 *.tmp
 *.log
+
+## Local credentials and agent state
+.env
+.env.*
+agents.json
+active_agent.txt
+memory.md

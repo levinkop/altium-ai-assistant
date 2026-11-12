@@ -518,12 +518,15 @@ namespace AI.Assistant
                     impl = comp.Internal_AddSchImplementation() as ISch_Implementation;
                     if (impl == null) return "Error: could not add a model to '" + designator + "'.";
                 }
-                impl.SetState_ModelType("PCBLIB");
-                impl.SetState_ModelName(footprintName);
-                try { impl.SetState_IsCurrent(true); } catch (Exception ex) { Catch.Log(ex); }
-                try { impl.SetState_UseComponentLibrary(false); } catch (Exception ex) { Catch.Log(ex); }
-                if (!string.IsNullOrWhiteSpace(libraryPath))
-                    try { impl.SetState_Description(libraryPath); } catch (Exception ex) { Catch.Log(ex); }
+                ModifySchObject(impl, () =>
+                {
+                    impl.SetState_ModelType("PCBLIB");
+                    impl.SetState_ModelName(footprintName);
+                    try { impl.SetState_IsCurrent(true); } catch (Exception ex) { Catch.Log(ex); }
+                    try { impl.SetState_UseComponentLibrary(false); } catch (Exception ex) { Catch.Log(ex); }
+                    if (!string.IsNullOrWhiteSpace(libraryPath))
+                        try { impl.SetState_Description(libraryPath); } catch (Exception ex) { Catch.Log(ex); }
+                });
 
                 SchRefreshDoc(doc);
                 return "Set footprint of " + designator + " to '" + footprintName + "'"
@@ -540,9 +543,12 @@ namespace AI.Assistant
             if (doc == null) return "Error: " + err;
             try
             {
-                doc.SetState_UseCustomSheet(true);
-                doc.SetState_CustomX(MMToSch(width_mm));
-                doc.SetState_CustomY(MMToSch(height_mm));
+                ModifySchObject(doc, () =>
+                {
+                    doc.SetState_UseCustomSheet(true);
+                    doc.SetState_CustomX(MMToSch(width_mm));
+                    doc.SetState_CustomY(MMToSch(height_mm));
+                });
                 SchRefreshDoc(doc);
                 return "Set sheet size to " + width_mm + " x " + height_mm + " mm.";
             }

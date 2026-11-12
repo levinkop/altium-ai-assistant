@@ -157,6 +157,8 @@ namespace AI.Assistant
         /// <summary>Moves a component to (x_mm, y_mm), optionally changing side first (layer top|bottom).</summary>
         private static void ApplyPlacement(IPCB_Board board, IPCB_Component comp, double x_mm, double y_mm, double rotation, string layer)
         {
+            ModifyPcbPrimitive(comp, () =>
+            {
             if (!string.IsNullOrWhiteSpace(layer))
             {
                 int want = layer.Trim().Equals("bottom", StringComparison.OrdinalIgnoreCase)
@@ -170,6 +172,7 @@ namespace AI.Assistant
             comp.MoveToXY(MMsToCoord(x_mm), MMsToCoord(y_mm));
             if (rotation >= 0)
                 comp.SetState_Rotation(rotation);
+            });
             try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
             try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
         }
@@ -305,9 +308,12 @@ namespace AI.Assistant
                 {
                     int nx = comp.GetState_XLocation() + MMsToCoord(dx_mm);
                     int ny = comp.GetState_YLocation() + MMsToCoord(dy_mm);
-                    comp.MoveToXY(nx, ny);
-                    if (rotation != 0)
-                        comp.SetState_Rotation(rotation);
+                    ModifyPcbPrimitive(comp, () =>
+                    {
+                        comp.MoveToXY(nx, ny);
+                        if (rotation != 0)
+                            comp.SetState_Rotation(rotation);
+                    });
                     try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
                     try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
                     moved.Add(new Dictionary<string, object>

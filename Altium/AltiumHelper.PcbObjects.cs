@@ -469,7 +469,7 @@ namespace AI.Assistant
                     ForEachPcbObject(board, id, "PcbMoveSelected", prim =>
                     {
                         if (!SafeBool(() => prim.GetState_Selected())) return true;
-                        try { prim.MoveByXY(MMsToCoord(dx_mm), MMsToCoord(dy_mm)); moved++; } catch (Exception ex) { Catch.Log(ex); }
+                        try { ModifyPcbPrimitive(prim, () => prim.MoveByXY(MMsToCoord(dx_mm), MMsToCoord(dy_mm))); moved++; } catch (Exception ex) { Catch.Log(ex); }
                         return true;
                     });
                 }
@@ -573,6 +573,8 @@ namespace AI.Assistant
 
             return WithPcbEdit(board, () =>
             {
+                ModifyPcbPrimitive(target, () =>
+                {
                 if (size_x_mm > 0) { target.SetState_TopXSize(MMsToCoord(size_x_mm)); target.SetState_MidXSize(MMsToCoord(size_x_mm)); target.SetState_BotXSize(MMsToCoord(size_x_mm)); }
                 if (size_y_mm > 0) { target.SetState_TopYSize(MMsToCoord(size_y_mm)); target.SetState_MidYSize(MMsToCoord(size_y_mm)); target.SetState_BotYSize(MMsToCoord(size_y_mm)); }
                 if (hole_mm >= 0) target.SetState_HoleSize(MMsToCoord(hole_mm));
@@ -583,6 +585,7 @@ namespace AI.Assistant
                 }
                 if (rotation >= 0) { try { target.SetState_Rotation(rotation); } catch (Exception ex) { Catch.Log(ex); } }
                 if (!string.IsNullOrWhiteSpace(layer)) target.SetState_Layer(LayerFromName(layer));
+                });
                 try { board.ViewManager_FullUpdate(); } catch (Exception ex) { Catch.Log(ex); }
                 return "Updated pad '" + padName + "'" + (string.IsNullOrWhiteSpace(designator) ? "" : " of " + designator) + ".";
             });

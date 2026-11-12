@@ -20,7 +20,9 @@ namespace AI.Assistant
             var info = new Dictionary<string, object>
             {
                 ["BoardName"] = board.GetState_FileName() ?? "Untitled",
-                ["ComponentCount"] = CountComponents(board)
+                ["ComponentCount"] = CountComponents(board),
+                ["OriginX_mm"] = CoordToMMs(board.GetState_XOrigin()),
+                ["OriginY_mm"] = CoordToMMs(board.GetState_YOrigin())
             };
 
             AddBoardDimensions(info, board);

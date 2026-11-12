@@ -111,7 +111,7 @@ version-neutral).
 
 - Altium Designer (17–25+). The assembly is IL-only `AnyCPU`, so it runs in the
   32-bit AD17 process and the 64-bit AD18+ processes.
-- An Altium Designer installation to fetch the SDK assemblies from
+- An Altium Designer installation to obtain the SDK assemblies from
   (`tools\Get-AltiumSDK.ps1`).
 - .NET Framework 4.8 targeting pack to build (any machine, since references are
   build-time only).
@@ -125,18 +125,29 @@ version-neutral).
 > Designer installation before building:
 
 ```powershell
-# 1. Fetch the unsigned AD17 SDK assemblies (build-time reference only)
+# 1. Fetch SDK assemblies from the local installation (build-time references only)
 powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1
 #    If Altium is installed outside the default locations:
-#    powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1 -AltiumRoot "D:\Altium\AD24"
+#    powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1 -AltiumRoot $env:ALTIUM_ROOT
 
 # 2. Build
-dotnet build "AI.Assistant.sln"
+dotnet build "AI.Assistant.sln" -c Release
 ```
 
-The build produces a **single universal package** in `bin\Release\` that works in
-every Altium version (AD17–25+). Copy that folder into the Altium extension
-directory and restart Altium Designer.
+If more than one version is installed, use `-AltiumRoot` to select one. The script
+copies references into `SDK\Current\`. Alternatively, build directly against an
+installation without copying its SDK:
+
+```powershell
+dotnet build AI.Assistant.sln -c Release "-p:AltiumSDKPath=$env:ALTIUM_SDK_PATH"
+```
+
+Restore the `packages.config` NuGet dependencies in Visual Studio or with
+`nuget restore AI.Assistant.sln` if they are not already available.
+
+The package is produced in `bin\Release\`. Its compatibility depends on the SDK
+used to build it; see [SDK compatibility](#sdk-compatibility). Copy the folder into
+the Altium extension directory and restart Altium Designer.
 
 Deploying is **opt-in** (a plain build never touches ProgramData or any system
 folder, so it works without an elevated shell). Use `build.ps1` or pass
@@ -144,12 +155,20 @@ folder, so it works without an elevated shell). Use `build.ps1` or pass
 
 ```powershell
 # Copy into an Altium extensions folder (close Altium Designer first):
-.\build.ps1 -DeployTo "$env:ProgramData\Altium\AD24\Extensions\AI.Assistant"
+.\build.ps1 -DeployTo "$env:ALTIUM_EXTENSIONS_DIR\AI.Assistant"
 # or the equivalent msbuild call:
-dotnet build "AI.Assistant.sln" /p:AltiumExtensionsDir="%ProgramData%\Altium\AD24\Extensions\AI.Assistant"
+dotnet build "AI.Assistant.sln" "-p:AltiumExtensionsDir=$env:ALTIUM_EXTENSIONS_DIR\AI.Assistant"
 ```
 
 ## Getting started
+
+For a local development installation on Windows, close all Altium Designer
+instances and run `install-all.bat` as administrator. It discovers installed
+builds in the Windows registry, builds separately against each installation's
+SDK, copies the package to its ProgramData extensions directory, and registers it
+in `ExtensionsRegistry.xml`. Run `install-all.bat -ListOnly` to inspect the
+detected installations without changing them. The installer reports failures;
+if installation fails partway through, rerun it after resolving the error.
 
 1. Install the plugin as described above (or use a pre-built release).
 2. Restart Altium Designer. The panel appears under
@@ -162,18 +181,22 @@ dotnet build "AI.Assistant.sln" /p:AltiumExtensionsDir="%ProgramData%\Altium\AD2
 4. External MCP clients connect to `http://localhost:9100/` (see
    `GET /sse` for the handshake). Test with `GET /health`.
 
-## Universal build (why one binary works everywhere)
+## SDK compatibility
 
 - AD17's `Altium.Dxp.*` assemblies are **unsigned**; AD18+'s are **strong-named**
   (`PublicKeyToken=51600b9dd346ed18`).
-- The default `AltiumSDKPath` points at the fetched unsigned `SDK\AD17\` (see
-  [Building from source](#building-from-source)). Compiling
-  against it emits **weak references**, and the CLR fusion binder binds a weak
-  reference to the matching strong-named assembly as well. So the ONE build loads in
-  both AD17 (unsigned) and AD18+ (strong-named).
+- `AltiumSDKPath` selects the SDK reference directory. By default the project uses
+  `SDK\Current\`, falling back to the legacy `SDK\AD17\` when it is absent.
+- Compiling against unsigned AD17 assemblies emits weak references that can bind to
+  matching strong-named assemblies in newer versions. Runtime behavior must still be
+  verified against the target Altium version.
+- Some newer installations contain SDK assemblies targeting a newer .NET runtime.
+  This project targets .NET Framework 4.8; MSBuild may report framework assembly
+  conflicts with those SDKs. A successful compile does not establish runtime
+  compatibility. Use a compatible SDK and verify the plugin in the target version.
 - The reverse is NOT true: a DLL built against the strong-named SDK emits a
   strong-named reference that will not bind to AD17's unsigned assemblies. Hence the
-  AD17 SDK is the fixed build target and no per-version builds are needed.
+  use the unsigned AD17 SDK when a single binary must also support AD17.
 - **Deploy**: close all Altium Designer instances, then copy the whole `bin\Release\`
   folder into the target Altium's extension folder (e.g.
   `%ProgramData%\Altium\<install>\Extensions\AI.Assistant` or the shared
@@ -212,15 +235,25 @@ Contributions are welcome. Please keep changes small and focused:
   and `MCPSettings.DataDir` instead of hardcoded `C:\...`.
 - Do not commit the Altium SDK assemblies or any API keys.
 - When adding an MCP tool, follow [Adding an MCP tool](#adding-an-mcp-tool).
+- Describe the change and how it was tested in the pull request. Include the Altium
+  version when reporting behavior observed in the application. CI checks repository
+  hygiene; it cannot compile or exercise the plugin without the proprietary SDK.
 
 ## Security
 
 - API keys are stored only in the user profile (`MyDocuments\AltiumMCP\agents.json`),
   never in the repository.
+- API keys and Google OAuth tokens in that file are stored as profile data, not in
+  an encrypted credential vault. Protect access to the file and do not share it.
 - The MCP server binds to `localhost` only (loopback) by default; set `MCPBindHost`
   to expose it on the network (and set `MCPAuthToken` in that case). Cross-origin
   browser requests are rejected unless a token is configured.
 - `MCPApprovalMode=ask` confirms destructive calls in the panel before they run.
+  The default is `off`; the agent and MCP clients can modify designs. Review changes
+  and keep independent backups before using them on valuable projects.
+
+Please report security issues privately to the repository maintainers. Do not include
+API keys, tokens, proprietary design files, or unredacted logs in public issues.
 
 ## Adding an MCP tool
 
@@ -233,6 +266,14 @@ Contributions are welcome. Please keep changes small and focused:
 4. Rebuild, restart Altium, check `tools/list` over the MCP endpoint.
 
 ## Configuration
+
+PCB positions exposed by the tools are absolute board coordinates in millimetres.
+They are not adjusted for the user-defined origin shown in the PCB editor. The
+`get_board_info` result includes `OriginX_mm` and `OriginY_mm`: subtract these
+values from an absolute position to obtain editor-relative coordinates, or add
+them to an editor-relative position before passing it to a tool. Distances,
+sizes, and relative moves are unaffected by the origin. Footprint-library
+coordinates remain local to the footprint.
 
 - `App.config` — port, autostart, LLM defaults, plus the MCP security knobs:
   `MCPBindHost` (loopback by default), `MCPAuthToken`, `MCPMaxBodyBytes`,

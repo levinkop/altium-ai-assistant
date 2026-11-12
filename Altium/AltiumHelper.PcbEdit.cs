@@ -131,6 +131,14 @@ namespace AI.Assistant
             return o;
         }
 
+        // Notify the board of changes to an existing primitive, including undo and connectivity.
+        private static void ModifyPcbPrimitive(IPCB_Primitive primitive, Action edit)
+        {
+            primitive.BeginModify();
+            try { edit(); }
+            finally { primitive.EndModify(); }
+        }
+
         internal static IPCB_Net FindNet(IPCB_Board board, string netName)
         {
             if (string.IsNullOrWhiteSpace(netName)) return null;
@@ -177,7 +185,7 @@ namespace AI.Assistant
             if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
             return WithPcbEdit(board, () =>
             {
-                comp.MoveToXY(MMsToCoord(x_mm), MMsToCoord(y_mm));
+                ModifyPcbPrimitive(comp, () => comp.MoveToXY(MMsToCoord(x_mm), MMsToCoord(y_mm)));
                 try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
                 return "Moved " + designator + " to (" + x_mm + ", " + y_mm + ") mm.";
@@ -194,7 +202,7 @@ namespace AI.Assistant
             if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
             return WithPcbEdit(board, () =>
             {
-                try { comp.RotateAroundXY(comp.GetState_XLocation(), comp.GetState_YLocation(), degrees); }
+                try { ModifyPcbPrimitive(comp, () => comp.RotateAroundXY(comp.GetState_XLocation(), comp.GetState_YLocation(), degrees)); }
                 catch (Exception ex) { return "Error: rotation failed: " + ex.Message; }
                 try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }
@@ -212,7 +220,7 @@ namespace AI.Assistant
             if (comp == null) return "Error: component '" + designator + "' not found on the PCB.";
             return WithPcbEdit(board, () =>
             {
-                try { comp.FlipComponent(); }
+                try { ModifyPcbPrimitive(comp, () => comp.FlipComponent()); }
                 catch (Exception ex) { return "Error: flip failed: " + ex.Message; }
                 try { comp.Rebuild(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.ViewManager_GraphicallyInvalidatePrimitive(comp); } catch (Exception ex) { Catch.Log(ex); }

@@ -14,13 +14,9 @@ namespace AI.Assistant
     /// first (Newtonsoft.Json and any other shipped dependency) and, for Altium SDK
     /// assemblies, the Altium System directory as well.
     ///
-    /// The SDK fallback exists because the plugin is built against the unsigned AD17 SDK,
-    /// so its references to Altium.Dxp.* are weak (PublicKeyToken=null). A weak reference
-    /// only binds to the strong-named Dxp assemblies when those are ALREADY loaded in the
-    /// AppDomain (which happens early in AD18..AD23). In AD24+ the Dxp assemblies are not
-    /// loaded yet when the extension is initialized, and the CLR refuses to satisfy an
-    /// unsigned reference by probing, raising FileNotFoundException. The handler fixes
-    /// that by loading the SDK assemblies from the Altium System directory.
+    /// A build against unsigned Dxp assemblies has weak references. In installations
+    /// where the matching strong-named assemblies have not yet loaded, the handler
+    /// resolves them from the running Altium installation's System directory.
     ///
     /// The handler must be registered before Altium resolves any Altium SDK signature
     /// (e.g. the RT_ClientServerInterface.IClient parameter of PluginFactory.

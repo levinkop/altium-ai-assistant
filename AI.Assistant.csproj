@@ -34,16 +34,9 @@
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
-    <!-- Universal build: reference the fetched unsigned AD17 SDK (SDK\AD17\,
-         populated by tools/Get-AltiumSDK.ps1 from a local Altium installation).
-         Compiling against unsigned Altium.Dxp.* emits weak references. The CLR
-         fusion binder binds a weak reference to the matching strong-named assembly
-         while it is already loaded (AD18..AD23); on AD24+ it is not loaded yet, so
-         Shared\AssemblyResolver.cs (installed from the PluginFactory static ctor)
-         loads Altium.Dxp.* / Altium.SDK.* from the Altium System directory on
-         demand. So one build loads in EVERY Altium version (unsigned AD17 and
-         strong-named AD18+). A build against the strong-named SDK would only load
-         on AD18+, hence the AD17 SDK is the default target. -->
+    <!-- Select a local SDK explicitly or populate SDK\Current with Get-AltiumSDK.ps1.
+         The legacy unsigned SDK remains a fallback for existing universal builds. -->
+    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == '' and Exists('$(MSBuildThisFileDirectory)SDK\Current\Altium.SDK.Interfaces.dll')">$(MSBuildThisFileDirectory)SDK\Current</AltiumSDKPath>
     <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK\AD17</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
@@ -208,6 +201,11 @@
     </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
+  <Target Name="ValidateAltiumSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll')"
+           Text="Altium SDK references were not found in '$(AltiumSDKPath)'. Run tools\Get-AltiumSDK.ps1 or pass -p:AltiumSDKPath=&lt;SDK directory&gt;. Building requires a compatible SDK even when Altium Designer is not installed." />
+  </Target>
 
   <!-- Local deploy hook (opt-in). A plain `dotnet build` only produces bin\<Configuration>\
        and never touches ProgramData. To deploy, pass AltiumExtensionsDir, e.g.
