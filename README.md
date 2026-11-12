@@ -19,9 +19,8 @@ version-neutral).
 - **Autonomous agent** — an LLM loop (up to 40 iterations) that plans, calls tools
   and reports back. Supports OpenAI-compatible APIs and Anthropic (Ollama,
   LM Studio, llama.cpp auto-detected by base URL).
-- **MCP server** — JSON-RPC 2.0 over HTTP, speaking every protocol revision up to
-  **`2026-07-28`** (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` and
-  `2026-07-28`; the newest is offered and older clients are served unchanged).
+- **MCP server** — JSON-RPC 2.0 over HTTP, supporting the latest protocol revision
+  and older clients.
   Legacy SSE handshake on `GET /sse` plus the modern **Streamable HTTP** transport
   on `POST /mcp` (session ids, response and notifications over one stream).
   Implements `initialize`, `server/discover`, `tools/list`, `tools/call`,
@@ -34,7 +33,7 @@ version-neutral).
   `tools/call` requests can be aborted with `notifications/cancelled`
   (cancelled calls get no response, per the spec). Cross-origin browser requests
   are rejected unless `MCPAuthToken` is set (CSRF protection).
-  - **2026-07-28 additions** — stateless request envelope (protocol version +
+  - **Latest protocol features** — stateless request envelope (protocol version +
     client capabilities in request `_meta`, no `initialize` handshake), mandatory
     `resultType` on results, `ttlMs`/`cacheScope` cache hints, echoed
     `serverInfo` in result `_meta`, `Mcp-Method`/`Mcp-Name`/`MCP-Protocol-Version`
@@ -48,7 +47,7 @@ version-neutral).
 - **Destructive-action approval** — with `MCPApprovalMode=ask` every high-risk call
   (deletes, repours, ECO batches, `sdk_invoke`, DB writes, checkpoint restore) is
   confirmed in the panel before it runs; headless calls are denied. Default `off`
-  keeps the classic no-confirmation behavior. With a protocol `2026-07-28` client
+  keeps the classic no-confirmation behavior. With a client using the latest protocol revision
   that declares the `elicitation` capability the confirmation is instead issued as
   an MRTR elicitation request (`MCPApprovalElicitation=false` forces the in-panel
   broker).
