@@ -33,7 +33,6 @@ namespace AI.Assistant.Controls.ViewModels
         private readonly Func<string, Func<string, Task>, CancellationToken, Task> _commandExecutor;
         private readonly IAgentProviderSource _agentSource;
         private readonly IAgentSessionSource _sessionSource;
-        private readonly Action _openAgentSettings;
         private readonly Action _openApiKeys;
         private readonly Dispatcher _dispatcher;
 
@@ -45,6 +44,10 @@ namespace AI.Assistant.Controls.ViewModels
         private string _inputText = "";
         private string _placeholderText = Placeholders[0];
         private string _activeAgentName = "Agent";
+        private string _selectedModel;
+        private string _modelStatus = "";
+        private bool _updatingModels;
+        private int _modelsRequest;
         private bool _isRunning;
         private bool _disposed;
         private SessionViewModel _activeSession;
@@ -56,13 +59,11 @@ namespace AI.Assistant.Controls.ViewModels
             Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
             IAgentProviderSource agentSource = null,
             IAgentSessionSource sessionSource = null,
-            Action openAgentSettings = null,
             Action openApiKeys = null)
         {
             _commandExecutor = commandExecutor;
             _agentSource = agentSource;
             _sessionSource = sessionSource;
-            _openAgentSettings = openAgentSettings;
             _openApiKeys = openApiKeys;
             _dispatcher = Dispatcher.CurrentDispatcher;
 
@@ -77,8 +78,9 @@ namespace AI.Assistant.Controls.ViewModels
             CloseSessionCommand = new RelayCommand(p => CloseSession(p as SessionViewModel));
             ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
-            OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
             OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
+            RefreshModelsCommand = new RelayCommand(_ => RefreshModels());
+            SelectModelCommand = new RelayCommand(p => SelectedModel = p as string);
 
             RefreshAgentProfiles();
 
@@ -107,6 +109,26 @@ namespace AI.Assistant.Controls.ViewModels
 
         public ObservableCollection<SessionViewModel> Sessions { get; } = new ObservableCollection<SessionViewModel>();
         public ObservableCollection<object> MenuItems { get; } = new ObservableCollection<object>();
+        public ObservableCollection<string> Models { get; } = new ObservableCollection<string>();
+        public string SelectedModel
+        {
+            get => _selectedModel;
+            set
+            {
+                if (_selectedModel == value) return;
+                _selectedModel = value;
+                OnPropertyChanged();
+                if (!_updatingModels && !string.IsNullOrEmpty(value))
+                    (_agentSource as IAgentModelSource)?.SelectModel(_agentSource.ActiveAgentId, value);
+            }
+        }
+        public string ModelStatus
+        {
+            get => _modelStatus;
+            private set { _modelStatus = value; OnPropertyChanged(); }
+        }
+        public RelayCommand RefreshModelsCommand { get; private set; }
+        public RelayCommand SelectModelCommand { get; private set; }
 
         public RelayCommand SendCommand { get; }
         public RelayCommand NewSessionCommand { get; }
@@ -119,7 +141,6 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand CloseSessionCommand { get; }
         public RelayCommand ActivateSessionCommand { get; }
         public RelayCommand SelectAgentCommand { get; }
-        public RelayCommand OpenSettingsCommand { get; }
         public RelayCommand OpenApiKeysCommand { get; }
 
         public SessionViewModel ActiveSession
@@ -370,13 +391,6 @@ namespace AI.Assistant.Controls.ViewModels
             RefreshAgentProfiles();
         }
 
-        private void OpenSettings()
-        {
-            if (_openAgentSettings == null) return;
-            try { _openAgentSettings(); }
-            finally { RefreshAgentProfiles(); }
-        }
-
         private void OpenApiKeys()
         {
             if (_openApiKeys == null) return;
@@ -396,12 +410,10 @@ namespace AI.Assistant.Controls.ViewModels
                     foreach (var a in agents)
                         MenuItems.Add(new AgentMenuItem { Id = a.Id, Name = a.Name, IsActive = (a.Id == activeId) });
                 }
-                if (agents != null && agents.Count > 0 && (_openApiKeys != null || _openAgentSettings != null))
+                if (agents != null && agents.Count > 0 && _openApiKeys != null)
                     MenuItems.Add(new Separator());
                 if (_openApiKeys != null)
                     MenuItems.Add(new AgentMenuItem { Id = null, Name = "Connect API keys...", IsApiKeys = true });
-                if (_openAgentSettings != null)
-                    MenuItems.Add(new AgentMenuItem { Id = null, Name = "Settings... (local model / advanced)", IsSettings = true });
             }
 
             string name = "Agent";
@@ -415,6 +427,36 @@ namespace AI.Assistant.Controls.ViewModels
             if (name.Length > 32)
                 name = name.Substring(0, 29) + "...";
             ActiveAgentName = name;
+            RefreshModels();
+        }
+
+        private async void RefreshModels()
+        {
+            int request = ++_modelsRequest;
+            var source = _agentSource as IAgentModelSource;
+            string id = _agentSource?.ActiveAgentId;
+            _updatingModels = true;
+            Models.Clear();
+            string current = source?.ActiveModel;
+            if (!string.IsNullOrEmpty(current)) Models.Add(current);
+            SelectedModel = current;
+            _updatingModels = false;
+            if (source == null || string.IsNullOrEmpty(id)) { ModelStatus = "Connect a provider to choose a model."; return; }
+            ModelStatus = "Loading models...";
+            try
+            {
+                var models = await source.ListModelsAsync(id);
+                if (request != _modelsRequest || _disposed) return;
+                _updatingModels = true;
+                foreach (var model in models)
+                    if (!Models.Contains(model)) Models.Add(model);
+                _updatingModels = false;
+                ModelStatus = models.Count == 0 ? "No models returned. Click refresh to retry." : "Choose a model; click refresh to update the list.";
+            }
+            catch (Exception ex)
+            {
+                if (request == _modelsRequest && !_disposed) ModelStatus = "Could not load models: " + ex.Message;
+            }
         }
 
         // ----- Destructive-action approval ------------------------------------------

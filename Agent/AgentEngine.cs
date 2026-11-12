@@ -11,7 +11,7 @@ namespace AI.Assistant
 {
     public static class AgentEngine
     {
-        private const int MaxIterations = 40;
+        private const int MaxIterations = 100;
         private const int MaxToolResultChars = 4000;
         private const string ConciseAnswersFileName = "concise_answers.md";
         private const long SummaryThresholdBytes = 48000;
@@ -194,6 +194,7 @@ namespace AI.Assistant
                 "- ARGUMENTS: pass exactly the argument names described for each tool and use the example call in its description as a template. Do not rename arguments, do not guess argument names, and never pass values the tool schema does not define.\n" +
                 "- STOPPING: if the request cannot be fulfilled with the available tools (no open project, no open document, no matching library), say so plainly in one short sentence and stop. Do NOT keep calling tools or exploring the SDK.\n" +
                 "- SAVING: to save the current document use save_document. To save it into the project folder pass fullPath (use get_project_documents / get_current_document_name to learn the project folder first). If no document is open, say so and stop.\n" +
+                "- If document creation or saving fails, stop modifying that document and report that it is unsaved. Never describe an in-memory board as a saved or created file.\n" +
                 "- The low-level sdk_invoke tool is NOT available to you. Use only the listed dedicated tools.\n" +
                 "- Use the create_* tools (create_project, create_schematic_sheet, create_pcb_document, create_pcb_library, save_document) to actually create objects. Never rely on run_command with dialogs for creation, and never claim success unless a tool returned 'Created'/'Placed'.\n" +
                 "- To show/find/highlight a component on the PCB board, use show_pcb_component with its designator (it selects the component and zooms to it on the board).\n" +
@@ -266,7 +267,7 @@ namespace AI.Assistant
             public ToolResult Result;
         }
 
-        public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct)
+        public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct, string sessionId = null)
         {
             var profile = App.Agents?.Active;
             if (profile == null)
@@ -304,10 +305,13 @@ namespace AI.Assistant
                 : prompt + "\n(Reply briefly.)";
             messages.Add(new ChatMessage { Role = "user", Content = userPrompt });
 
-            var client = new LLMClient();
+            var client = new LLMClient(sessionId);
             List<AgentProfile> profiles = App.Agents?.GetProfiles() ?? new List<AgentProfile>();
             // Try the active profile first; the rest are fallbacks for transient errors.
             string activeId = App.Agents?.ActiveAgentId;
+            // Local servers must be selected explicitly, not contacted as automatic fallbacks.
+            profiles.RemoveAll(p => p.Id != activeId &&
+                (string.Equals(p.Type, "local", StringComparison.OrdinalIgnoreCase) || AgentProfile.IsLocalUrl(p.Base)));
             if (!string.IsNullOrEmpty(activeId))
             {
                 int ai = profiles.FindIndex(p => p.Id == activeId);
@@ -476,7 +480,20 @@ namespace AI.Assistant
                     toolCalls += msg.ToolCalls.Count;
                 }
 
-                await output(AgentOutput.Error + "Agent stopped: too many tool iterations. The task was not completed; ask a more specific question or restate it.");
+                messages.Add(new ChatMessage { Role = "user", Content = "The tool iteration limit has been reached. Do not call any more tools. Briefly report what was completed, what remains, and any errors, without claiming unfinished work succeeded." });
+                LLMChatResult finalResult = null;
+                foreach (var p in profiles)
+                {
+                    finalResult = await client.ChatStreamAsync(p, messages, null, ct, null);
+                    if (finalResult != null && finalResult.Error == null) break;
+                }
+                if (finalResult?.Error == null && !string.IsNullOrWhiteSpace(finalResult?.Message?.Content))
+                {
+                    messages.Add(finalResult.Message);
+                    await output(AgentOutput.Answer + finalResult.Message.Content);
+                }
+                else
+                    await output(AgentOutput.Error + "The agent reached the tool iteration limit before completing the task. Review the steps above for completed work and errors.");
             }
             catch (OperationCanceledException)
             {

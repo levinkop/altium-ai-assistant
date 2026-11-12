@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,7 @@ namespace AI.Assistant
     {
         public string ClientId { get; set; }
         public string ClientSecret { get; set; }
+        public string ProjectId { get; set; }
         public string AccessToken { get; set; }
         public string RefreshToken { get; set; }
         /// <summary>UTC expiry of <see cref="AccessToken"/>.</summary>
@@ -31,7 +33,7 @@ namespace AI.Assistant
     {
         private const string AuthEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
         private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
-        private const string Scope = "https://www.googleapis.com/auth/generative-language openid email";
+        private const string Scope = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/generative-language.retriever";
 
         /// <summary>Loopback redirect path used by the sign-in flow.</summary>
         public const string RedirectPath = "http://localhost";
@@ -40,7 +42,7 @@ namespace AI.Assistant
 
         /// <summary>Builds the Google consent URL. The redirect URI must be registered in the
         /// OAuth client's authorized redirect URIs (e.g. http://localhost:PORT/).</summary>
-        public static string BuildAuthUrl(string clientId, string redirectUri, string state)
+        public static string BuildAuthUrl(string clientId, string redirectUri, string state, string codeChallenge)
         {
             return AuthEndpoint +
                 "?client_id=" + Uri.EscapeDataString(clientId) +
@@ -49,8 +51,26 @@ namespace AI.Assistant
                 "&scope=" + Uri.EscapeDataString(Scope) +
                 "&access_type=offline" +
                 "&prompt=consent" +
+                "&code_challenge=" + Uri.EscapeDataString(codeChallenge) +
+                "&code_challenge_method=S256" +
                 "&state=" + Uri.EscapeDataString(state);
         }
+
+        /// <summary>Creates a random URL-safe value for OAuth state or PKCE.</summary>
+        public static string CreateRandomValue()
+        {
+            var bytes = new byte[32];
+            using (var random = RandomNumberGenerator.Create()) random.GetBytes(bytes);
+            return Base64Url(bytes);
+        }
+
+        /// <summary>Returns the S256 PKCE challenge for a verifier.</summary>
+        public static string CreateChallenge(string verifier)
+        {
+            using (var sha = SHA256.Create()) return Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
+        }
+
+        private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
         /// <summary>
         /// Starts an <see cref="HttpListener"/> on the given loopback prefix and waits for the
@@ -63,6 +83,7 @@ namespace AI.Assistant
             var listener = new HttpListener();
             listener.Prefixes.Add(prefix);
             listener.Start();
+            using (ct.Register(() => { try { listener.Stop(); } catch { } }))
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -79,6 +100,11 @@ namespace AI.Assistant
                         string state = qs["state"];
                         string error = qs["error"];
 
+                        if (state != expectedState)
+                        {
+                            ctx.Response.StatusCode = 400;
+                            continue;
+                        }
                         if (!string.IsNullOrEmpty(error))
                         {
                             WriteHtml(ctx.Response, "<html><body style='font-family:Segoe UI;padding:24px;'><h2>Authorization failed</h2><p>Google returned: " +
@@ -106,11 +132,11 @@ namespace AI.Assistant
                 try { listener.Stop(); } catch (Exception ex) { Catch.Log("GoogleOAuth.Stop", ex); }
                 try { listener.Close(); } catch (Exception ex) { Catch.Log("GoogleOAuth.CloseListener", ex); }
             }
-            throw new OperationCanceledException("Google sign-in was cancelled.");
+            throw new OperationCanceledException("Google sign-in was cancelled.", ct);
         }
 
         /// <summary>Exchanges the authorization code for access + refresh tokens.</summary>
-        public static async Task<GoogleOAuthTokens> ExchangeCodeAsync(string code, string clientId, string clientSecret, string redirectUri, CancellationToken ct)
+        public static async Task<GoogleOAuthTokens> ExchangeCodeAsync(string code, string clientId, string clientSecret, string redirectUri, string verifier, CancellationToken ct)
         {
             var tokens = await TokenRequestAsync(new Dictionary<string, string>
             {
@@ -118,6 +144,7 @@ namespace AI.Assistant
                 ["client_id"] = clientId,
                 ["client_secret"] = clientSecret,
                 ["redirect_uri"] = redirectUri,
+                ["code_verifier"] = verifier,
                 ["grant_type"] = "authorization_code"
             }, ct).ConfigureAwait(false);
             tokens.ClientId = clientId;

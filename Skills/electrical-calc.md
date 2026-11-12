@@ -13,7 +13,8 @@ The user asks "compute", "how big", "what value", "does this drop too much" for 
 - Worked example: 1 oz (35 um) trace, 1 mm wide, 100 mm long:
   A = 35e-6 * 1e-3 = 3.5e-8 m^2; R = 1.68e-8 * 0.1 / 3.5e-8 = 0.048 ohm.
   At 1 A: drop = 48 mV. At 3 A: 144 mV. Good enough for most signals; for power use wider/plane.
-- Rule of thumb: 1 oz copper sheet is ~0.5 mOhm per square. A 1 mm wide 0.5 mm long segment = 1.5 "squares" worth only if narrow; long thin traces add up - compute for long runs.
+- Rule of thumb: 1 oz copper sheet is ~0.5 mOhm per square. Squares = length/width;
+  a 1 mm wide, 0.5 mm long segment is 0.5 squares (about 0.25 mOhm at 20 C).
 
 ## RC and filtering
 - RC low-pass cutoff: f = 1 / (2 * pi * R * C).

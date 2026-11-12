@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
@@ -30,31 +30,11 @@ namespace AI.Assistant
         private TextBox _keyBox;
         private TextBlock _configPathLabel;
         private bool _loading;
+        private int _modelRequest;
+        private Button _refreshModelsButton;
+        private TextBlock _modelStatus;
 
-        private static readonly string[] OpenCodeModels =
-        {
-            "big-pickle",
-            "kimi-k2.7-code",
-            "kimi-k2.6",
-            "kimi-k2.5",
-            "kimi-k3",
-            "deepseek-v4-flash",
-            "deepseek-v4-pro",
-            "minimax-m3",
-            "minimax-m2.7",
-            "glm-5.2",
-            "glm-5.1",
-            "grok-4.5",
-            "grok-build-0.1",
-            "mimo-v2.5-free",
-            "laguna-s-2.1-free",
-            "ling-3.0-flash-free",
-            "north-mini-code-free",
-            "nemotron-3-ultra-free",
-            "deepseek-v4-flash-free"
-        };
-
-        public static void Open()
+public static void Open()
         {
             var dialog = new AgentSettingsForm();
             try
@@ -85,7 +65,7 @@ namespace AI.Assistant
             Width = 560;
             SizeToContent = SizeToContent.Height;
             Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
-            FontFamily = new FontFamily("Consolas");
+            FontFamily = new FontFamily("Segoe UI");
             FontSize = 12;
             Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
 
@@ -109,10 +89,13 @@ namespace AI.Assistant
                     _modelBox = (ComboBox)root.FindName("_modelBox");
                     _keyBox = (TextBox)root.FindName("_keyBox");
                     _configPathLabel = (TextBlock)root.FindName("_configPathLabel");
+                    _refreshModelsButton = (Button)root.FindName("_refreshModelsButton");
+                    _modelStatus = (TextBlock)root.FindName("_modelStatus");
+                    _refreshModelsButton.Click += (s, e) => RefreshModels();
 
                     _agentList.SelectionChanged += (s, e) => LoadSelected();
                     _typeBox.SelectionChanged += (s, e) => OnTypeChanged();
-                    _apiKeysButton.Click += (s, e) => ApiKeysForm.Open();
+                    _apiKeysButton.Click += (s, e) => { if (ApiKeysForm.ShowDialogForKeys()) { _profiles.Clear(); _profiles.AddRange(App.Agents.GetProfiles()); LoadList(); } };
                     _deleteButton.Click += (s, e) => DeleteAgent();
                     _saveButton.Click += (s, e) => Save();
                 }
@@ -122,8 +105,6 @@ namespace AI.Assistant
             _typeBox.Items.Add("Anthropic (Claude)");
             _typeBox.Items.Add("Local (Ollama/LM Studio)");
             _typeBox.Items.Add("OpenCode (Zen/Go)");
-            foreach (var m in OpenCodeModels)
-                _modelBox.Items.Add(m);
             _configPathLabel.Text = "Config: " + App.Agents.ConfigPath +
                 "\nNote: API keys are stored in this file as plain text.";
         }
@@ -143,7 +124,7 @@ namespace AI.Assistant
         private void LoadSelected()
         {
             int idx = _agentList.SelectedIndex;
-            if (idx < 0 || idx >= _profiles.Count) return;
+            if (idx < 0 || idx >= _profiles.Count) { _modelRequest++; return; }
             var p = _profiles[idx];
             _loading = true;
             _nameBox.Text = p.Name;
@@ -152,6 +133,35 @@ namespace AI.Assistant
             _modelBox.Text = p.Model;
             _keyBox.Text = p.Key;
             _loading = false;
+            RefreshModels();
+        }
+
+        private async void RefreshModels()
+        {
+            int idx = _agentList.SelectedIndex;
+            if (idx < 0 || idx >= _profiles.Count) return;
+            int request = ++_modelRequest;
+            var original = _profiles[idx];
+            var profile = new AgentProfile { Id = original.Id, Type = TypeName(_typeBox.SelectedIndex), Base = _baseBox.Text.Trim(), Key = _keyBox.Text.Trim(),
+                OAuthClientId = original.OAuthClientId, OAuthClientSecret = original.OAuthClientSecret, OAuthAccessToken = original.OAuthAccessToken,
+                OAuthRefreshToken = original.OAuthRefreshToken, OAuthAccessTokenExpiry = original.OAuthAccessTokenExpiry, OAuthProjectId = original.OAuthProjectId };
+            string selected = _modelBox.Text;
+            _modelBox.Items.Clear();
+            _modelBox.Text = selected;
+            _modelStatus.Text = "Loading models...";
+            try
+            {
+                var models = await LLMClient.ListModelsAsync(profile);
+                if (request != _modelRequest) return;
+                selected = _modelBox.Text;
+                foreach (var model in models) _modelBox.Items.Add(model);
+                _modelBox.Text = selected;
+                _modelStatus.Text = models.Count == 0 ? "No models returned by the provider." : models.Count + " models available.";
+            }
+            catch (Exception ex)
+            {
+                if (request == _modelRequest) _modelStatus.Text = "Could not load models: " + ex.Message;
+            }
         }
 
         private static bool IsOpenCode(AgentProfile p)

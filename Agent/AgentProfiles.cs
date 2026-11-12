@@ -22,6 +22,8 @@ namespace AI.Assistant
         public string OAuthClientId { get; set; }
         /// <summary>Google OAuth Client Secret (Desktop app) used for "Sign in with Google".</summary>
         public string OAuthClientSecret { get; set; }
+        /// <summary>Google Cloud project used for OAuth quota and billing.</summary>
+        public string OAuthProjectId { get; set; }
         /// <summary>Google OAuth access token (cached; refreshed via <see cref="OAuthRefreshToken"/>).</summary>
         public string OAuthAccessToken { get; set; }
         /// <summary>Google OAuth refresh token, kept so the user signs in only once.</summary>
@@ -63,25 +65,25 @@ namespace AI.Assistant
         {
             new KnownProvider
             {
-                Id = "opencode-zen", Name = "OpenCode Zen (big-pickle)", Type = "openai",
+                Id = "opencode-zen", Name = "OpenCode Zen", Type = "openai",
                 Base = "https://opencode.ai/zen/v1", Model = "big-pickle", RequiresKey = true,
                 KeyHint = "Get a key at https://opencode.ai/auth"
             },
             new KnownProvider
             {
-                Id = "opencode-go", Name = "OpenCode Go (deepseek-v4-flash)", Type = "openai",
+                Id = "opencode-go", Name = "OpenCode Go", Type = "openai",
                 Base = "https://opencode.ai/zen/go/v1", Model = "deepseek-v4-flash", RequiresKey = true,
                 KeyHint = "Get a key at https://opencode.ai/auth"
             },
             new KnownProvider
             {
-                Id = "openai", Name = "OpenAI (gpt-4o-mini)", Type = "openai",
+                Id = "openai", Name = "OpenAI", Type = "openai",
                 Base = "https://api.openai.com/v1", Model = "gpt-4o-mini", RequiresKey = true,
                 KeyHint = "Get a key at https://platform.openai.com/api-keys"
             },
             new KnownProvider
             {
-                Id = "claude", Name = "Anthropic Claude (Sonnet)", Type = "anthropic",
+                Id = "claude", Name = "Anthropic", Type = "anthropic",
                 Base = "https://api.anthropic.com", Model = "claude-sonnet-4-20250514", RequiresKey = true,
                 KeyHint = "Get a key at https://console.anthropic.com"
             },
@@ -93,13 +95,7 @@ namespace AI.Assistant
             },
             new KnownProvider
             {
-                Id = "google", Name = "Google Gemini", Type = "openai",
-                Base = "https://generativelanguage.googleapis.com/v1beta/openai", Model = "gemini-2.0-flash", RequiresKey = true,
-                KeyHint = "Get a key at https://aistudio.google.com/apikey"
-            },
-            new KnownProvider
-            {
-                Id = "groq", Name = "Groq (Llama 3.3 70B)", Type = "openai",
+                Id = "groq", Name = "Groq", Type = "openai",
                 Base = "https://api.groq.com/openai/v1", Model = "llama-3.3-70b-versatile", RequiresKey = true,
                 KeyHint = "Get a key at https://console.groq.com/keys"
             },
@@ -111,25 +107,25 @@ namespace AI.Assistant
             },
             new KnownProvider
             {
-                Id = "together", Name = "Together AI (Llama 3.3 70B)", Type = "openai",
+                Id = "together", Name = "Together AI", Type = "openai",
                 Base = "https://api.together.xyz/v1", Model = "meta-llama/Llama-3.3-70B-Instruct-Turbo", RequiresKey = true,
                 KeyHint = "Get a key at https://api.together.ai/settings/api-keys"
             },
             new KnownProvider
             {
-                Id = "ollama", Name = "Ollama (local)", Type = "local",
+                Id = "ollama", Name = "Ollama", Type = "local",
                 Base = "http://localhost:11434/v1", Model = "llama3.2", RequiresKey = false,
                 KeyHint = "No API key required"
             },
             new KnownProvider
             {
-                Id = "lmstudio", Name = "LM Studio (local)", Type = "local",
+                Id = "lmstudio", Name = "LM Studio", Type = "local",
                 Base = "http://localhost:1234/v1", Model = "default", RequiresKey = false,
                 KeyHint = "No API key required"
             },
             new KnownProvider
             {
-                Id = "llama-cpp", Name = "llama.cpp (local)", Type = "local",
+                Id = "llama-cpp", Name = "llama.cpp", Type = "local",
                 Base = "http://localhost:8080/v1", Model = "qwen2.5-coder", RequiresKey = false,
                 KeyHint = "No API key required"
             }
@@ -146,7 +142,7 @@ namespace AI.Assistant
         public SemaphoreSlim RunLock { get; } = new SemaphoreSlim(1, 1);
     }
 
-    public sealed class AgentManager : IAgentProviderSource, IAgentSessionSource
+    public sealed class AgentManager : IAgentProviderSource, IAgentSessionSource, IAgentModelSource
     {
         private readonly List<AgentProfile> _profiles = new List<AgentProfile>();
         private readonly List<AgentConversation> _conversations = new List<AgentConversation>();
@@ -187,6 +183,28 @@ namespace AI.Assistant
         public string ActiveAgentId => Active?.Id;
         public string ActiveAgentName => Active?.Name ?? "";
 
+        public string ActiveModel => Active?.Model ?? "";
+
+        public Task<List<string>> ListModelsAsync(string agentId)
+        {
+            AgentProfile profile;
+            lock (_profilesLock) profile = _profiles.FirstOrDefault(p => p.Id == agentId);
+            if (profile == null) throw new InvalidOperationException("Provider is no longer connected.");
+            return LLMClient.ListModelsAsync(profile);
+        }
+
+        public void SelectModel(string agentId, string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return;
+            lock (_profilesLock)
+            {
+                var profile = _profiles.FirstOrDefault(p => p.Id == agentId);
+                if (profile == null) return;
+                profile.Model = model;
+                Persist();
+            }
+        }
+
         public IList<AgentProfileInfo> Agents
         {
             get
@@ -223,7 +241,8 @@ namespace AI.Assistant
 
         /// <summary>
         /// Rebuilds the profiles from the known-provider catalog using the given API keys.
-        /// A provider is connected only when its key is non-empty (remote) or always (local),
+        /// A provider is connected only when explicitly included in the supplied dictionaries
+        /// and its key is non-empty (remote) or it needs no key (local),
         /// or when it carries OAuth tokens (<paramref name="oauth"/>). Custom profiles that are
         /// not part of the catalog are preserved. Keys/tokens are persisted to agents.json and
         /// used for all subsequent LLM requests.
@@ -233,10 +252,15 @@ namespace AI.Assistant
             lock (_profilesLock)
             {
                 var catalogIds = new HashSet<string>(KnownProviders.All.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
+                var previous = _profiles.Where(p => catalogIds.Contains(p.Id)).GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                 _profiles.RemoveAll(p => catalogIds.Contains(p.Id));
 
                 foreach (var p in KnownProviders.All)
                 {
+                    if ((keys == null || !keys.ContainsKey(p.Id)) &&
+                        (oauth == null || !oauth.ContainsKey(p.Id)))
+                        continue;
                     string key = keys != null && keys.TryGetValue(p.Id, out string k)
                         ? (k ?? "").Trim()
                         : "";
@@ -246,19 +270,17 @@ namespace AI.Assistant
                     bool hasOAuth = tok != null && !string.IsNullOrEmpty(tok.RefreshToken);
                     if (p.RequiresKey && string.IsNullOrEmpty(key) && !hasOAuth)
                         continue;
-                    var profile = new AgentProfile
-                    {
-                        Id = p.Id,
-                        Name = p.Name,
-                        Type = p.Type,
-                        Base = p.Base,
-                        Model = p.Model,
-                        Key = key
-                    };
+                    AgentProfile profile;
+                    if (!previous.TryGetValue(p.Id, out profile))
+                        profile = new AgentProfile { Id = p.Id, Name = p.Name, Type = p.Type, Base = p.Base, Model = p.Model };
+                    profile.Key = key;
+                    profile.OAuthClientId = profile.OAuthClientSecret = profile.OAuthAccessToken = profile.OAuthRefreshToken = null;
+                    profile.OAuthProjectId = null;
                     if (hasOAuth)
                     {
                         profile.OAuthClientId = tok.ClientId;
                         profile.OAuthClientSecret = tok.ClientSecret;
+                        profile.OAuthProjectId = tok.ProjectId;
                         profile.OAuthAccessToken = tok.AccessToken;
                         profile.OAuthRefreshToken = tok.RefreshToken;
                         profile.OAuthAccessTokenExpiry = tok.ExpiresUtc;
@@ -318,7 +340,9 @@ namespace AI.Assistant
             await conv.RunLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                await AgentEngine.RunAsync(conv.Messages, prompt, output, ct);
+                AgentStatus.Begin();
+                try { await AgentEngine.RunAsync(conv.Messages, prompt, output, ct, conv.Id); }
+                finally { AgentStatus.End(); }
             }
             finally
             {

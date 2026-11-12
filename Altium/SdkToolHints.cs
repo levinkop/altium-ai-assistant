@@ -13,7 +13,7 @@ namespace AI.Assistant
             h["SchListComponents"] = "Schematic components on a sheet: designator, comment, lib reference, footprint, position (mm), pin count. mask filters designator/comment. Example: {\"mask\": \"STM32\", \"sheet\": \"Power.SchDoc\"} or {\"mask\": \"\"} for all.";
             h["SchGetComponent"] = "Full schematic component details: parameters, pins (designator/name/position), models. Example: {\"designator\": \"U1\"} or {\"designator\": \"U1\", \"sheet\": \"Main.SchDoc\"}.";
             h["SchListNets"] = "Net names on a sheet from net labels, power objects and ports (use project_compile for true connectivity). Example: {\"sheet\": \"Main.SchDoc\"} or {} for the focused sheet.";
-            h["SchListWires"] = "Wires on a sheet: vertex count, start point (mm), unique id. Example: {\"sheet\": \"Main.SchDoc\"} or {} for the focused sheet.";
+            h["SchListWires"] = "Wires on a sheet: ordered Vertices (absolute X_mm/Y_mm), start/end positions, vertex count and UniqueId. Optional uniqueId filters to one wire. Check every vertex after edits; an error means geometry readback is incomplete. Geometry alone does not prove electrical connectivity. Example: {\"sheet\": \"Main.SchDoc\"} or {} for the focused sheet.";
             h["SchFindText"] = "Search schematic text objects (labels/net labels/ports/power/designators) by substring. Example: {\"query\": \"VCC\", \"sheet\": \"Main.SchDoc\"}.";
 
             // ---- Schematic edit ----
@@ -112,7 +112,7 @@ namespace AI.Assistant
             h["RouteNet"] = "Route a net along waypoints (mm): [[x,y],...] or [[x,y,\"Layer\"],...] with automatic vias on layer changes. Example: {\"netName\": \"CLK\", \"waypoints\": \"[[10,10],[30,10],[30,25]]\", \"width_mm\": 0.25}.";
             h["RouteFanout"] = "Fan out SMD pads of a component: short escape track + via per pad (away from the body). Example: {\"designator\": \"U1\", \"escape_mm\": 2.5, \"viaSize_mm\": 0.8, \"viaHole_mm\": 0.4}.";
             h["PcbLengthReport"] = "Net length report: routed mm, segments, vias, unrouted connections. Example: {\"netName\": \"CLK\"}.";
-            h["RouteDiffPair"] = "Route a differential pair along shared waypoints, offset by gap_mm. pairName from pcb_list_diff_pairs. Example: {\"pairName\": \"USB_Diff\", \"waypoints\": \"[[10,10],[40,10]]\", \"width_mm\": 0.2, \"gap_mm\": 0.2}.";
+            h["RouteDiffPair"] = "Create a straight differential pair section on Top: exactly two centerline points, edge-to-edge gap_mm (center spacing = width_mm + gap_mm). No obstacle avoidance, pad snapping or bend support; verify pad escapes, lengths and DRC separately. pairName from pcb_list_diff_pairs. Example: {\"pairName\": \"USB_Diff\", \"waypoints\": \"[[10,10],[40,10]]\", \"width_mm\": 0.2, \"gap_mm\": 0.2}.";
             h["RouteCleanup"] = "Remove zero-length and duplicate (stacked) tracks; optional net filter. Example: {\"net\": \"GND\"} or {} for the whole board.";
 
             // ---- Agent ----
@@ -148,7 +148,7 @@ namespace AI.Assistant
             h["PcbCaptureScreenshot"] = "Capture the Altium Designer main window as a PNG and return the file path. viewType 'pcb' (default) or 'sch' focuses that document first; zoomTo = JSON array of designators (PCB only) selects and zooms to them before capture. Example: {\"viewType\": \"pcb\", \"zoomTo\": \"[\\\"U12\\\",\\\"R42\\\"]\"} or {\"viewType\": \"pcb\"}.";
 
             // ---- End-to-end design workflow ----
-            h["PcbSetBoardOutline"] = "Set the PCB board outline to a rectangle (width_mm x height_mm, optionally centered at center_x_mm/center_y_mm) or a custom polygon (points = JSON array of [x,y] mm, 3+ vertices). Rebuilds the board shape. Example: {\"width_mm\": 60, \"height_mm\": 40} or {\"points\": \"[[0,0],[60,0],[60,40],[0,40]]\"}.";
+            h["PcbSetBoardOutline"] = "Set the PCB board outline to a rectangle (width_mm x height_mm, by default with lower-left at the board origin; optional center_x_mm/center_y_mm are absolute coordinates) or a custom polygon (points = JSON array of [x,y] mm, 3+ vertices). Rebuilds the board shape. Example: {\"width_mm\": 60, \"height_mm\": 40} or {\"points\": \"[[0,0],[60,0],[60,40],[0,40]]\"}.";
             h["PcbGetOutlineVertices"] = "Current board outline vertices in mm (x/y per vertex) - verify after pcb_set_board_outline. No arguments.";
             h["PcbCreateNet"] = "Create a new net on the PCB by name (for pours/test points when the net does not exist). Fails if it already exists. Example: {\"netName\": \"SHIELD\"}.";
             h["PcbAddText"] = "Add silkscreen/overlay text on the PCB: text, x_mm, y_mm, height_mm (TTF, default 1.5), layer (default 'Top Overlay'), rotation (0/90/180/270). Example: {\"text\": \"REV A\", \"x_mm\": 30, \"y_mm\": 20, \"height_mm\": 2}.";

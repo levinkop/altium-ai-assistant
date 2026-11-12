@@ -2,7 +2,7 @@
 
 description: End-to-end pipeline from a datasheet PDF to a placed schematic component with a generated footprint.
 
-requires: library-audit, footprint-from-datasheet
+requires: library-audit, footprint-from-datasheet, edit-verify-loop
 
 ## When to use
 The user asks to add a real part (IC, connector, module) to the design from a datasheet URL or local PDF.
@@ -19,21 +19,27 @@ The user asks to add a real part (IC, connector, module) to the design from a da
    Learn the real library name/path first: `get_open_library_info` (the open library) or
    `get_project_documents`. Ask the user for the target .SchLib if unknown (or create one: `create_sch_library`).
    If a placeholder symbol already exists, upgrade it with `sch_lib_apply_pin_data(libraryPath, name, pins, ...)`.
-4. Generate the footprint: `pcb_lib_generate_footprint(libraryPath, name, package, params)`.
+4. Generate the footprint: `pcb_lib_generate_footprint(libraryPath, footprintName, package, paramsJson)`.
    Take package + pitch + span from the datasheet's package drawing (e.g. TSSOP-20, pitch 0.65, span 6.4).
    Verify against the datasheet mechanical table before saving.
 5. Link them: place the symbol on a sheet (`sch_place_component`) and set the footprint via
-   `sch_set_parameter(designator, "Footprint", "<generated name>")` when there is no model link yet.
-6. Wire the essentials from the "Typical Application" circuit: decoupling capacitors
+   `sch_set_footprint(designator, footprintName, libraryPath, sheet)` when there is no model link yet.
+   A text parameter named Footprint does not create a PCB model. Verify `Models` from
+   `sch_get_component` and resolve the model in the intended PcbLib before ECO transfer.
+6. Follow the schematic placement and connectivity procedure in `edit-verify-loop`.
+   Wire the essentials from the "Typical Application" circuit: decoupling capacitors
    (`sch_place_component` + `sch_add_power_port` for rails), pull-ups, crystal/RC if present.
-7. Verify: `sch_get_component(designator)` — pins and parameters are as intended.
+7. Verify: `sch_get_component(designator)` — pins and parameters are as intended;
+   compile and inspect nets and pin membership to confirm the intended connections.
 
 ## Fast path
 For a well-formed datasheet with a standard package, prefer the one-call tool:
 `create_symbol_from_datasheet(url_or_path, symbolName, schLibrary, designator, comment,
 pcbLibrary, footprintName, package)` — parses the pins, adds the symbol and generates+links
-the footprint in one step. Still verify the pin table afterwards with `sch_lib_list_symbols`
-/ opening the library.
+the footprint in one step. Treat the result as a draft: verify every pin using
+`sch_lib_get_symbol`, the original PDF pinout/package view, and the footprint editor.
+`sch_lib_list_symbols` lists names; it cannot verify pin numbers or electrical types.
+Text extraction cannot reliably interpret scanned pages, merged cells or package variants.
 
 ## Rules
 - Ask before writing into an existing user library; never modify vendor libraries silently.

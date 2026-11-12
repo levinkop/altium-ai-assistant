@@ -12,14 +12,16 @@ The board has high-speed interfaces (USB 2.0+, Ethernet, DDR, PCIe, HDMI, RF), o
 2. Stackup (`pcb_get_stackup`): a controlled-impedance stackup needs a solid reference plane next to the signal layer. For 4 layers use SIG/GND/PWR/SIG (2 signal layers referenced to planes). Note: impedance depends on dielectric thickness - report the target and recommend the fab's impedance-controlled stackup (they fine-tune the dielectric).
 3. Rules (rules-setup + `pcb_rule_create_clearance`/`pcb_rule_create_width`): set explicit width/clearance rules for the high-speed net classes.
 4. Routing (`route-board`): route critical nets first, shortest and direct, over an unbroken reference plane. No vias unless needed; if vias are required keep the reference plane continuous around them.
-5. Differential pairs: use `pcb_list_diff_pairs` to check pairs exist and `route_diff_pair` to route them with constant gap. Keep the pair symmetric (no single-sided lengths, no crossing).
+5. Differential pairs: use `pcb_list_diff_pairs` to check pairs exist. Follow `route-board`:
+   `route_diff_pair` supports a straight Top-layer section only; bends and pad escapes
+   require independently verified routes. Never claim constant gap through arbitrary bends.
 6. Length matching: `pcb_net_length_target(net, target_mm, tolerance_mm)` for the desired length (from the datasheet: e.g. DDR byte-lane matching, USB D+/D- equal length). Report each net's length and delta; add accordion (meander) via extra waypoints when a net is too short.
 7. Return path check: the reference plane under each critical trace must be solid (no slot/split crossing). Check pours and note any split planes.
 8. Verify: `pcb_run_drc` (clearance/shorts), `pcb_length_report`/`pcb_net_length_target` for matching, and state that final SI validation needs a simulation/solver (Altium Signal Integrity or a field solver) - the CAD checks are necessary but not sufficient.
 
 ## Common numbers (verify against the controller datasheet)
 - USB 2.0: 90 ohm differential (D+/D-), equal length (<~0.5 mm delta), 22 ohm series resistors.
-- USB 3.x / PCIe: 85 ohm differential.
+- USB 3.x: commonly 90 ohm differential; PCIe: commonly 85 ohm differential.
 - Ethernet 100BASE-TX / 1000BASE-T: 100 ohm differential.
 - DDR3/DDR4: 50 ohm single-ended; data/address/command groups matched within ~+/-20-50 mil (per the controller's requirements).
 

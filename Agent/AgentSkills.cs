@@ -124,11 +124,15 @@ namespace AI.Assistant
                         else if (info.Description == null && t.StartsWith("description:", StringComparison.OrdinalIgnoreCase))
                             info.Description = t.Substring(12).Trim();
                         else if (t.StartsWith("topics:", StringComparison.OrdinalIgnoreCase))
+                        {
                             foreach (string p in t.Substring(7).Split(',', ';'))
                                 if (!string.IsNullOrWhiteSpace(p)) info.Topics.Add(p.Trim());
+                        }
                         else if (t.StartsWith("requires:", StringComparison.OrdinalIgnoreCase))
+                        {
                             foreach (string q in t.Substring(9).Split(',', ';'))
                                 if (!string.IsNullOrWhiteSpace(q)) info.Requires.Add(q.Trim());
+                        }
                         if (info.Title != null && info.Description != null && info.Topics.Count > 0 && info.Requires.Count > 0) break;
                     }
                     if (info.Title == null) info.Title = info.Id;

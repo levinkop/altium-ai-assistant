@@ -83,7 +83,10 @@ namespace AI.Assistant
             ["PcbCheckOrientation"] = 12000,
             ["PcbGetLayerVisibility"] = 12000,
             ["PcbRulesExport"] = 16000,
-            ["PcbGetLayerStack"] = 8000
+            ["PcbGetLayerStack"] = 8000,
+            ["SchListWires"] = 20000,
+            ["SchGetComponent"] = 16000,
+            ["SchLibGetSymbol"] = 16000
         };
 
         /// <summary>
@@ -400,6 +403,7 @@ namespace AI.Assistant
 
         private static string ToSnake(string name)
         {
+            if (name == "SchAddNoERC") return "sch_add_no_erc";
             var sb = new StringBuilder(name.Length + 4);
             for (int i = 0; i < name.Length; i++)
             {

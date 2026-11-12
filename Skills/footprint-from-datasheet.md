@@ -12,14 +12,19 @@ The user needs a footprint for a package not in the IPC-7351 catalog (pcb_lib_ge
 2. Extract the exact numbers from the datasheet table: pitch, body width/length, pad width/length (or "recommended land pattern" figure), pin 1 location, lead span, thermal pad size.
 3. Choose the target library: `get_open_library_info` (open PcbLib) or `create_pcb_library` / ask the user for the .PcbLib path.
 4. Compute pad positions from the land-pattern grid:
-   - dual row: rows at +/-(span/2) from center; columns at k * pitch; pad 1 bottom-left (per datasheet), numbering counter-clockwise for most ICs.
-   - thermal pad: centered rectangle below the body, sized per the datasheet land pattern (typically the pad, or slightly smaller than the exposed pad, e.g. exposed 3.2x3.2 -> pad 3.0x3.0 or the datasheet's value).
+   - dual row: rows at +/-(land-row span/2) from center; columns at k * pitch.
+     Identify whether the drawing is a top or bottom view before assigning pin 1 and
+     numbering; never assume a corner or reuse lead span as land-row span.
+   - thermal pad: use the manufacturer's recommended copper and paste pattern;
+     exposed-pad body dimensions alone do not specify the copper land or paste apertures.
 5. Create the pads: `pcb_lib_add_pads(libraryPath, footprintName, pads)` with pads JSON
    `[{"name":"1","x":..,"y":..,"size_x":..,"size_y":..,"hole":0,"shape":"rect|round","layer":"top|multilayer"}]`.
    - SMD pads: layer "top" (or "bottom" for bottom-side parts), hole 0.
    - Through-hole: layer "multilayer", hole = drill size.
    - For an odd shape (oval), pick rect or round and note the limitation; flag for manual check.
-6. Add the footprint body/silkscreen outline afterwards if `pcb_lib_add_pads` does not (the generator adds it for standard packages; for custom you may need to add a line via a later tool or in the GUI - state this clearly).
+6. `pcb_lib_add_pads` adds automatic graphics by default. Inspect them and use
+   `pcb_lib_add_graphics` / `pcb_lib_add_silk_courtyard` for corrections; automatic
+   rectangles do not prove silkscreen clearance or courtyard compliance.
 7. Verify:
    - `pcb_lib_list_footprints(libraryPath)` - the footprint exists with the right pad count.
    - Cross-check pad 1 and thermal pad against the datasheet figure. Re-read with the library editor if available.

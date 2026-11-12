@@ -6,7 +6,7 @@
   detected installations without building or installing anything.
 #>
 [CmdletBinding()]
-param([switch]$ListOnly)
+param([switch]$ListOnly, [string]$BuildOutput)
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -50,9 +50,28 @@ function Get-Installations {
 }
 
 function Register-Extension([string]$registryPath, [string]$destination, [string]$version) {
+    # Detect encoding from the XML itself, including an optional BOM, before editing.
+    $original = [IO.File]::ReadAllBytes($registryPath)
+    $stream = New-Object IO.MemoryStream(,$original)
+    $reader = New-Object System.Xml.XmlTextReader($stream)
+    try {
+        if (-not $reader.Read() -or -not $reader.Encoding) { throw "Cannot detect XML encoding: $registryPath" }
+        $codePage = $reader.Encoding.CodePage
+    } finally { $reader.Close(); $stream.Dispose() }
+    $encoding = [Text.Encoding]::GetEncoding($codePage, [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+    $preamble = $encoding.GetPreamble()
+    $hasBom = $preamble.Length -gt 0 -and $original.Length -ge $preamble.Length
+    for ($i = 0; $hasBom -and $i -lt $preamble.Length; $i++) { if ($original[$i] -ne $preamble[$i]) { $hasBom = $false } }
+    $offset = if ($hasBom) { $preamble.Length } else { 0 }
+    $originalText = $encoding.GetString($original, $offset, $original.Length - $offset)
+    $roundTrip = $encoding.GetBytes($originalText)
+    if ($roundTrip.Length -ne $original.Length - $offset) { throw "Cannot preserve XML encoding: $registryPath" }
+    for ($i = 0; $i -lt $roundTrip.Length; $i++) {
+        if ($roundTrip[$i] -ne $original[$i + $offset]) { throw "Cannot preserve XML encoding: $registryPath" }
+    }
     $xml = New-Object System.Xml.XmlDocument
     $xml.PreserveWhitespace = $true
-    $xml.Load($registryPath)
+    $xml.LoadXml($originalText)
     $root = $xml.DocumentElement
     if (-not $root -or $root.Name -ne 'Extensions') { throw "Unexpected registry format: $registryPath" }
     $item = $null
@@ -65,13 +84,15 @@ function Register-Extension([string]$registryPath, [string]$destination, [string
         $item.SetAttribute('Guid', $extensionId)
         [void]$root.AppendChild($item)
     }
+    # Altium stores dates as Delphi/OLE Automation day numbers, not empty strings.
+    $installDate = [DateTime]::Now.ToOADate().ToString('R', [Globalization.CultureInfo]::InvariantCulture)
     $values = [ordered]@{
         Path = $destination; Status = '0'; VaultGuid = ''; CreatedBy = 'AI Assistant'
         CategoryGuid = '793A1F67-0B22-4E01-A5DE-3176A1E8C60D'; CategoryName = ''
         ReadMe = ''; Help = ''; Title = 'AI Assistant'; Requirements = ''
         ShortDescription = 'AI assistant and MCP server for Altium Designer'
         LongDescription = ''; SmallImage = ''; LargeImage = ''; Version = $version
-        VersionGuid = $extensionId; ReleasedDate = ''; ReleaseNotes = ''; DateInstalled = ''
+        VersionGuid = $extensionId; ReleasedDate = $installDate; ReleaseNotes = ''; DateInstalled = $installDate
     }
     foreach ($entry in $values.GetEnumerator()) {
         $node = $item.SelectSingleNode($entry.Key)
@@ -88,7 +109,15 @@ function Register-Extension([string]$registryPath, [string]$destination, [string
     $temp = $registryPath + '.ai-assistant.tmp'
     $backup = $registryPath + '.ai-assistant.bak'
     if (Test-Path -LiteralPath $backup) { throw "Backup already exists: $backup" }
-    try { $xml.Save($temp); [IO.File]::Replace($temp, $registryPath, $backup) }
+    try {
+        $content = $encoding.GetBytes($xml.OuterXml)
+        $file = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            if ($hasBom) { $file.Write($preamble, 0, $preamble.Length) }
+            $file.Write($content, 0, $content.Length)
+        } finally { $file.Dispose() }
+        [IO.File]::Replace($temp, $registryPath, $backup)
+    }
     finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force } }
     Remove-Item -LiteralPath $backup -Force
 }
@@ -103,29 +132,35 @@ try {
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run install-all.bat as administrator.' }
     if (Get-Process -Name X2 -ErrorAction SilentlyContinue) { throw 'Close all Altium Designer instances before installation.' }
     foreach ($installation in $installations) {
-        foreach ($dll in $requiredSdk) {
+        if (-not $BuildOutput) { foreach ($dll in $requiredSdk) {
             if (-not $installation.Sdk -or -not (Test-Path -LiteralPath (Join-Path $installation.Sdk $dll))) {
                 throw "SDK assembly $dll not found for $($installation.Name): $($installation.Sdk)"
             }
+        }
         }
         if (-not (Test-Path -LiteralPath (Join-Path $installation.Extensions 'ExtensionsRegistry.xml'))) {
             throw "ExtensionsRegistry.xml not found for $($installation.Name). Start Altium once before installing."
         }
     }
+    if ($BuildOutput) {
+        $BuildOutput = [IO.Path]::GetFullPath($BuildOutput)
+        if (-not (Test-Path -LiteralPath (Join-Path $BuildOutput 'AI.Assistant.dll'))) { throw "Build output missing: $BuildOutput" }
+    } else {
     $stage = Join-Path (Join-Path $projectRoot '__out__') ('install-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     for ($i = 0; $i -lt $installations.Count; $i++) {
         $installation = $installations[$i]
         $output = Join-Path $stage ([string]$i)
         Write-Host "Building for $($installation.Name)..."
-        & dotnet build $solution -c Release -t:Rebuild "-p:AltiumSDKPath=$($installation.Sdk)" "-p:OutputPath=$output\" -nologo
+        & dotnet build $solution -c Release -t:Rebuild -p:InstallAllAltium=false "-p:AltiumSDKPath=$($installation.Sdk)" "-p:OutputPath=$output\" -nologo
         if ($LASTEXITCODE -ne 0) { throw "Build failed for $($installation.Name). No installations were changed." }
         if (-not (Test-Path -LiteralPath (Join-Path $output 'AI.Assistant.dll'))) { throw "Build output missing for $($installation.Name)." }
+    }
     }
     if (Get-Process -Name X2 -ErrorAction SilentlyContinue) { throw 'Altium Designer started during the build. Close it and run the installer again.' }
     for ($i = 0; $i -lt $installations.Count; $i++) {
         $installation = $installations[$i]
-        $output = Join-Path $stage ([string]$i)
+        $output = if ($BuildOutput) { $BuildOutput } else { Join-Path $stage ([string]$i) }
         $destination = Join-Path $installation.Extensions 'AI.Assistant'
         New-Item -ItemType Directory -Path $destination -Force | Out-Null
         Copy-Item -Path (Join-Path $output '*') -Destination $destination -Recurse -Force

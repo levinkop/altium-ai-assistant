@@ -18,7 +18,8 @@ The user wants a purchasing-ready BOM with real MPNs/availability, or the BOM ha
 3. Record per group: candidate MPN(s), manufacturer, package, and availability note. Ask the user to confirm the preferred manufacturer when there are several equivalent options - never silently pick an arbitrary MPN.
 4. Apply to the schematic (with approval):
    - Value: `sch_set_comment(designator, value)` for missing values.
-   - Footprint: `sch_set_parameter(designator, "Footprint", name)` after confirming the package.
+   - Footprint: `sch_set_footprint(designator, footprintName, libraryPath, sheet)` after
+     confirming the package. A text parameter cannot replace a PCB model link.
    - MPN/Manufacturer: `sch_set_parameter(designator, "MPN", ...)` / `("Manufacturer", ...)` - or apply many rows at once with `bom_import` (JSON array).
 5. Export: `bom_export("csv"|"json", path)` - the CSV carries the parameter columns (MPN, Manufacturer). Report the path.
 6. Re-run `bom_validate` - zero issues expected; report what remains.

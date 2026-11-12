@@ -43,19 +43,27 @@ namespace AI.Assistant
                 if (width_mm <= 0 || height_mm <= 0)
                     return "Error: provide width_mm + height_mm (rectangle) or points (polygon).";
                 double hx = width_mm / 2.0, hy = height_mm / 2.0;
+                if (center_x_mm == 0 && center_y_mm == 0)
+                {
+                    center_x_mm = CoordToMMs(board.GetState_XOrigin()) + hx;
+                    center_y_mm = CoordToMMs(board.GetState_YOrigin()) + hy;
+                }
                 verts.Add(new[] { center_x_mm - hx, center_y_mm - hy });
                 verts.Add(new[] { center_x_mm + hx, center_y_mm - hy });
                 verts.Add(new[] { center_x_mm + hx, center_y_mm + hy });
                 verts.Add(new[] { center_x_mm - hx, center_y_mm + hy });
             }
 
+            if (verts.Count > 3 && verts[0][0] == verts[verts.Count - 1][0] && verts[0][1] == verts[verts.Count - 1][1])
+                verts.RemoveAt(verts.Count - 1);
+            string invalidOutline = ValidateBoardOutline(verts);
+            if (invalidOutline != null) return "Error: " + invalidOutline;
+
             return WithPcbEdit(board, () =>
             {
-                object srv = GetPcbServerObject();
-                object outlineObj = null;
-                try { outlineObj = board.Internal_CreateBoardOutline(); } catch (Exception ex) { LogCatch("PcbSetBoardOutline.Create", ex); }
+                object outlineObj = board.Internal_GetState_BoardOutline();
                 if (outlineObj == null)
-                    outlineObj = board.Internal_GetState_BoardOutline();
+                    outlineObj = board.Internal_CreateBoardOutline();
                 if (outlineObj == null) return "Error: could not create or access the board outline.";
 
                 var poly = outlineObj as IPCB_Polygon;
@@ -71,25 +79,65 @@ namespace AI.Assistant
                         Vx = MMsToCoord(verts[i][0]),
                         Vy = MMsToCoord(verts[i][1])
                     };
-                    try { IPCB_PolygonHelper.SetState_Segments(poly, i, seg); }
-                    catch (Exception ex) { LogCatch("PcbSetBoardOutline.Segment" + i, ex); }
+                    IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
                 }
 
-                try { board.AddPCBObject(outlineObj); } catch (Exception ex) { LogCatch("PcbSetBoardOutline.Add", ex); }
-                try { board.UpdateBoardOutline(); } catch (Exception ex) { LogCatch("PcbSetBoardOutline.Update", ex); }
-                try
+                board.UpdateBoardOutline();
+                var actual = PcbGetOutlineVertices();
+                if (actual.Count != verts.Count)
+                    return "Error: board outline verification failed: expected " + verts.Count + " vertices, read " + actual.Count + ".";
+                const double tolerance = 0.002;
+                foreach (var expected in verts)
                 {
-                    var utils = ((IPCB_ServerInterface)srv).Internal_LayerUtils() as IPCB_LayerUtils;
-                    IV7_Layer top = utils == null ? null : utils.Internal_FromString("Top Layer");
-                    if (top != null) board.RebuildBoardOutline(top);
+                    if (!actual.Any(v => Math.Abs(Convert.ToDouble(v["X_mm"]) - expected[0]) <= tolerance &&
+                                         Math.Abs(Convert.ToDouble(v["Y_mm"]) - expected[1]) <= tolerance))
+                        return "Error: board outline verification failed. Read pcb_get_outline_vertices for the actual geometry.";
                 }
-                catch (Exception ex) { LogCatch("PcbSetBoardOutline.Rebuild", ex); }
-
                 double minX = verts.Min(v => v[0]), maxX = verts.Max(v => v[0]);
                 double minY = verts.Min(v => v[1]), maxY = verts.Max(v => v[1]);
-                return "Set board outline: " + verts.Count + " vertices, " +
-                    Math.Round(maxX - minX, 3) + " x " + Math.Round(maxY - minY, 3) + " mm.";
+                return "Verified board outline: " + Math.Round(maxX - minX, 3) + " x " +
+                    Math.Round(maxY - minY, 3) + " mm, lower-left (" + Math.Round(minX, 3) + ", " + Math.Round(minY, 3) + ") mm.";
             });
+        }
+
+        private static string ValidateBoardOutline(List<double[]> vertices)
+        {
+            if (vertices == null || vertices.Count < 3) return "board outline needs at least 3 vertices.";
+            double area = 0;
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var a = vertices[i];
+                if (a == null || a.Length != 2 || !TryPointCoordinate(a[0], out double x) || !TryPointCoordinate(a[1], out double y))
+                    return "outline coordinates must be finite and within Altium's coordinate range.";
+                for (int j = 0; j < i; j++)
+                    if (Math.Abs(a[0] - vertices[j][0]) < 0.00001 && Math.Abs(a[1] - vertices[j][1]) < 0.00001)
+                        return "outline contains repeated vertices.";
+                var b = vertices[(i + 1) % vertices.Count];
+                area += a[0] * b[1] - b[0] * a[1];
+            }
+            if (Math.Abs(area) < 0.00000001) return "outline has zero area.";
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var a = vertices[i];
+                var b = vertices[(i + 1) % vertices.Count];
+                for (int j = i + 1; j < vertices.Count; j++)
+                {
+                    if (j == i + 1 || (i == 0 && j == vertices.Count - 1)) continue;
+                    var c = vertices[j];
+                    var d = vertices[(j + 1) % vertices.Count];
+                    if (Math.Max(a[0], b[0]) < Math.Min(c[0], d[0]) || Math.Max(c[0], d[0]) < Math.Min(a[0], b[0]) ||
+                        Math.Max(a[1], b[1]) < Math.Min(c[1], d[1]) || Math.Max(c[1], d[1]) < Math.Min(a[1], b[1])) continue;
+                    double abC = OutlineCross(a, b, c), abD = OutlineCross(a, b, d);
+                    double cdA = OutlineCross(c, d, a), cdB = OutlineCross(c, d, b);
+                    if (abC * abD <= 0 && cdA * cdB <= 0) return "outline has intersecting or touching nonadjacent edges.";
+                }
+            }
+            return null;
+        }
+
+        private static double OutlineCross(double[] a, double[] b, double[] c)
+        {
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         }
 
         /// <summary>Returns the current board outline vertices in mm (x/y) for verification.</summary>
@@ -309,18 +357,12 @@ namespace AI.Assistant
                 if (open.StartsWith("No PCB", StringComparison.OrdinalIgnoreCase) || ToolResult.From(open).IsError)
                     return "Error: " + open;
 
+                int before = CountComponents(GetCurrentBoard());
                 try { DXP.Utils.RunCommand("WorkspaceManager:Update", ""); }
                 catch (Exception ex) { LogCatch("PcbUpdateFromSchematic.Command", ex); return "Error: update command failed: " + ex.Message; }
 
-                int before = 0, after = 0;
-                try { before = CountComponents(GetCurrentBoard()); } catch (Exception ex) { LogCatch("PcbUpdateFromSchematic.Before", ex); }
-                System.Threading.Thread.Sleep(1500);
-                try { after = CountComponents(GetCurrentBoard()); } catch (Exception ex) { LogCatch("PcbUpdateFromSchematic.After", ex); }
-
-                string result = "Update PCB from schematic started. Components before: " + before + ", after: " + after + ".";
-                if (after == before)
-                    result += " If the component count did not change, Altium showed the ECO dialog - execute the changes there or say no.";
-                return result;
+                return "Update PCB command dispatched. Components before command: " + before +
+                    ". Completion is unverified; finish any ECO dialog in Altium, then verify components, nets and schematic/PCB alignment. Component count alone does not prove synchronization.";
             }
             catch (Exception ex)
             {

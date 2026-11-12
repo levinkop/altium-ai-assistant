@@ -521,8 +521,7 @@ namespace AI.Assistant
             if (pts == null || pts.Count < 2) return 0;
             var poly = (ISch_Polyline)SchCreate(SCH.TObjectId.ePolyline);
             var shape = (ISch_Polygon)poly;
-            shape.SetState_VerticesCount(pts.Count);
-            for (int i = 0; i < pts.Count; i++) shape.SetState_Vertex(i, SchPoint(pts[i][0], pts[i][1]));
+            SetSchVertices(shape, pts);
             try { shape.SetState_LineWidth((int)width); } catch (Exception ex) { Catch.Log(ex); }
             ISch_BasicContainerHelper.AddSchObject(comp, poly);
             return 1;

@@ -12,8 +12,7 @@ namespace AI.Assistant
 {
     /// <summary>
     /// WPF dialog that runs the "Sign in with Google" OAuth flow for a provider. The user
-    /// pastes an OAuth Client ID + Secret (Google Cloud Console, "Desktop app" type), clicks
-    /// Sign in, authorizes in the browser, and the loopback redirect is captured and exchanged
+    /// authorizes in the browser, and the loopback redirect is captured and exchanged
     /// for access + refresh tokens. On success <see cref="Tokens"/> holds the credentials and
     /// the dialog closes with <see cref="DialogResult"/> = true.
     /// </summary>
@@ -21,11 +20,14 @@ namespace AI.Assistant
     {
         private const int PreferredPort = 9176;
 
-        private TextBox _clientIdBox;
-        private PasswordBox _clientSecretBox;
         private Button _signInButton;
         private Button _cancelButton;
         private TextBlock _statusText;
+        private TextBox _clientId;
+        private PasswordBox _clientSecret;
+        private TextBox _projectId;
+        private TextBox _browserUrl;
+        private CancellationTokenSource _signInCancellation;
 
         /// <summary>Populated when the flow completes successfully.</summary>
         public GoogleOAuthTokens Tokens { get; private set; }
@@ -49,6 +51,7 @@ namespace AI.Assistant
         private GoogleOAuthForm()
         {
             BuildUi();
+            Closed += (s, e) => _signInCancellation?.Cancel();
         }
 
         private void BuildUi()
@@ -59,7 +62,7 @@ namespace AI.Assistant
             Width = 600;
             SizeToContent = SizeToContent.Height;
             Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
-            FontFamily = new FontFamily("Consolas");
+            FontFamily = new FontFamily("Segoe UI");
             FontSize = 12;
             Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
 
@@ -82,49 +85,22 @@ namespace AI.Assistant
 
             root.Children.Add(new TextBlock
             {
-                Text = "Create an OAuth client (type 'Desktop app') in Google Cloud Console, add the redirect URI\n" +
-                       GoogleOAuth.RedirectPath + ":" + PreferredPort + " to its Authorized redirect URIs, then paste the Client ID and Secret below.",
+                Text = "Continue in your browser to connect your Google account.",
                 Foreground = dim,
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 8, 0, 0)
             });
 
-            root.Children.Add(new TextBlock
-            {
-                Text = "Client ID",
-                Foreground = text,
-                Margin = new Thickness(0, 14, 0, 4)
-            });
-            _clientIdBox = new TextBox
-            {
-                Background = bg,
-                BorderBrush = border,
-                Foreground = text,
-                CaretBrush = caret,
-                FontSize = 12,
-                Padding = new Thickness(6, 3, 6, 3),
-                Height = 28
-            };
-            root.Children.Add(_clientIdBox);
-
-            root.Children.Add(new TextBlock
-            {
-                Text = "Client Secret",
-                Foreground = text,
-                Margin = new Thickness(0, 10, 0, 4)
-            });
-            _clientSecretBox = new PasswordBox
-            {
-                Background = bg,
-                BorderBrush = border,
-                Foreground = text,
-                CaretBrush = caret,
-                FontSize = 12,
-                Padding = new Thickness(6, 3, 6, 3),
-                Height = 28
-            };
-            root.Children.Add(_clientSecretBox);
+            root.Children.Add(new TextBlock { Text = "Google Cloud OAuth desktop client ID", Margin = new Thickness(0, 12, 0, 3) });
+            _clientId = new TextBox { Text = Environment.GetEnvironmentVariable("ALTIUM_AI_GOOGLE_CLIENT_ID") ?? "", Padding = new Thickness(4) };
+            root.Children.Add(_clientId);
+            root.Children.Add(new TextBlock { Text = "Client secret", Margin = new Thickness(0, 8, 0, 3) });
+            _clientSecret = new PasswordBox { Password = Environment.GetEnvironmentVariable("ALTIUM_AI_GOOGLE_CLIENT_SECRET") ?? "", Padding = new Thickness(4) };
+            root.Children.Add(_clientSecret);
+            root.Children.Add(new TextBlock { Text = "Google Cloud project ID", Margin = new Thickness(0, 8, 0, 3) });
+            _projectId = new TextBox { Text = Environment.GetEnvironmentVariable("ALTIUM_AI_GOOGLE_PROJECT") ?? "", Padding = new Thickness(4) };
+            root.Children.Add(_projectId);
 
             _statusText = new TextBlock
             {
@@ -134,6 +110,8 @@ namespace AI.Assistant
                 Margin = new Thickness(0, 10, 0, 0)
             };
             root.Children.Add(_statusText);
+            _browserUrl = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
+            root.Children.Add(_browserUrl);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
             _signInButton = MakeButton("Sign in with Google");
@@ -165,20 +143,30 @@ namespace AI.Assistant
 
         private async Task SignInAsync()
         {
-            string clientId = _clientIdBox.Text.Trim();
-            string clientSecret = _clientSecretBox.Password.Trim();
+            string clientId = _clientId.Text.Trim();
+            string clientSecret = _clientSecret.Password.Trim();
+            string projectId = _projectId.Text.Trim();
             if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
             {
-                _statusText.Text = "Enter both the Client ID and the Client Secret.";
+                _statusText.Text = "Enter your Google Cloud desktop OAuth client ID and secret. See the README for setup.";
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(projectId))
+            {
+                _statusText.Text = "Google Cloud project is not configured. See the README or use an API key.";
                 return;
             }
 
             _signInButton.IsEnabled = false;
+            _browserUrl.Visibility = Visibility.Collapsed;
             _statusText.Text = "Opening your browser... authorize, then come back here.";
 
             using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
             {
-                string state = Guid.NewGuid().ToString("N");
+                _signInCancellation = cts;
+                string state = GoogleOAuth.CreateRandomValue();
+                string verifier = GoogleOAuth.CreateRandomValue();
+                string challenge = GoogleOAuth.CreateChallenge(verifier);
                 int port = GoogleOAuth.FindFreePort(PreferredPort);
                 string redirectUri = GoogleOAuth.RedirectPath + ":" + port + "/";
                 string prefix = redirectUri;
@@ -190,18 +178,23 @@ namespace AI.Assistant
 
                     try
                     {
-                        Process.Start(GoogleOAuth.BuildAuthUrl(clientId, redirectUri, state));
+                        Process.Start(new ProcessStartInfo(GoogleOAuth.BuildAuthUrl(clientId, redirectUri, state, challenge)) { UseShellExecute = true });
                     }
                     catch (Exception ex)
                     {
-                        _statusText.Text = "Could not open the browser automatically. Copy this URL into your browser:\n\n" +
-                            GoogleOAuth.BuildAuthUrl(clientId, redirectUri, state) + "\n\n(" + ex.Message + ")";
+                        _statusText.Text = "Could not open the browser automatically. Copy the address below into your browser. " + ex.Message;
+                        _browserUrl.Text = GoogleOAuth.BuildAuthUrl(clientId, redirectUri, state, challenge);
+                        _browserUrl.Visibility = Visibility.Visible;
                     }
 
                     string code = await listenerTask.ConfigureAwait(true);
                     _statusText.Text = "Exchanging the code for tokens...";
-                    Tokens = await GoogleOAuth.ExchangeCodeAsync(code, clientId, clientSecret, redirectUri, cts.Token)
+                    Tokens = await GoogleOAuth.ExchangeCodeAsync(code, clientId, clientSecret, redirectUri, verifier, cts.Token)
                         .ConfigureAwait(true);
+                    Tokens.ProjectId = projectId;
+
+                    if (string.IsNullOrEmpty(Tokens.RefreshToken))
+                        throw new InvalidOperationException("Google did not return a refresh token. Revoke the app's access in your Google account and try again.");
 
                     _statusText.Text = "Connected. Your tokens are saved.";
                     DialogResult = true;
@@ -218,6 +211,7 @@ namespace AI.Assistant
                 }
                 finally
                 {
+                    _signInCancellation = null;
                     _signInButton.IsEnabled = true;
                 }
             }

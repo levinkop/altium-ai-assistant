@@ -203,7 +203,7 @@ namespace AI.Assistant.Controls.ViewModels
         public ReasoningSection()
         {
             Steps.CollectionChanged += OnStepsChanged;
-            CopyCommand = new RelayCommand(_ => CopyToClipboard(), _ => StepCount > 0);
+            CopyCommand = new RelayCommand(_ => CopyToClipboard(), _ => Steps.Count > 0);
         }
 
         public ObservableCollection<StepItem> Steps { get; } = new ObservableCollection<StepItem>();

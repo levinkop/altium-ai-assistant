@@ -682,7 +682,7 @@ namespace AI.Assistant
 
         /// <summary>
         /// Sets the component designator/comment text and links the footprint model
-        /// (PCBLIB) when provided. All steps are best-effort and never throw.
+        /// (PCBLIB) when provided. Model errors propagate to the calling library tool.
         /// </summary>
         private static void ApplySymbolMeta(ISch_Component comp, string designator, string comment, string footprint, string pcbLibPath)
         {
@@ -706,21 +706,9 @@ namespace AI.Assistant
             }
             if (!string.IsNullOrWhiteSpace(footprint))
             {
-                try
-                {
-                    ISch_Implementation impl = ISch_ComponentHelper.AddSchImplementation(comp);
-                    if (impl != null)
-                    {
-                        impl.SetState_ModelType("PCBLIB");
-                        impl.SetState_ModelName(footprint);
-                        try { impl.SetState_Description(footprint); } catch (Exception ex) { Catch.Log(ex); }
-                        if (!string.IsNullOrWhiteSpace(pcbLibPath))
-                        {
-                            try { impl.AddDataFileLink("PCBLIB", pcbLibPath, ""); } catch (Exception ex) { Catch.Log(ex); }
-                        }
-                    }
-                }
-                catch (Exception ex) { LogCatch("SchLibAddSymbol.Footprint", ex); }
+                ISch_Implementation impl = ISch_ComponentHelper.AddSchImplementation(comp);
+                if (impl == null) throw new InvalidOperationException("Could not add the footprint model.");
+                ConfigureFootprintModel(impl, footprint, pcbLibPath);
             }
         }
 

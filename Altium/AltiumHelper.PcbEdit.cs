@@ -257,6 +257,10 @@ namespace AI.Assistant
             string netName = DesignJson.Str(a, "net");
             List<double[]> pts = ParsePoints(a);
             if (pts == null || pts.Count < 2) return ToolResult.Failure("track needs at least 2 points (mm).");
+            if (double.IsNaN(width) || double.IsInfinity(width) || width <= 0)
+                return ToolResult.Failure("track width must be finite and positive.");
+            if (!TryResolveLayer(layer, out TV6_Layer trackLayer))
+                return ToolResult.Failure("unknown track layer '" + layer + "'.");
             if (IsDryEco(a)) return ToolResult.Success("Would add " + (pts.Count - 1) + " track segment(s) on " + layer + ", width " + width + " mm, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
@@ -274,7 +278,7 @@ namespace AI.Assistant
                 track.SetState_X2(MMsToCoord(pts[i + 1][0]));
                 track.SetState_Y2(MMsToCoord(pts[i + 1][1]));
                 track.SetState_Width(MMsToCoord(width));
-                track.SetState_Layer(LayerFromName(layer));
+                track.SetState_Layer((int)trackLayer);
                 if (net != null) track.SetState_Net(net);
                 board.AddPCBObject(track);
                 created++;
@@ -308,6 +312,10 @@ namespace AI.Assistant
             string netName = DesignJson.Str(a, "net");
             string fromLayer = DesignJson.Str(a, "from_layer");
             string toLayer = DesignJson.Str(a, "to_layer");
+            if (!TryPointCoordinate(x, out double validX) || !TryPointCoordinate(y, out double validY) ||
+                double.IsNaN(size) || double.IsInfinity(size) || double.IsNaN(hole) || double.IsInfinity(hole) ||
+                hole <= 0 || size <= hole)
+                return ToolResult.Failure("via coordinates must be finite and size_mm must exceed a positive hole_mm.");
             if (IsDryEco(a)) return ToolResult.Success("Would add via at (" + x + ", " + y + ") mm, size " + size + "/" + hole + " mm, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);

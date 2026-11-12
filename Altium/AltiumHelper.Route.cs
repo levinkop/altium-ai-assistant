@@ -70,29 +70,19 @@ namespace AI.Assistant
         public static string RouteNet(string netName, string waypoints, double width_mm = 0.25)
         {
             if (string.IsNullOrWhiteSpace(netName)) return "Error: netName is required.";
-            if (width_mm <= 0) return "Error: width_mm must be positive.";
+            if (double.IsNaN(width_mm) || double.IsInfinity(width_mm) || width_mm <= 0)
+                return "Error: width_mm must be finite and positive.";
+            if (!TryParseRouteWaypoints(waypoints, out List<double[]> pts, out List<string> layers, out string parseError))
+                return "Error: " + parseError;
 
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
             if (FindNet(board, netName) == null) return "Error: net '" + netName + "' not found on the board.";
 
-            List<object> raw;
-            try { raw = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(waypoints ?? "[]"); }
-            catch (Exception ex) { return "Error: waypoints JSON parse failed: " + ex.Message; }
-            if (raw == null || raw.Count < 2) return "Error: at least 2 waypoints are required.";
-
-            var pts = new List<double[]>();
-            var layers = new List<string>();
-            foreach (object o in raw)
+            foreach (string layerName in new HashSet<string>(layers, StringComparer.OrdinalIgnoreCase))
             {
-                var pair = o as List<object> ?? Newtonsoft.Json.Linq.JArray.FromObject(o).ToObject<List<object>>();
-                if (pair == null || pair.Count < 2) return "Error: each waypoint must be [x,y] or [x,y,layer].";
-                pts.Add(new[]
-                {
-                    Convert.ToDouble(DesignJson.Plain(pair[0]), System.Globalization.CultureInfo.InvariantCulture),
-                    Convert.ToDouble(DesignJson.Plain(pair[1]), System.Globalization.CultureInfo.InvariantCulture)
-                });
-                layers.Add(pair.Count >= 3 ? pair[2]?.ToString() : null);
+                if (!PcbLayerExists(board, layerName, out IPCB_LayerObject activeLayer))
+                    return "Error: routing layer '" + layerName + "' is not in the board stack.";
             }
 
             return WithPcbEdit(board, () =>
@@ -113,9 +103,12 @@ namespace AI.Assistant
                             new List<object> { pts[i + 1][0], pts[i + 1][1] }
                         }
                     };
-                    ToolResult tr = PcbAddTrackCore(a);
-                    if (!tr.Ok) return tr.ToString();
-                    tracks++;
+                    if (pts[i][0] != pts[i + 1][0] || pts[i][1] != pts[i + 1][1])
+                    {
+                        ToolResult tr = PcbAddTrackCore(a);
+                        if (!tr.Ok) return tr + " Inspect partial route: " + tracks + " segments, " + vias + " vias created.";
+                        tracks++;
+                    }
 
                     if (!string.Equals(curLayer, nextLayer, StringComparison.OrdinalIgnoreCase))
                     {
@@ -125,13 +118,45 @@ namespace AI.Assistant
                             ["y_mm"] = pts[i + 1][1],
                             ["net"] = netName
                         });
-                        if (!vr.Ok) return vr.ToString();
+                        if (!vr.Ok) return vr + " Inspect partial route: " + tracks + " segments, " + vias + " vias created.";
                         vias++;
                         curLayer = nextLayer;
                     }
                 }
-                return "Routed " + netName + ": " + tracks + " segments, " + vias + " vias.";
+                return "Created route geometry for " + netName + ": " + tracks + " segments, " + vias +
+                    " through vias. Connectivity, clearances and pad endpoints require verification.";
             });
+        }
+
+        private static bool TryParseRouteWaypoints(string json, out List<double[]> points, out List<string> layers, out string error)
+        {
+            points = new List<double[]>();
+            layers = new List<string>();
+            error = "waypoints must contain at least two [x,y] or [x,y,signalLayer] points with finite coordinates.";
+            try
+            {
+                var raw = Newtonsoft.Json.Linq.JArray.Parse(json ?? "[]");
+                if (raw.Count < 2) return false;
+                string currentLayer = "TopLayer";
+                foreach (var item in raw)
+                {
+                    if (!(item is Newtonsoft.Json.Linq.JArray pair) || pair.Count < 2 || pair.Count > 3 ||
+                        !TryPointCoordinate(pair[0], out double x) || !TryPointCoordinate(pair[1], out double y)) return false;
+                    if (pair.Count == 3)
+                    {
+                        if (pair[2].Type != Newtonsoft.Json.Linq.JTokenType.String ||
+                            !TryResolveLayer(pair[2].ToString(), out TV6_Layer layer)) return false;
+                        currentLayer = LayerShortName(layer);
+                        if (layer != TV6_Layer.eV6_TopLayer && layer != TV6_Layer.eV6_BottomLayer &&
+                            !currentLayer.StartsWith("MidLayer", StringComparison.Ordinal)) return false;
+                    }
+                    points.Add(new[] { x, y });
+                    layers.Add(currentLayer);
+                }
+                error = null;
+                return true;
+            }
+            catch (Exception) { return false; }
         }
 
         /// <summary>
@@ -269,11 +294,20 @@ namespace AI.Assistant
 
         /// <summary>
         /// Routes a differential pair along shared waypoints: both nets in parallel,
-        /// offset by gap_mm/2 perpendicular to each segment. pairName from pcb_list_diff_pairs.
+        /// separated by width_mm + gap_mm (edge clearance). pairName from pcb_list_diff_pairs.
+        /// Only straight centerlines are supported; bends need independently planned routes.
         /// </summary>
         public static string RouteDiffPair(string pairName, string waypoints, double width_mm = 0.2, double gap_mm = 0.2)
         {
             if (string.IsNullOrWhiteSpace(pairName)) return "Error: pairName is required.";
+            if (double.IsNaN(width_mm) || double.IsInfinity(width_mm) || width_mm <= 0 ||
+                double.IsNaN(gap_mm) || double.IsInfinity(gap_mm) || gap_mm <= 0)
+                return "Error: width_mm and gap_mm must be finite and positive.";
+            var centerline = ParsePoints(new Dictionary<string, object> { ["points"] = waypoints });
+            if (centerline == null || centerline.Count != 2)
+                return "Error: differential pair routing supports exactly two centerline points. Plan bends and pad escapes separately with route_net and verify spacing with DRC.";
+            if (centerline[0][0] == centerline[1][0] && centerline[0][1] == centerline[1][1])
+                return "Error: differential pair centerline must have nonzero length.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
 
@@ -296,36 +330,16 @@ namespace AI.Assistant
             if (string.IsNullOrEmpty(posNet) || string.IsNullOrEmpty(negNet))
                 return "Error: pair '" + pairName + "' has no positive/negative nets assigned.";
 
-            List<object> raw;
-            try { raw = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(waypoints ?? "[]"); }
-            catch (Exception ex) { return "Error: waypoints JSON parse failed: " + ex.Message; }
-            if (raw == null || raw.Count < 2) return "Error: at least 2 waypoints are required.";
-
-            var pts = new List<double[]>();
-            foreach (object o in raw)
-            {
-                var p2 = o as List<object> ?? Newtonsoft.Json.Linq.JArray.FromObject(o).ToObject<List<object>>();
-                if (p2 == null || p2.Count < 2)
-                    return "Error: each waypoint must be [x, y] mm (got: " + (o?.ToString() ?? "null") + ").";
-                pts.Add(new[]
-                {
-                    Convert.ToDouble(DesignJson.Plain(p2[0]), System.Globalization.CultureInfo.InvariantCulture),
-                    Convert.ToDouble(DesignJson.Plain(p2[1]), System.Globalization.CultureInfo.InvariantCulture)
-                });
-            }
+            var pts = centerline;
 
             // Offset each polyline point perpendicular to the local segment direction.
             var posPts = new List<object>();
             var negPts = new List<object>();
             for (int i = 0; i < pts.Count; i++)
             {
-                double dx, dy;
-                if (i == 0) { dx = pts[1][0] - pts[0][0]; dy = pts[1][1] - pts[0][1]; }
-                else if (i == pts.Count - 1) { dx = pts[i][0] - pts[i - 1][0]; dy = pts[i][1] - pts[i - 1][1]; }
-                else { dx = pts[i + 1][0] - pts[i - 1][0]; dy = pts[i + 1][1] - pts[i - 1][1]; }
+                double dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1];
                 double len = Math.Sqrt(dx * dx + dy * dy);
-                if (len < 0.0001) { dx = 1; dy = 0; len = 1; }
-                double nx = -dy / len * gap_mm / 2.0, ny = dx / len * gap_mm / 2.0;
+                double nx = -dy / len * (width_mm + gap_mm) / 2.0, ny = dx / len * (width_mm + gap_mm) / 2.0;
                 posPts.Add(new List<object> { pts[i][0] + nx, pts[i][1] + ny });
                 negPts.Add(new List<object> { pts[i][0] - nx, pts[i][1] - ny });
             }
@@ -355,8 +369,9 @@ namespace AI.Assistant
                 if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(t), net, StringComparison.OrdinalIgnoreCase)) return true;
                 int x1 = t.GetState_X1(), y1 = t.GetState_Y1(), x2 = t.GetState_X2(), y2 = t.GetState_Y2();
                 if (x1 == x2 && y1 == y2) { victims.Add(t); return true; }
-                string key = x1 + "," + y1 + "," + x2 + "," + y2 + "," + t.Internal_GetState_Layer();
-                string keyRev = x2 + "," + y2 + "," + x1 + "," + y1 + "," + t.Internal_GetState_Layer();
+                string identity = "," + t.Internal_GetState_Layer() + "," + t.GetState_Width() + "," + NetNameOf(t);
+                string key = x1 + "," + y1 + "," + x2 + "," + y2 + identity;
+                string keyRev = x2 + "," + y2 + "," + x1 + "," + y1 + identity;
                 if (seen.Contains(key) || seen.Contains(keyRev)) { victims.Add(t); return true; }
                 seen.Add(key);
                 return true;

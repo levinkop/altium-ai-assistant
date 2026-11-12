@@ -1,4 +1,4 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<Grid TextElement.FontFamily="Segoe UI" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:s="clr-namespace:System.Windows.Controls;assembly=PresentationFramework"
       xmlns:prim="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
@@ -28,7 +28,7 @@
       <Setter Property="beh:ReadOnlyText.SelectionBrush" Value="{StaticResource SelectionBrushColor}" />
       <Setter Property="Padding" Value="6,3" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Height" Value="28" />
     </Style>
@@ -38,7 +38,7 @@
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
       <Setter Property="Background" Value="{StaticResource InputBgBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Height" Value="28" />
       <Setter Property="Width" Value="90" />
@@ -71,7 +71,7 @@
     <!-- CheckBox -->
     <Style TargetType="{x:Type s:CheckBox}">
       <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
@@ -150,11 +150,11 @@
 
     <!-- Header -->
     <StackPanel Grid.Row="0">
-      <s:TextBlock Text="Connect API keys for known models"
-                 Foreground="{StaticResource WhiteBrush}" FontFamily="Consolas"
+      <s:TextBlock Text="Connect providers"
+                 Foreground="{StaticResource WhiteBrush}" FontFamily="Segoe UI"
                  FontSize="14" FontWeight="Bold" />
-      <s:TextBlock Text="Tick the providers you want to use, paste each API key, then Save.&#x0a;Google Gemini can instead be connected via 'Sign in with Google' (OAuth). Keys are stored in agents.json and reused for all subsequent requests. Local models (Ollama / LM Studio / llama.cpp) need no key."
-                 Foreground="{StaticResource DimBrush}" FontFamily="Consolas" FontSize="11"
+      <s:TextBlock Text="Select providers and enter their API keys. Local providers do not need a key."
+                 Foreground="{StaticResource DimBrush}" FontFamily="Segoe UI" FontSize="11"
                  TextWrapping="Wrap" LineHeight="16" Margin="0,6,0,0" />
     </StackPanel>
 
@@ -171,7 +171,7 @@
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <s:TextBlock x:Name="_configPathLabel" Grid.Column="0"
-                 Foreground="{StaticResource DimBrush}" FontFamily="Consolas"
+                 Foreground="{StaticResource DimBrush}" FontFamily="Segoe UI"
                  FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
         <s:Button x:Name="_saveButton" Content="Save" />

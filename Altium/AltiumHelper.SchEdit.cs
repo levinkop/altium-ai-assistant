@@ -256,12 +256,10 @@ namespace AI.Assistant
 
                 var wire = (ISch_Wire)SchCreate(SCH.TObjectId.eWire);
                 var poly = (ISch_Polygon)wire;
-                poly.SetState_VerticesCount(pts.Count);
-                for (int i = 0; i < pts.Count; i++)
-                    poly.SetState_Vertex(i, SchPoint(pts[i][0], pts[i][1]));
+                SetSchVertices(poly, pts);
 
                 SchAddToDoc(doc, wire);
-                return "Added wire with " + pts.Count + " vertices.";
+                return "Added wire with " + pts.Count + " verified vertices. UniqueId: " + wire.GetState_UniqueId();
             }
             catch (Exception ex)
             {
@@ -271,28 +269,56 @@ namespace AI.Assistant
 
         private static List<double[]> ParsePoints(Dictionary<string, object> a)
         {
-            var pts = new List<double[]>();
             object raw = a != null && a.ContainsKey("points") ? DesignJson.Plain(a["points"]) : null;
-            if (raw is string s)
+            try
             {
-                try { raw = Newtonsoft.Json.Linq.JToken.Parse(s); } catch { return pts; }
-                raw = DesignJson.Plain(raw);
-            }
-            if (raw is List<object> list)
-            {
+                if (raw is string s)
+                    raw = DesignJson.Plain(Newtonsoft.Json.Linq.JToken.Parse(s));
+                if (!(raw is List<object> list)) return null;
+                var pts = new List<double[]>();
                 foreach (object item in list)
                 {
-                    if (item is List<object> pair && pair.Count >= 2)
-                    {
-                        pts.Add(new[]
-                        {
-                            Convert.ToDouble(DesignJson.Plain(pair[0]), System.Globalization.CultureInfo.InvariantCulture),
-                            Convert.ToDouble(DesignJson.Plain(pair[1]), System.Globalization.CultureInfo.InvariantCulture)
-                        });
-                    }
+                    if (!(item is List<object> pair) || pair.Count != 2) return null;
+                    if (!TryPointCoordinate(pair[0], out double x) || !TryPointCoordinate(pair[1], out double y)) return null;
+                    pts.Add(new[] { x, y });
                 }
+                return pts;
             }
-            return pts;
+            catch (Exception) { return null; }
+        }
+
+        private static bool TryPointCoordinate(object value, out double coordinate)
+        {
+            value = DesignJson.Plain(value);
+            coordinate = 0;
+            if (value == null || value is bool || value is string) return false;
+            coordinate = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+            return !double.IsNaN(coordinate) && !double.IsInfinity(coordinate)
+                && coordinate >= int.MinValue * 0.00000254 && coordinate <= int.MaxValue * 0.00000254;
+        }
+
+        private static void SetSchVertices(ISch_Polygon polygon, List<double[]> points)
+        {
+            var locations = new List<DXP.Point>();
+            foreach (var point in points) locations.Add(SchPoint(point[0], point[1]));
+            SetSchVertexLocations(polygon, locations);
+        }
+
+        private static void SetSchVertexLocations(ISch_Polygon polygon, List<DXP.Point> locations)
+        {
+            // Schematic polygon vertices are 1-based (PCB polygon segments are 0-based).
+            polygon.SetState_VerticesCount(locations.Count);
+            for (int i = 0; i < locations.Count; i++)
+                polygon.SetState_Vertex(i + 1, locations[i]);
+            if (polygon.GetState_VerticesCount() != locations.Count)
+                throw new InvalidOperationException("Schematic vertex count verification failed.");
+            for (int i = 0; i < locations.Count; i++)
+            {
+                var actual = polygon.Internal_GetState_Vertex(i + 1);
+                var expected = locations[i];
+                if (actual == null || actual.GetX() != expected.X || actual.GetY() != expected.Y)
+                    throw new InvalidOperationException("Schematic vertex " + (i + 1) + " verification failed.");
+            }
         }
 
         /// <summary>Adds a net label (e.g. "VCC", "SPI_MOSI") at position (mm). orientation: 0/90/180/270.</summary>
@@ -419,6 +445,7 @@ namespace AI.Assistant
             string ioType = DesignJson.Str(a, "ioType", "unspecified");
             string sheet = DesignJson.Str(a, "sheet");
             if (string.IsNullOrWhiteSpace(name)) return "Error: name is required.";
+            if (!TryPortIo(ioType, out TPortIO io)) return "Error: ioType must be unspecified, input, output or bidirectional.";
             if (IsDry(a)) return "Would add port '" + name + "' at (" + x + ", " + y + ") mm.";
 
             try
@@ -429,18 +456,7 @@ namespace AI.Assistant
                 var port = (ISch_Port)SchCreate(SCH.TObjectId.ePort);
                 port.SetState_Name(name);
                 SchSetLocation(port, x, y);
-                try
-                {
-                    TPortIO io = TPortIO.ePortUnspecified;
-                    switch ((ioType ?? "").Trim().ToLowerInvariant())
-                    {
-                        case "input": io = TPortIO.ePortInput; break;
-                        case "output": io = TPortIO.ePortOutput; break;
-                        case "bidirectional": case "bidir": io = TPortIO.ePortBidirectional; break;
-                    }
-                    ISch_PortHelper.SetState_IOType(port, io);
-                }
-                catch (Exception ex) { LogCatch("SchAddPort.IOType", ex); }
+                ISch_PortHelper.SetState_IOType(port, io);
 
                 SchAddToDoc(doc, port);
                 return "Added port '" + name + "' at (" + x + ", " + y + ") mm.";
@@ -448,6 +464,19 @@ namespace AI.Assistant
             catch (Exception ex)
             {
                 return "Error: " + ex.Message;
+            }
+        }
+
+        private static bool TryPortIo(string value, out TPortIO io)
+        {
+            io = TPortIO.ePortUnspecified;
+            switch ((value ?? "unspecified").Trim().ToLowerInvariant())
+            {
+                case "unspecified": return true;
+                case "input": io = TPortIO.ePortInput; return true;
+                case "output": io = TPortIO.ePortOutput; return true;
+                case "bidirectional": case "bidir": io = TPortIO.ePortBidirectional; return true;
+                default: return false;
             }
         }
 

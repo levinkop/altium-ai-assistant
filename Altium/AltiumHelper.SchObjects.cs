@@ -170,15 +170,15 @@ namespace AI.Assistant
             });
             if (target == null) return "Error: wire '" + uniqueId + "' not found on the sheet.";
 
-            SchRemoveObjects(doc, new[] { target });
-
-            var wire = (ISch_Wire)SchCreate(SCH.TObjectId.eWire);
-            var poly = (ISch_Polygon)wire;
-            poly.SetState_VerticesCount(pts.Count);
-            for (int i = 0; i < pts.Count; i++)
-                poly.SetState_Vertex(i, SchPoint(pts[i][0], pts[i][1]));
-            SchAddToDoc(doc, wire);
-            return "Updated wire '" + uniqueId + "' (" + pts.Count + " vertices).";
+            try
+            {
+                var poly = target as ISch_Polygon;
+                if (poly == null) return "Error: target wire has no polygon geometry.";
+                ModifySchObject(target, () => SetSchVertices(poly, pts));
+                SchRefreshDoc(doc);
+                return "Updated wire '" + uniqueId + "' (" + pts.Count + " verified vertices).";
+            }
+            catch (Exception ex) { return "Error: updating wire failed; inspect its current geometry: " + ex.Message; }
         }
 
         // ------------------------------------------------------------------ text / graphics
@@ -220,9 +220,7 @@ namespace AI.Assistant
             {
                 var bus = (ISch_Bus)SchCreate(SCH.TObjectId.eBus);
                 var poly = (ISch_Polygon)bus;
-                poly.SetState_VerticesCount(pts.Count);
-                for (int i = 0; i < pts.Count; i++)
-                    poly.SetState_Vertex(i, SchPoint(pts[i][0], pts[i][1]));
+                SetSchVertices(poly, pts);
                 SchAddToDoc(doc, bus);
                 return "Added bus with " + pts.Count + " vertices.";
             }
@@ -300,6 +298,11 @@ namespace AI.Assistant
         {
             if (string.IsNullOrWhiteSpace(symbolName)) return "Error: symbolName is required.";
             if (string.IsNullOrWhiteSpace(entryName)) return "Error: entryName is required.";
+            if (!TryPortIo(ioType, out TPortIO io)) return "Error: ioType must be unspecified, input, output or bidirectional.";
+            if (!Enum.TryParse("e" + (side ?? "left").Trim() + "Side", true, out TLeftRightSide entrySide))
+                return "Error: side must be left, right, top or bottom.";
+            if (double.IsNaN(distanceFromTop_mm) || double.IsInfinity(distanceFromTop_mm) || distanceFromTop_mm < 0)
+                return "Error: distanceFromTop_mm must be finite and nonnegative.";
             ISch_Document doc = GetSchDocument(sheet, out string err);
             if (doc == null) return "Error: " + err;
 
@@ -323,30 +326,8 @@ namespace AI.Assistant
             {
                 var entry = (ISch_SheetEntry)SchCreate(SCH.TObjectId.eSheetEntry);
                 entry.SetState_Name(entryName);
-                try
-                {
-                    TPortIO io = TPortIO.ePortUnspecified;
-                    switch ((ioType ?? "").Trim().ToLowerInvariant())
-                    {
-                        case "input": io = TPortIO.ePortInput; break;
-                        case "output": io = TPortIO.ePortOutput; break;
-                        case "bidirectional": case "bidir": io = TPortIO.ePortBidirectional; break;
-                    }
-                    entry.SetState_IOType((int)io);
-                }
-                catch (Exception ex) { Catch.Log(ex); }
-                try
-                {
-                    int s = 0;
-                    switch ((side ?? "left").Trim().ToLowerInvariant())
-                    {
-                        case "right": s = 1; break;
-                        case "top": s = 2; break;
-                        case "bottom": s = 3; break;
-                    }
-                    entry.SetState_Side(s);
-                }
-                catch (Exception ex) { Catch.Log(ex); }
+                entry.SetState_IOType((int)io);
+                entry.SetState_Side((int)entrySide);
                 entry.SetState_DistanceFromTop(MMToSch(distanceFromTop_mm));
 
                 ISch_BasicContainerHelper.AddSchObject(symbol, entry);
@@ -520,12 +501,7 @@ namespace AI.Assistant
                 }
                 ModifySchObject(impl, () =>
                 {
-                    impl.SetState_ModelType("PCBLIB");
-                    impl.SetState_ModelName(footprintName);
-                    try { impl.SetState_IsCurrent(true); } catch (Exception ex) { Catch.Log(ex); }
-                    try { impl.SetState_UseComponentLibrary(false); } catch (Exception ex) { Catch.Log(ex); }
-                    if (!string.IsNullOrWhiteSpace(libraryPath))
-                        try { impl.SetState_Description(libraryPath); } catch (Exception ex) { Catch.Log(ex); }
+                    ConfigureFootprintModel(impl, footprintName, libraryPath);
                 });
 
                 SchRefreshDoc(doc);
@@ -533,6 +509,19 @@ namespace AI.Assistant
                     + (string.IsNullOrWhiteSpace(libraryPath) ? "." : " (" + libraryPath + ").");
             }
             catch (Exception ex) { return "Error: " + ex.Message; }
+        }
+
+        private static void ConfigureFootprintModel(ISch_Implementation impl, string footprintName, string libraryPath)
+        {
+            impl.SetState_ModelType("PCBLIB");
+            impl.SetState_ModelName(footprintName);
+            impl.SetState_IsCurrent(true);
+            impl.SetState_UseComponentLibrary(false);
+            if (!string.IsNullOrWhiteSpace(libraryPath))
+            {
+                impl.ClearAllDatafileLinks();
+                impl.AddDataFileLink(footprintName, libraryPath, "PCBLIB");
+            }
         }
 
         /// <summary>Sets the drawing sheet size (mm) for custom-sheet mode.</summary>

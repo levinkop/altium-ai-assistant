@@ -149,6 +149,7 @@
     <Compile Include="Shared\JsonUtil.cs" />
     <Compile Include="Shared\ToolResult.cs" />
     <Compile Include="Shared\App.cs" />
+    <Compile Include="Shared\AgentStatus.cs" />
     <Compile Include="Shared\ApprovalBroker.cs" />
     <Compile Include="Shared\DesignCheckpoint.cs" />
     <Compile Include="Shared\AgentFileLocator.cs" />
@@ -221,5 +222,17 @@
     </ItemGroup>
     <RemoveDir Directories="$(AltiumExtensionsDir)" Condition="Exists('$(AltiumExtensionsDir)')" ContinueOnError="true" />
     <Copy SourceFiles="@(_DeployFiles)" DestinationFiles="@(_DeployFiles->'$(AltiumExtensionsDir)\%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+  <!-- Install the built configuration after a successful build. Set InstallAllAltium=false
+       for build-only or automated validation. The installer requires an elevated shell. -->
+  <Target Name="InstallAllAltium" AfterTargets="Build"
+          Condition="'$(InstallAllAltium)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\install-all.bat&quot; -BuildOutput &quot;$(TargetDir).&quot;"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ConsoleToMSBuild="true">
+      <Output TaskParameter="ExitCode" PropertyName="_InstallAllAltiumExitCode" />
+      <Output TaskParameter="ConsoleOutput" ItemName="_InstallAllAltiumOutput" />
+    </Exec>
+    <Warning Condition="'$(_InstallAllAltiumExitCode)' != '0'"
+             Text="Altium installation failed (exit code $(_InstallAllAltiumExitCode)): @(_InstallAllAltiumOutput, ' ')" />
   </Target>
 </Project>

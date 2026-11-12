@@ -1,4 +1,4 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<Grid TextElement.FontFamily="Segoe UI" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:s="clr-namespace:System.Windows.Controls;assembly=PresentationFramework"
       xmlns:prim="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
@@ -42,7 +42,7 @@
       <Setter Property="beh:ReadOnlyText.SelectionBrush" Value="{StaticResource SelectionBrushColor}" />
       <Setter Property="Padding" Value="6,3" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Height" Value="28" />
     </Style>
@@ -52,7 +52,7 @@
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
       <Setter Property="Background" Value="{StaticResource InputBgBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Height" Value="28" />
       <Setter Property="Width" Value="90" />
@@ -88,7 +88,7 @@
       <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="s:ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
       <Setter Property="s:ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
@@ -132,7 +132,7 @@
     <!-- ComboBox -->
     <Style TargetType="{x:Type s:ComboBox}">
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Height" Value="28" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -285,37 +285,42 @@
 
       <s:TextBlock Grid.Row="0" Grid.Column="0" Text="Name"
                  VerticalAlignment="Center" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="12" Margin="0,0,10,8" />
+                 FontFamily="Segoe UI" FontSize="12" Margin="0,0,10,8" />
       <s:TextBox Grid.Row="0" Grid.Column="1" x:Name="_nameBox" Margin="0,0,0,8" />
 
       <s:TextBlock Grid.Row="1" Grid.Column="0" Text="Type"
                  VerticalAlignment="Center" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="12" Margin="0,0,10,8" />
+                 FontFamily="Segoe UI" FontSize="12" Margin="0,0,10,8" />
       <s:ComboBox Grid.Row="1" Grid.Column="1" x:Name="_typeBox" Margin="0,0,0,8" />
 
       <s:TextBlock Grid.Row="2" Grid.Column="0" Text="Base URL"
                  VerticalAlignment="Center" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="12" Margin="0,0,10,8" />
+                 FontFamily="Segoe UI" FontSize="12" Margin="0,0,10,8" />
       <s:TextBox Grid.Row="2" Grid.Column="1" x:Name="_baseBox" Margin="0,0,0,8" />
 
       <s:TextBlock Grid.Row="3" Grid.Column="0" Text="Model"
                  VerticalAlignment="Center" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="12" Margin="0,0,10,8" />
-      <s:ComboBox Grid.Row="3" Grid.Column="1" x:Name="_modelBox" IsEditable="True" Margin="0,0,0,8" />
+                 FontFamily="Segoe UI" FontSize="12" Margin="0,0,10,8" />
+      <Grid Grid.Row="3" Grid.Column="1" Margin="0,0,0,8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <s:ComboBox x:Name="_modelBox" IsEditable="True" />
+        <s:Button Grid.Column="1" x:Name="_refreshModelsButton" Content="Refresh" Margin="8,0,0,0" />
+      </Grid>
 
       <s:TextBlock Grid.Row="4" Grid.Column="0" Text="API Key (empty for local)"
                  VerticalAlignment="Center" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="12" Margin="0,0,10,0" />
+                 FontFamily="Segoe UI" FontSize="12" Margin="0,0,10,0" />
       <s:TextBox Grid.Row="4" Grid.Column="1" x:Name="_keyBox" />
     </Grid>
 
     <!-- Hint + config path -->
     <StackPanel Grid.Row="3" VerticalAlignment="Bottom" Margin="0,14,0,0">
       <s:TextBlock Text="Tip: use 'API Keys...' to connect the known providers (OpenCode, OpenAI, Claude, DeepSeek, Gemini, Groq, Mistral, Together, local Ollama/LM Studio/llama.cpp) in one go.&#x0a;OpenCode (Zen): base https://opencode.ai/zen/v1 (e.g. big-pickle).&#x0a;OpenCode Go: base https://opencode.ai/zen/go/v1 (deepseek-v4-flash, kimi, glm...). API key from opencode.ai/auth.&#x0a;Local model: choose 'Local (Ollama/LM Studio)' - API key not required.&#x0a;llama.cpp: http://localhost:8080/v1     Ollama: http://localhost:11434/v1     LM Studio: http://localhost:1234/v1"
-                 Foreground="{StaticResource DimBrush}" FontFamily="Consolas" FontSize="11"
+                 Foreground="{StaticResource DimBrush}" FontFamily="Segoe UI" FontSize="11"
                  TextWrapping="Wrap" LineHeight="16" />
+      <s:TextBlock x:Name="_modelStatus" Foreground="{StaticResource DimBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
       <s:TextBlock x:Name="_configPathLabel" Foreground="{StaticResource DimBrush}"
-                 FontFamily="Consolas" FontSize="11" Margin="0,8,0,0"
+                 FontFamily="Segoe UI" FontSize="11" Margin="0,8,0,0"
                  TextWrapping="Wrap" />
     </StackPanel>
 

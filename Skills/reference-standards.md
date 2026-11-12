@@ -10,21 +10,28 @@ The user asks for a number or rule: "how much current can a 0.5 mm trace carry?"
 ## Trace current (IPC-2221, 1 oz / 35 µm copper, external layer, ~10 C rise)
 | Trace width mm (mil) | Current (rule of thumb) |
 |---|---|
-| 0.25 (10) | ~0.3 A |
-| 0.5 (20) | ~0.6 A |
-| 1.0 (40) | ~1.2 A |
-| 2.0 (80) | ~2.4 A |
+| 0.25 (10) | ~0.88 A |
+| 0.5 (20) | ~1.45 A |
+| 1.0 (40) | ~2.39 A |
+| 2.0 (80) | ~3.95 A |
 
 - Precise formula (external): I = 0.048 * dT^0.44 * A^0.725, A = width x thickness in mil^2.
-- Internal (buried) traces carry roughly HALF the external current for the same width/rise.
+- These values are calculated from the legacy formula below, not measured ratings.
+  Use IPC-2152-based analysis with the actual stackup, copper, nearby planes and thermal
+  conditions for current sizing. No fixed trace/via current rating applies to every board.
+- The legacy internal-layer coefficient is 0.024; do not treat its half-current result
+  as a universal physical relationship for modern stackups.
 - Derate for long runs and hot environments; keep 2x margin for continuous loads.
 - Copper weight: 1 oz = 35 um = 1.37 mil. 0.5 oz = 17.5 um, 2 oz = 70 um, 3 oz = 105 um.
 - A 0.4-0.5 mm via carries ~1 A; use multiple parallel vias (stitching) for more.
 
 ## Clearances (IPC-2221, conductor-to-conductor, external, DC / <50 V)
-- IPC Class 2 (standard): 0.2 mm (8 mil) minimum; IPC-2 high-density 0.15 mm (6 mil).
-- IPC Class 3 (high reliability): 0.25 mm (10 mil).
-- For mains/isolated voltages use the IPC table: 100 V -> 0.5 mm, 200 V -> 1.0 mm, 300 V -> 1.5 mm, 500 V -> 2.5 mm (creepage depends on pollution degree / material group - consult the standard).
+- IPC product Class 2/3 is not a universal clearance table. Values such as 0.15 or
+  0.2 mm may be fabrication capabilities; verify the selected manufacturer's limits.
+- Electrical spacing depends on working/transient voltage, conductor environment,
+  coating, altitude, pollution degree, material group and applicable product standard.
+  For mains/isolation, obtain the actual clearance AND creepage requirements from the
+  applicable IEC/UL/product standard; do not extrapolate a voltage-only table here.
 - Silkscreen must not overlap pads (0.1 mm min gap typical). Solder mask expansion is normally 0.05-0.1 mm larger than the pad; solder paste is usually the pad size.
 
 ## Annular ring and vias
@@ -40,7 +47,8 @@ The user asks for a number or rule: "how much current can a 0.5 mm trace carry?"
 ## E-series standard values (multiply by 10^n)
 - E24 (5%): 10 11 12 13 15 16 18 20 22 24 27 30 33 36 39 43 47 51 56 62 68 75 82 91.
 - E96 (1%): same decades with 96 values; common ones: 100 102 105 107 110 113 115 118 121 124 127 130 133 137 140 143 147 150 154 158 162 165 169 174 178 182 187 191 196 200 205 210 215 221 226 232 237 243 249 255 261 267 274 280 287 294 301 309 316 324 332 340 348 357 365 374 383 392 402 412 422 432 442 453 464 475 487 499 511 523 536 549 562 576 590 604 619 634 649 665 681 698 715 732 750 768 787 806 825 845 866 887 909 931 953 976.
-- Use the standard series for the tolerance: E24 for 5%, E96 for 1%. If a user asks for "2 k", pick 2.2 k (E24) or 2.0 k (E96) and confirm.
+- E-series are preferred values, not restrictions on commercially available tolerances.
+  2.0 kohm is in E24; preserve a requested value unless a verified design reason requires a change.
 
 ## IPC-7351 land pattern naming (footprints)
 - Format: PACKAGE[-OPTION][-PITCH]-FOOTPRINT-DENSITY, e.g. CAPC0603X60N, RESC0603X40N, SOIC127P600X175-8N.

@@ -23,9 +23,9 @@ screenshot, the violation text, or permission to inspect (`pcb_capture_screensho
 
 ## Phase 2 — Reproduce and minimize
 Run the loop. Confirm it reproduces the user's exact symptom — not a nearby failure.
-Then shrink the scenario: cut components, segments, nets or rule scopes one at a time,
-re-running the loop after each cut, keeping only what is load-bearing. Done when every
-remaining element is needed — removing any one makes the loop go green.
+Minimize the scenario in a separate saved project copy with a verified backup, never by
+deleting components, nets or rule scopes from the user's original design. Prefer filtered
+read-only inspection. Re-run the loop after each change in the copy.
 
 ## Phase 3 — Hypothesize
 Generate 3-5 ranked hypotheses before testing any. Each must be falsifiable:

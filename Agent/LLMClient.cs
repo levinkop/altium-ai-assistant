@@ -64,6 +64,20 @@ namespace AI.Assistant
     public class LLMClient
     {
         private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        private readonly string _sessionId;
+
+        public LLMClient(string sessionId = null)
+        {
+            _sessionId = string.IsNullOrEmpty(sessionId) ? Guid.NewGuid().ToString("N") : sessionId;
+        }
+
+        private void AddOpenCodeSession(HttpRequestMessage request, AgentProfile profile)
+        {
+            if (Uri.TryCreate(profile.Base, UriKind.Absolute, out var uri) &&
+                string.Equals(uri.Host, "opencode.ai", StringComparison.OrdinalIgnoreCase) &&
+                uri.AbsolutePath.StartsWith("/zen/go/", StringComparison.OrdinalIgnoreCase))
+                request.Headers.TryAddWithoutValidation("x-opencode-session", _sessionId);
+        }
 
         public async Task<LLMChatResult> ChatAsync(List<ChatMessage> messages, List<MCPTool> tools, CancellationToken ct)
         {
@@ -171,6 +185,8 @@ namespace AI.Assistant
                     string bearer = await ResolveBearerAsync(profile).ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(bearer))
                         req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearer);
+                    AddGoogleQuotaProject(req, profile);
+                    AddOpenCodeSession(req, profile);
 
                     using (HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
@@ -197,7 +213,8 @@ namespace AI.Assistant
                                 try { chunk = JObject.Parse(data); }
                                 catch (Exception ex) { Catch.Log("ChatStream.Parse", ex); continue; }
 
-                                var choice = chunk["choices"]?[0];
+                                var choices = chunk["choices"] as JArray;
+                                var choice = choices != null && choices.Count > 0 ? choices[0] : null;
                                 if (choice == null) continue;
                                 var delta = choice["delta"];
                                 if (delta == null) continue;
@@ -345,6 +362,8 @@ namespace AI.Assistant
                 {
                     if (!string.IsNullOrEmpty(bearer))
                         req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearer);
+                    AddGoogleQuotaProject(req, profile);
+                    AddOpenCodeSession(req, profile);
                 }, ct).ConfigureAwait(false);
 
                 if (call.Error != null)
@@ -357,7 +376,8 @@ namespace AI.Assistant
                 }
 
                 var json = JObject.Parse(call.Raw);
-                var choice = json["choices"]?[0];
+                var choices = json["choices"] as JArray;
+                var choice = choices != null && choices.Count > 0 ? choices[0] : null;
                 if (choice == null)
                     return new LLMChatResult { Error = "No choices in LLM response" };
 
@@ -913,7 +933,60 @@ namespace AI.Assistant
         /// from Google when expired) when the profile was connected via "Sign in with Google",
         /// otherwise the plain API key.
         /// </summary>
-        private static async Task<string> ResolveBearerAsync(AgentProfile profile)
+        private static void AddGoogleQuotaProject(HttpRequestMessage request, AgentProfile profile)
+        {
+            if (!profile.HasOAuth || !string.Equals(profile.Id, "google", StringComparison.OrdinalIgnoreCase)) return;
+            string project = profile.OAuthProjectId ?? Environment.GetEnvironmentVariable("ALTIUM_AI_GOOGLE_PROJECT");
+            if (!string.IsNullOrWhiteSpace(project)) request.Headers.TryAddWithoutValidation("x-goog-user-project", project.Trim());
+        }
+
+        /// <summary>Lists models visible to the credentials of the selected provider.</summary>
+        public static async Task<List<string>> ListModelsAsync(AgentProfile profile)
+        {
+            if (profile == null || string.IsNullOrWhiteSpace(profile.Base))
+                throw new InvalidOperationException("Enter a base URL first.");
+            bool anthropic = string.Equals(profile.Type, "anthropic", StringComparison.OrdinalIgnoreCase);
+            string endpoint = profile.Base.TrimEnd('/') + (anthropic ? "/v1/models?limit=1000" : "/models");
+            string token = await ResolveBearerAsync(profile, false).ConfigureAwait(false);
+            var models = new HashSet<string>(StringComparer.Ordinal);
+            var cursors = new HashSet<string>(StringComparer.Ordinal);
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+            {
+                while (true)
+                {
+                    using (var request = new HttpRequestMessage(HttpMethod.Get, endpoint))
+                    {
+                        if (!string.IsNullOrEmpty(token))
+                        {
+                            if (anthropic) request.Headers.TryAddWithoutValidation("x-api-key", token);
+                            else request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                        }
+                        if (anthropic) request.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+                        AddGoogleQuotaProject(request, profile);
+                        using (var response = await _http.SendAsync(request, timeout.Token).ConfigureAwait(false))
+                        {
+                            if (!response.IsSuccessStatusCode)
+                                throw new InvalidOperationException("Model list request failed (HTTP " + (int)response.StatusCode + "). Check the credentials and provider URL.");
+                            var body = JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                            var data = body["data"] as JArray;
+                            if (data == null) throw new InvalidOperationException("Provider returned an unsupported model list.");
+                            foreach (var item in data)
+                            {
+                                string id = (string)item["id"];
+                                if (!string.IsNullOrWhiteSpace(id)) models.Add(id);
+                            }
+                            string cursor = anthropic && (bool?)body["has_more"] == true ? (string)body["last_id"] : null;
+                            if (string.IsNullOrEmpty(cursor)) break;
+                            if (!cursors.Add(cursor)) throw new InvalidOperationException("Provider returned a repeated model list page.");
+                            endpoint = profile.Base.TrimEnd('/') + "/v1/models?limit=1000&after_id=" + Uri.EscapeDataString(cursor);
+                        }
+                    }
+                }
+            }
+            return models.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static async Task<string> ResolveBearerAsync(AgentProfile profile, bool persist = true)
         {
             if (!profile.HasOAuth)
                 return profile.Key;
@@ -928,7 +1001,7 @@ namespace AI.Assistant
                         .ConfigureAwait(false);
                     profile.OAuthAccessToken = fresh.AccessToken;
                     profile.OAuthAccessTokenExpiry = fresh.ExpiresUtc;
-                    App.Agents?.PersistProfile(profile);
+                    if (persist) App.Agents?.PersistProfile(profile);
                 }
                 catch (Exception ex)
                 {

@@ -1,7 +1,7 @@
 # Assembly variants (DNP / alternates)
 
 description: Create build variants, mark not-fitted and alternate components, and export a variant-aware BOM.
-requires: project_add_variant, variant_add_component, project_list_variants, bom_extract_variant
+tools: project_add_variant, variant_add_component, project_list_variants, bom_extract_variant
 
 ## Steps
 
@@ -19,3 +19,10 @@ requires: project_add_variant, variant_add_component, project_list_variants, bom
 6. Delete an obsolete variant with `project_delete_variant`.
 7. Re-run `pcb_bom_alignment` after changing variants to catch parts that exist on the
    PCB but are excluded from the build.
+
+## Verification limits
+- `pcb_bom_alignment` compares designators/footprints; it does not prove that assembly
+  outputs applied a variant. Inspect generated pick-and-place/BOM files explicitly.
+- Alternate text is not proof that the replacement's symbol, pin map, footprint and
+  parameters resolved. The grouped BOM reports alternates separately from fitted Qty;
+  reconcile them against Altium's variant manager before purchasing or release.

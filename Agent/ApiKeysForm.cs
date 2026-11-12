@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -30,11 +31,16 @@ namespace AI.Assistant
             public KnownProvider Provider;
             public CheckBox Check;
             public PasswordBox Key;
-            public Button GoogleButton;
-            public GoogleOAuthTokens OAuth;
+
+
         }
 
         public static void Open()
+        {
+            ShowDialogForKeys();
+        }
+
+        internal static bool ShowDialogForKeys()
         {
             var dialog = new ApiKeysForm();
             try
@@ -47,7 +53,7 @@ namespace AI.Assistant
                 }
             }
             catch (Exception ex) { Catch.Log(ex); }
-            dialog.ShowDialog();
+            return dialog.ShowDialog() == true;
         }
 
         private ApiKeysForm()
@@ -61,10 +67,10 @@ namespace AI.Assistant
             Title = "AI Assistant - Connect API keys";
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Width = 720;
+            Width = 620;
             SizeToContent = SizeToContent.Height;
             Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16));
-            FontFamily = new FontFamily("Consolas");
+            FontFamily = new FontFamily("Segoe UI");
             FontSize = 12;
             Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
 
@@ -88,8 +94,7 @@ namespace AI.Assistant
                 }
             }
 
-            _configPathLabel.Text = "Config: " + App.Agents.ConfigPath +
-                "\nKeys are stored in this file as plain text.";
+            _configPathLabel.Text = "Credentials are stored locally as plain text.";
         }
 
         private void BuildRows()
@@ -100,13 +105,12 @@ namespace AI.Assistant
 
             var white = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
             var text = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
-            var dim = new SolidColorBrush(Color.FromRgb(0x7A, 0x7A, 0x7A));
             var caret = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8));
             var border = new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3C));
             var bg = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2C));
             var sel = new SolidColorBrush(Color.FromRgb(0x1E, 0x66, 0x8B));
 
-            foreach (var prov in KnownProviders.All)
+            foreach (var prov in KnownProviders.All.OrderBy(p => p.Id == "openai" ? 0 : p.Id == "claude" ? 1 : 2))
             {
                 var check = new CheckBox
                 {
@@ -118,22 +122,12 @@ namespace AI.Assistant
                 {
                     Text = prov.Name,
                     Foreground = white,
-                    FontFamily = new FontFamily("Consolas"),
+                    FontFamily = new FontFamily("Segoe UI"),
                     FontSize = 12,
                     TextWrapping = TextWrapping.Wrap
                 };
-                var meta = new TextBlock
-                {
-                    Text = prov.Base + "   " + prov.KeyHint,
-                    Foreground = dim,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 10,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 2, 0, 0)
-                };
                 var metaStack = new StackPanel { Margin = new Thickness(0, 2, 12, 2) };
                 metaStack.Children.Add(name);
-                metaStack.Children.Add(meta);
 
                 var key = new PasswordBox
                 {
@@ -144,7 +138,7 @@ namespace AI.Assistant
                     Foreground = text,
                     CaretBrush = caret,
                     SelectionBrush = sel,
-                    FontFamily = new FontFamily("Consolas"),
+                    FontFamily = new FontFamily("Segoe UI"),
                     FontSize = 12,
                     Padding = new Thickness(6, 3, 6, 3),
                     VerticalContentAlignment = VerticalAlignment.Center,
@@ -165,38 +159,9 @@ namespace AI.Assistant
                 Grid.SetColumn(check, 0);
                 Grid.SetColumn(metaStack, 1);
 
-                Row row = null;
-                if (string.Equals(prov.Id, "google", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Google Gemini can also be connected via "Sign in with Google" (OAuth)
-                    // instead of an API key. The button runs the OAuth flow; the key box then
-                    // becomes optional and is only used when no OAuth tokens exist.
-                    var googleButton = new Button
-                    {
-                        Content = "Sign in with Google",
-                        Width = 170,
-                        Height = 26,
-                        FontFamily = new FontFamily("Consolas"),
-                        FontSize = 11,
-                        Padding = new Thickness(6, 0, 6, 0),
-                        Margin = new Thickness(0, 0, 0, 0)
-                    };
-                    var stack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                    key.Width = 160;
-                    stack.Children.Add(key);
-                    stack.Children.Add(googleButton);
-                    Grid.SetColumn(stack, 2);
-                    grid.Children.Add(stack);
-
-                    row = new Row { Provider = prov, Check = check, Key = key, GoogleButton = googleButton };
-                    googleButton.Click += (s, e) => SignInGoogle(row);
-                }
-                else
-                {
-                    Grid.SetColumn(key, 2);
-                    grid.Children.Add(key);
-                    row = new Row { Provider = prov, Check = check, Key = key };
-                }
+                Grid.SetColumn(key, 2);
+                grid.Children.Add(key);
+                var row = new Row { Provider = prov, Check = check, Key = key };
 
                 grid.Children.Add(check);
                 grid.Children.Add(metaStack);
@@ -206,56 +171,29 @@ namespace AI.Assistant
             }
         }
 
-        private void SignInGoogle(Row row)
-        {
-            try
-            {
-                var tokens = GoogleOAuthForm.Open();
-                if (tokens == null) return;
-                row.OAuth = tokens;
-                row.Key.Password = "";
-                row.Check.IsChecked = true;
-                MessageBox.Show(this, "Google account connected. Tokens will be saved with the profile.",
-                    "Sign in with Google", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                Catch.Log("ApiKeys.SignInGoogle", ex);
-                MessageBox.Show(this, "Google sign-in failed: " + ex.Message, "Sign in with Google",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
         private void Save()
         {
             var keys = new Dictionary<string, string>();
-            var oauth = new Dictionary<string, GoogleOAuthTokens>();
+
             int connected = 0;
             foreach (var row in _rows)
             {
                 if (row.Check.IsChecked != true) continue;
                 string key = row.Key.Password.Trim();
-                if (row.Provider.RequiresKey && string.IsNullOrEmpty(key) && row.OAuth == null)
+                if (row.Provider.RequiresKey && string.IsNullOrEmpty(key))
                 {
                     MessageBox.Show(this, "Enter an API key for '" + row.Provider.Name +
-                        "' (or use 'Sign in with Google' for Gemini), or uncheck it.", "Connect API keys",
+                        "', or uncheck it.", "Connect API keys",
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                if (row.OAuth != null)
-                {
-                    oauth[row.Provider.Id] = row.OAuth;
-                }
-                else
-                {
-                    keys[row.Provider.Id] = key;
-                }
+                keys[row.Provider.Id] = key;
                 connected++;
             }
 
             try
             {
-                App.Agents.ApplyApiKeys(keys, oauth);
+                App.Agents.ApplyApiKeys(keys);
             }
             catch (Exception ex)
             {

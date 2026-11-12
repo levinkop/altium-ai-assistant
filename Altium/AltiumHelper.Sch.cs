@@ -470,12 +470,31 @@ namespace AI.Assistant
             {
                 var impl = obj as ISch_Implementation;
                 if (impl == null) return true;
-                models.Add(new Dictionary<string, object>
+                var model = new Dictionary<string, object>
                 {
                     ["ModelType"] = SafeStr(() => impl.GetState_ModelType()),
                     ["ModelName"] = SafeStr(() => impl.GetState_ModelName()),
                     ["IsCurrent"] = SafeBool(() => impl.GetState_IsCurrent())
-                });
+                };
+                var links = new List<Dictionary<string, object>>();
+                try
+                {
+                    int count = impl.GetState_DatafileLinkCount();
+                    for (int i = 0; i < count; i++)
+                    {
+                        var link = impl.Internal_GetState_SchDatafileLink(i) as ISch_ModelDatafileLink;
+                        if (link == null) throw new InvalidOperationException("Could not read model data-file link " + i + ".");
+                        links.Add(new Dictionary<string, object>
+                        {
+                            ["EntityName"] = link.GetState_EntityName(),
+                            ["Location"] = link.GetState_Location(),
+                            ["FileKind"] = link.GetState_FileKind()
+                        });
+                    }
+                }
+                catch (Exception ex) { model["error"] = "Model links are incomplete: " + ex.Message; }
+                model["DatafileLinks"] = links;
+                models.Add(model);
                 return true;
             });
             info["Models"] = models;
@@ -525,10 +544,10 @@ namespace AI.Assistant
         }
 
         /// <summary>
-        /// Lists wires on a sheet: vertex count, first vertex (mm), bounding box (mm).
-        /// Use for connectivity review; heavy sheets are paged via cursor/page_size.
+        /// Lists wires on a sheet with all ordered vertices in absolute sheet millimeters.
+        /// Geometry read failures are returned explicitly; geometry alone does not prove net connectivity.
         /// </summary>
-        public static List<Dictionary<string, object>> SchListWires(string sheet = null)
+        public static List<Dictionary<string, object>> SchListWires(string sheet = null, string uniqueId = null)
         {
             var result = new List<Dictionary<string, object>>();
             ISch_Document doc = GetSchDocument(sheet, out string err);
@@ -540,17 +559,38 @@ namespace AI.Assistant
 
             ForEachSchObject(doc, SCH.TObjectId.eWire, "SchListWires", obj =>
             {
+                string id = SafeStr(() => obj.GetState_UniqueId());
+                if (!string.IsNullOrWhiteSpace(uniqueId) && !string.Equals(id, uniqueId, StringComparison.OrdinalIgnoreCase)) return true;
                 var poly = obj as ISch_Polygon;
                 int vCount = 0;
                 try { vCount = poly == null ? 0 : poly.GetState_VerticesCount(); } catch (Exception ex) { Catch.Log(ex); }
-                SchLocation(obj, out double x, out double y);
-                result.Add(new Dictionary<string, object>
+                var item = new Dictionary<string, object>
                 {
                     ["VertexCount"] = vCount,
-                    ["StartX_mm"] = x,
-                    ["StartY_mm"] = y,
-                    ["UniqueId"] = SafeStr(() => obj.GetState_UniqueId())
-                });
+                    ["UniqueId"] = id
+                };
+                var vertices = new List<Dictionary<string, object>>();
+                try
+                {
+                    if (poly == null || vCount < 2) throw new InvalidOperationException("Wire has no readable polygon geometry.");
+                    for (int i = 1; i <= vCount; i++)
+                    {
+                        var point = poly.Internal_GetState_Vertex(i);
+                        if (point == null) throw new InvalidOperationException("Could not read wire vertex " + i + ".");
+                        vertices.Add(new Dictionary<string, object>
+                        {
+                            ["X_mm"] = SchToMM(point.GetX()),
+                            ["Y_mm"] = SchToMM(point.GetY())
+                        });
+                    }
+                    item["StartX_mm"] = vertices[0]["X_mm"];
+                    item["StartY_mm"] = vertices[0]["Y_mm"];
+                    item["EndX_mm"] = vertices[vCount - 1]["X_mm"];
+                    item["EndY_mm"] = vertices[vCount - 1]["Y_mm"];
+                }
+                catch (Exception ex) { item["error"] = "Wire geometry is incomplete: " + ex.Message; }
+                item["Vertices"] = vertices;
+                result.Add(item);
                 return true;
             });
             return result;

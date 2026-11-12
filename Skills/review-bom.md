@@ -11,7 +11,8 @@ The user asks to check/review/export the BOM, prepare purchasing data.
 2. `bom_extract(grouped=true)` — grouped BOM with quantities and designator lists.
 3. Fix issues one by one:
    - missing value: `sch_set_comment(designator, value)` (ask the user when the value is not derivable);
-   - missing footprint: `sch_set_parameter(designator, "Footprint", name)` after confirming the package;
+   - missing footprint: `sch_set_footprint(designator, footprintName, libraryPath, sheet)`
+     after confirming the package; verify the current PCBLIB model in `sch_get_component`;
    - duplicate designators: rename via `sch_set_designator(old, new)` — confirm with the user first.
 4. Enrich from a component database when available:
    `cmp_db_query(dblib, table, "Value LIKE '10k%'")` to find MPNs, then

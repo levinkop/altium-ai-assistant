@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace AI.Assistant.Controls
 {
@@ -21,6 +22,13 @@ namespace AI.Assistant.Controls
         string ActiveAgentName { get; }
         IList<AgentProfileInfo> Agents { get; }
         void SelectAgent(string id);
+    }
+
+    public interface IAgentModelSource
+    {
+        string ActiveModel { get; }
+        Task<List<string>> ListModelsAsync(string agentId);
+        void SelectModel(string agentId, string model);
     }
 
     public interface IAgentSessionSource

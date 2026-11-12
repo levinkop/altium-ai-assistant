@@ -1,5 +1,8 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -59,7 +62,7 @@ namespace AI.Assistant.Controls.Behaviors
             rtb.Document.Blocks.Add(paragraph);
         }
 
-        private static void AppendRuns(Paragraph paragraph, string markdown)
+        internal static void AppendRuns(Paragraph paragraph, string markdown)
         {
             int i = 0, n = markdown.Length;
             var plain = new StringBuilder();
@@ -146,6 +149,169 @@ namespace AI.Assistant.Controls.Behaviors
                 sb.Append(c);
             }
             return sb.ToString();
+        }
+    }
+
+    /// <summary>Displays a conversation in one selectable document.</summary>
+    public static class ChatDocument
+    {
+        public static readonly DependencyProperty SessionProperty = DependencyProperty.RegisterAttached(
+            "Session", typeof(SessionViewModel), typeof(ChatDocument), new PropertyMetadata(null, OnSessionChanged));
+        public static void SetSession(DependencyObject target, SessionViewModel value) => target.SetValue(SessionProperty, value);
+        public static SessionViewModel GetSession(DependencyObject target) => (SessionViewModel)target.GetValue(SessionProperty);
+
+        private static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
+            "State", typeof(State), typeof(ChatDocument));
+
+        private static void OnSessionChanged(DependencyObject target, DependencyPropertyChangedEventArgs e)
+        {
+            if (!(target is RichTextBox box)) return;
+            box.IsDocumentEnabled = true;
+            (box.GetValue(StateProperty) as State)?.Dispose();
+            var state = new State(box, e.NewValue as SessionViewModel);
+            box.SetValue(StateProperty, state);
+            state.Refresh();
+        }
+
+        private sealed class State : IDisposable
+        {
+            private readonly RichTextBox _box;
+            private readonly SessionViewModel _session;
+            private readonly List<INotifyPropertyChanged> _items = new List<INotifyPropertyChanged>();
+            private readonly List<INotifyCollectionChanged> _collections = new List<INotifyCollectionChanged>();
+            private bool _queued;
+            private bool _disposed;
+
+            public State(RichTextBox box, SessionViewModel session) { _box = box; _session = session; }
+
+            public void Dispose()
+            {
+                _disposed = true;
+                Unsubscribe();
+            }
+
+            private void Unsubscribe()
+            {
+                foreach (var item in _items) item.PropertyChanged -= Changed;
+                foreach (var collection in _collections) collection.CollectionChanged -= CollectionChanged;
+                _items.Clear();
+                _collections.Clear();
+            }
+
+            private void Watch(INotifyPropertyChanged item) { item.PropertyChanged += Changed; _items.Add(item); }
+            private void Watch(INotifyCollectionChanged collection) { collection.CollectionChanged += CollectionChanged; _collections.Add(collection); }
+            private void Changed(object sender, PropertyChangedEventArgs e) => Queue();
+            private void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e) => Queue();
+            private void Queue()
+            {
+                if (_queued || _disposed) return;
+                _queued = true;
+                _box.Dispatcher.BeginInvoke(new Action(() => { _queued = false; if (!_disposed) Refresh(); }));
+            }
+
+            private Brush Brush(string key) => _box.TryFindResource(key) as Brush ?? _box.Foreground;
+
+            public void Refresh()
+            {
+                Unsubscribe();
+                int start = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.Start);
+                int end = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.End);
+                bool atEnd = _box.VerticalOffset >= _box.ExtentHeight - _box.ViewportHeight - 2;
+                double offset = _box.VerticalOffset;
+                var document = new FlowDocument { PagePadding = new Thickness(0), LineHeight = 20 };
+                if (_session != null)
+                {
+                    Watch((INotifyCollectionChanged)_session.Items);
+                    foreach (object item in _session.Items)
+                    {
+                        if (item is MessageItem message)
+                        {
+                            Watch(message);
+                            if (message.IsUser)
+                            {
+                                var text = new TextBox
+                                {
+                                    Text = message.Text ?? "",
+                                    IsReadOnly = true,
+                                    TextWrapping = TextWrapping.Wrap,
+                                    Background = Brushes.Transparent,
+                                    BorderThickness = new Thickness(0),
+                                    Padding = new Thickness(0),
+                                    Foreground = Brush("UserTextBrush"),
+                                    FontFamily = _box.FontFamily,
+                                    FontSize = _box.FontSize
+                                };
+                                var bubble = new Border
+                                {
+                                    Background = Brush("UserBubbleBrush"),
+                                    CornerRadius = new CornerRadius(10),
+                                    Padding = new Thickness(8, 5, 8, 5),
+                                    Margin = new Thickness(32, 12, 0, 12),
+                                    HorizontalAlignment = HorizontalAlignment.Right,
+                                    MaxWidth = 480,
+                                    Child = text
+                                };
+                                document.Blocks.Add(new BlockUIContainer(bubble));
+                                continue;
+                            }
+                            var paragraph = new Paragraph { Margin = new Thickness(0, 10, 0, 10) };
+                            if (message.IsAssistant)
+                            {
+                                paragraph.Foreground = Brush("WhiteBrush");
+                                Markdown.AppendRuns(paragraph, message.Markdown ?? "");
+                            }
+                            else
+                            {
+                                paragraph.Foreground = Brush(message.IsError ? "ErrorBrush" : "DimBrush");
+                                paragraph.Inlines.Add(new Run(message.Text));
+                            }
+                            document.Blocks.Add(paragraph);
+                        }
+                        else if (item is ReasoningSection reasoning)
+                        {
+                            Watch(reasoning);
+                            Watch((INotifyCollectionChanged)reasoning.Steps);
+                            var header = new Paragraph { Margin = new Thickness(0, 4, 0, 2), Foreground = Brush("DimBrush"), FontSize = 10 };
+                            var toggle = new Hyperlink(new Run((reasoning.IsExpanded ? "\u25be " : "\u25b8 ") + reasoning.HeaderText))
+                            {
+                                Foreground = Brush("DimBrush"),
+                                TextDecorations = null
+                            };
+                            toggle.PreviewMouseLeftButtonDown += (s, e) =>
+                            {
+                                reasoning.IsExpanded = !reasoning.IsExpanded;
+                                e.Handled = true;
+                            };
+                            toggle.Click += (s, e) => reasoning.IsExpanded = !reasoning.IsExpanded;
+                            header.Inlines.Add(toggle);
+                            document.Blocks.Add(header);
+                            foreach (var step in reasoning.Steps)
+                            {
+                                Watch(step);
+                                if (!reasoning.IsExpanded) continue;
+                                var paragraph = new Paragraph { Margin = new Thickness(12, 1, 0, 2), FontSize = 11,
+                                    Foreground = Brush(step.IsFailed ? "ErrorBrush" : "DimBrush") };
+                                if (step.HasGlyph) paragraph.Inlines.Add(new Run(step.Glyph + " ") { FontWeight = FontWeights.Bold });
+                                paragraph.Inlines.Add(new Run(step.IsResult ? step.DisplayText : step.Text));
+                                document.Blocks.Add(paragraph);
+                            }
+                        }
+                        else if (item is PlanSection plan)
+                        {
+                            Watch(plan);
+                            var paragraph = new Paragraph { Margin = new Thickness(0, 4, 0, 6), Foreground = Brush("PlanBrush") };
+                            paragraph.Inlines.Add(new Run("Plan\n") { FontWeight = FontWeights.Bold });
+                            Markdown.AppendRuns(paragraph, plan.Markdown ?? "");
+                            document.Blocks.Add(paragraph);
+                        }
+                    }
+                }
+                _box.Document = document;
+                var selectionStart = document.ContentStart.GetPositionAtOffset(start) ?? document.ContentEnd;
+                var selectionEnd = document.ContentStart.GetPositionAtOffset(end) ?? document.ContentEnd;
+                _box.Selection.Select(selectionStart, selectionEnd);
+                if (atEnd) _box.ScrollToEnd(); else _box.ScrollToVerticalOffset(offset);
+            }
         }
     }
 

@@ -110,13 +110,14 @@ namespace AI.Assistant
                     if (doc == null) continue;
                     bool modified = false;
                     try { modified = doc.GetModified(); } catch (Exception ex) { Catch.Log(ex); }
-                    if (!modified) continue;
+                    if (!modified && File.Exists(path)) continue;
+                    if (!modified) doc.SetModified(true);
                     string kind = GetDocumentKindByPath(path);
-                    if (doc.DoSafeFileSave(kind)) saved++; else failed++;
+                    if (doc.DoSafeFileSave(kind) && File.Exists(path)) saved++; else failed++;
                 }
                 catch (Exception ex) { LogCatch("SaveAllDocuments." + path, ex); failed++; }
             }
-            return "Saved " + saved + " document(s)" + (failed > 0 ? ", " + failed + " failed" : "") + ".";
+            return (failed > 0 ? "Error: " : "") + "Saved " + saved + " document(s)" + (failed > 0 ? ", " + failed + " failed or missing on disk" : "") + ".";
         }
 
         /// <summary>Closes a document by full path (saves it first when modified).</summary>
@@ -129,10 +130,11 @@ namespace AI.Assistant
                 if (doc == null) return "Error: document is not open: " + fullPath;
                 bool modified = false;
                 try { modified = doc.GetModified(); } catch (Exception ex) { Catch.Log(ex); }
-                if (modified)
+                if (modified || !File.Exists(fullPath))
                 {
+                    if (!modified) doc.SetModified(true);
                     string kind = GetDocumentKindByPath(fullPath);
-                    if (!doc.DoSafeFileSave(kind)) return "Error: could not save " + fullPath + " before closing.";
+                    if (!doc.DoSafeFileSave(kind) || !File.Exists(fullPath)) return "Error: could not save " + fullPath + " before closing; the document remains open.";
                 }
                 DXP.GlobalVars.Client.CloseDocument(doc);
                 return "Closed document: " + fullPath;
@@ -255,7 +257,7 @@ namespace AI.Assistant
                     RT_ClientServerInterface.IServerDocument doc = DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
                     if (doc == null) continue;
                     doc.SetFileName(path);
-                    if (!doc.DoFileSave(kind)) continue;
+                    if (!doc.DoFileSave(kind) || !File.Exists(path)) continue;
                     try { prjAddDocument(path); } catch (Exception ex) { Catch.Log(ex); }
                     try { DXP.GlobalVars.Client.ShowDocument(doc); } catch (Exception ex) { Catch.Log(ex); }
                     return null;

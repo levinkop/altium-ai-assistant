@@ -1,7 +1,7 @@
 # Fabrication and assembly release
 
 description: Generate Gerber, NC drill, pick-and-place, PDF, netlist and STEP outputs and verify the board before release.
-requires: pcb_run_drc, pcb_export_outputs, pcb_export_step, outjob_list_outputs, design_health_report
+tools: pcb_run_drc, pcb_export_outputs, pcb_export_step, outjob_list_outputs, design_health_report
 
 ## Steps
 
@@ -21,3 +21,5 @@ requires: pcb_run_drc, pcb_export_outputs, pcb_export_step, outjob_list_outputs,
    any output that failed (version differences in predefined output names).
 8. Check the BOM with `bom_extract` / `bom_export` and, when a variant is active,
    `bom_extract_variant` so DNP parts are excluded from the assembly drawing.
+   Verify DNP/alternate handling in the actual generated files; a variant BOM query
+   does not configure or verify the assembly drawing or output job.

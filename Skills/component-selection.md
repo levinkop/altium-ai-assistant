@@ -27,7 +27,10 @@ The user asks "which value", "what part", "do I need a cap here", "is this the r
 ## Power
 - Linear regulator: pick dropout < (Vin_min - Vout), e.g. LDO with 0.3 V dropout for 5->3.3 V is fine, for 3.3->3.0 V too tight. Add input/output caps per datasheet (1-10 uF + 100 nF).
 - Buck converter: inductor value per the IC's datasheet formula (usually 2.2-10 uH for a few A), output cap with low ESR, feedback divider from the datasheet's values - never invent the divider (use the recommended 1% resistors).
-- MOSFET: check Vgs threshold vs drive voltage, Vds vs max voltage (2x margin), Id continuous and pulsed vs peak, Rds(on) heat (P = I^2 * Rds(on), keep junction < 85 C), package power dissipation.
+- MOSFET: require an Rds(on) specification at the actual gate drive, not just Vgs(th)
+  (threshold is measured at a small current and does not prove full enhancement).
+  Check Vds/transient margin, SOA, switching losses, Rds(on) vs temperature, thermal
+  resistance and the specified junction-temperature limit under the actual cooling conditions.
 
 ## Clocks / crystals
 - 8-16 MHz fundamental crystal: load caps = 2 * (Cload - Cstray), Cstray ~ 3-5 pF. Cload from the crystal datasheet (commonly 18-20 pF -> caps ~30-33 pF).

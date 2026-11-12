@@ -92,6 +92,7 @@ namespace AI.Assistant.Controls.ViewModels
         public void ResetRun()
         {
             _reasoning = new ReasoningSection();
+            _plan = new PlanSection();
             _currentAssistant = null;
             _pendingAnswer = "";
             _markdown = "";
@@ -111,7 +112,6 @@ namespace AI.Assistant.Controls.ViewModels
         {
             EnsureReasoning();
             _reasoning.IsRunning = true;
-            _reasoning.IsExpanded = true;
         }
 
         public void AddStep(string text)
@@ -148,7 +148,7 @@ namespace AI.Assistant.Controls.ViewModels
         public void FinishReasoning()
         {
             _reasoning.IsRunning = false;
-            if (_reasoning.StepCount == 0)
+            if (_reasoning.Steps.Count == 0)
             {
                 Items.Remove(_reasoning);
                 _reasoning.Steps.Clear();
