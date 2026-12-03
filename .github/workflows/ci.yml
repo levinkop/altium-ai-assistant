@@ -51,7 +51,7 @@ jobs:
         run: |
           test -f LICENSE
           test -f README.md
-          test -f AI.Assistant.ins
+          test -f extension/AI.Assistant.ins
           test -f AI.Assistant.sln
 
       - uses: actions/setup-dotnet@v4

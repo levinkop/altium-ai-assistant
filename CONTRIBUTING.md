@@ -8,7 +8,7 @@ Build on Windows with the .NET Framework 4.8 targeting pack, .NET SDK, NuGet,
 and a locally installed Altium SDK as described in the [README](README.md).
 Builds create a standalone installer in `Releases` without changing Altium
 installations. Pass `-p:BuildInstaller=false` to skip packaging. Use
-`install-all.bat` as administrator to install into detected Altium installations.
+`InstallToAltium.bat` and accept the administrator prompt to install into detected Altium installations.
 Do not commit Altium SDK binaries, generated output, credentials, or private
 design files. Changes must remain compatible with the version-neutral SDK interfaces.
 

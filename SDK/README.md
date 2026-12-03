@@ -25,6 +25,6 @@ powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1 -AltiumRoot $en
 
 If multiple versions are installed, select the desired one explicitly. A build
 against strong-named Dxp assemblies cannot load against older versions' unsigned Dxp
-assemblies. `install-all.bat` builds against each detected installation's SDK;
+assemblies. `InstallToAltium.bat` builds against each detected installation's SDK;
 the standalone installer packages the SDK build selected in Visual Studio. Test
 the plugin in each intended Altium version.

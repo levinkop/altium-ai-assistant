@@ -4,6 +4,6 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\Shared\ToolResult.cs" Link="ToolResult.cs" />
+    <Compile Include="..\..\src\Shared\ToolResult.cs" Link="ToolResult.cs" />
   </ItemGroup>
 </Project>

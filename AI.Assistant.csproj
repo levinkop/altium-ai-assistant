@@ -16,6 +16,9 @@
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <BuildInstaller Condition="'$(BuildInstaller)' == ''">true</BuildInstaller>
     <InstallAllAltium Condition="'$(InstallAllAltium)' == ''">false</InstallAllAltium>
+    <!-- The host supplies its own architecture-matched Altium assemblies at runtime.
+         SDK reference assemblies can be AMD64 even though the plugin must remain AnyCPU. -->
+    <ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>None</ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|Any CPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -60,10 +63,6 @@
       <HintPath>$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll</HintPath>
       <Private>False</Private>
     </Reference>
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NuGetPackageRoot)\newtonsoft.json\$(NewtonsoftJsonVersion)\lib\net45\Newtonsoft.Json.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Core" />
@@ -84,127 +83,241 @@
     <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftJsonVersion)" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Main.cs" />
-    <Compile Include="Panel\Commands.cs" />
-    <Compile Include="Panel\MCPanel.cs" />
-    <Compile Include="Server\MCPSettings.cs" />
-    <Compile Include="Server\MCPClient.cs" />
-    <Compile Include="Server\McpProtocol.cs" />
-    <Compile Include="Server\McpTasks.cs" />
-    <Compile Include="Server\MCPTools.cs" />
-    <Compile Include="Server\ServerLog.cs" />
-    <Compile Include="Altium\AltiumHelper.cs" />
-    <Compile Include="Altium\AltiumHelper.Project.cs" />
-    <Compile Include="Altium\AltiumHelper.Create.cs" />
-    <Compile Include="Altium\AltiumHelper.Documents.cs" />
-    <Compile Include="Altium\AltiumHelper.Pcb.cs" />
-    <Compile Include="Altium\AltiumHelper.PcbRead.cs" />
-    <Compile Include="Altium\AltiumHelper.PcbEdit.cs" />
-    <Compile Include="Altium\AltiumHelper.PcbObjects.cs" />
-    <Compile Include="Altium\AltiumHelper.PcbStack.cs" />
-    <Compile Include="Altium\AltiumHelper.PcbClasses.cs" />
-    <Compile Include="Altium\AltiumHelper.Placement.cs" />
-    <Compile Include="Altium\AltiumHelper.Layers.cs" />
-    <Compile Include="Altium\AltiumHelper.Capture.cs" />
-    <Compile Include="Altium\AltiumHelper.Design.cs" />
-    <Compile Include="Altium\AltiumHelper.Rules.cs" />
-    <Compile Include="Altium\AltiumHelper.Route.cs" />
-    <Compile Include="Altium\AltiumHelper.Ui.cs" />
-    <Compile Include="Altium\AltiumHelper.Sch.cs" />
-    <Compile Include="Altium\AltiumHelper.SchEdit.cs" />
-    <Compile Include="Altium\AltiumHelper.SchAudit.cs" />
-    <Compile Include="Altium\AltiumHelper.SchObjects.cs" />
-    <Compile Include="Altium\AltiumHelper.Qa.cs" />
-    <Compile Include="Altium\AltiumHelper.Compile.cs" />
-    <Compile Include="Altium\AltiumHelper.Lib.cs" />
-    <Compile Include="Altium\AltiumHelper.LibEdit.cs" />
-    <Compile Include="Altium\AltiumHelper.Variants.cs" />
-    <Compile Include="Altium\AltiumHelper.Outputs.cs" />
-    <Compile Include="Altium\AltiumHelper.Bom.cs" />
-    <Compile Include="Altium\AltiumHelper.CmpDb.cs" />
-    <Compile Include="Altium\AltiumHelper.Docs.cs" />
-    <Compile Include="Altium\AltiumHelper.Web.cs" />
-    <Compile Include="Altium\AltiumHelper.Datasheet.cs" />
-    <Compile Include="Altium\PdfTextExtractor.cs" />
-    <Compile Include="Altium\AltiumDocs.cs" />
-    <Compile Include="Altium\SdkInvoker.cs" />
-    <Compile Include="Altium\SdkToolGenerator.cs" />
-    <Compile Include="Altium\SdkToolHints.cs" />
-    <Compile Include="Shared\MainThreadDispatcher.cs" />
-    <Compile Include="Shared\CapabilityProbe.cs" />
-    <Compile Include="Design\DesignJson.cs" />
-    <Compile Include="Design\EcoEngine.cs" />
-    <Compile Include="Design\FootprintGenerator.cs" />
-    <Compile Include="Agent\AgentSkills.cs" />
-    <Compile Include="Agent\AgentMemory.cs" />
-    <Compile Include="Agent\CommandExecutor.cs" />
-    <Compile Include="Agent\LLMClient.cs" />
-    <Compile Include="Agent\AgentEngine.cs" />
-    <Compile Include="Agent\AgentContext.cs" />
-    <Compile Include="Agent\AgentSystemPrompt.cs" />
-    <Compile Include="Agent\AgentProfiles.cs" />
-    <Compile Include="Panel\MCPanelForm.cs">
+    <Compile Include="src\Main.cs" />
+    <Compile Include="src\Panel\Commands.cs" />
+    <Compile Include="src\Panel\MCPanel.cs" />
+    <Compile Include="src\Server\MCPSettings.cs" />
+    <Compile Include="src\Server\MCPClient.cs" />
+    <Compile Include="src\Server\McpProtocol.cs" />
+    <Compile Include="src\Server\McpTasks.cs" />
+    <Compile Include="src\Server\MCPTools.cs" />
+    <Compile Include="src\Server\ServerLog.cs" />
+    <Compile Include="src\Altium\AltiumHelper.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Project.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Create.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Documents.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Pcb.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PcbRead.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PcbEdit.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PcbObjects.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PcbStack.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PcbClasses.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Placement.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Layers.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Capture.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Design.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Rules.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Route.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Ui.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Sch.cs" />
+    <Compile Include="src\Altium\AltiumHelper.SchEdit.cs" />
+    <Compile Include="src\Altium\AltiumHelper.SchAudit.cs" />
+    <Compile Include="src\Altium\AltiumHelper.SchObjects.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Qa.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Compile.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Lib.cs" />
+    <Compile Include="src\Altium\AltiumHelper.LibEdit.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Variants.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Outputs.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Bom.cs" />
+    <Compile Include="src\Altium\AltiumHelper.CmpDb.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Docs.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Web.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Datasheet.cs" />
+    <Compile Include="src\Altium\PdfTextExtractor.cs" />
+    <Compile Include="src\Altium\AltiumDocs.cs" />
+    <Compile Include="src\Altium\SdkInvoker.cs" />
+    <Compile Include="src\Altium\SdkToolGenerator.cs" />
+    <Compile Include="src\Altium\SdkToolHints.cs" />
+    <Compile Include="src\Shared\MainThreadDispatcher.cs" />
+    <Compile Include="src\Shared\CapabilityProbe.cs" />
+    <Compile Include="src\Design\DesignJson.cs" />
+    <Compile Include="src\Design\EcoEngine.cs" />
+    <Compile Include="src\Design\FootprintGenerator.cs" />
+    <Compile Include="src\Agent\AgentSkills.cs" />
+    <Compile Include="src\Agent\AgentMemory.cs" />
+    <Compile Include="src\Agent\CommandExecutor.cs" />
+    <Compile Include="src\Agent\LLMClient.cs" />
+    <Compile Include="src\Agent\AgentEngine.cs" />
+    <Compile Include="src\Agent\AgentContext.cs" />
+    <Compile Include="src\Agent\AgentSystemPrompt.cs" />
+    <Compile Include="src\Agent\AgentProfiles.cs" />
+    <Compile Include="src\Panel\MCPanelForm.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Agent\AgentSettingsForm.cs" />
-    <Compile Include="Agent\ApiKeysForm.cs" />
-    <Compile Include="Agent\GoogleOAuth.cs" />
-    <Compile Include="Agent\GoogleOAuthForm.cs" />
-    <Compile Include="Shared\JsonUtil.cs" />
-    <Compile Include="Shared\ToolResult.cs" />
-    <Compile Include="Shared\App.cs" />
-    <Compile Include="Shared\AgentStatus.cs" />
-    <Compile Include="Shared\ApprovalBroker.cs" />
-    <Compile Include="Shared\DesignCheckpoint.cs" />
-    <Compile Include="Shared\AgentFileLocator.cs" />
-    <Compile Include="Shared\AssemblyResolver.cs" />
-    <Compile Include="Altium\AltiumHelper.Check.cs" />
-    <Compile Include="Altium\AltiumHelper.Checkpoint.cs" />
-    <Compile Include="UI\AgentProviderSource.cs" />
-    <Compile Include="UI\AIAssistantControl.cs" />
-    <Compile Include="UI\Behaviors\Behaviors.cs" />
-    <Compile Include="UI\ViewModels\ViewModelBase.cs" />
-    <Compile Include="UI\ViewModels\Items.cs" />
-    <Compile Include="UI\ViewModels\SessionViewModel.cs" />
-    <Compile Include="UI\ViewModels\AIAssistantViewModel.cs" />
-    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="src\Agent\AgentSettingsForm.cs" />
+    <Compile Include="src\Agent\ApiKeysForm.cs" />
+    <Compile Include="src\Agent\GoogleOAuth.cs" />
+    <Compile Include="src\Agent\GoogleOAuthForm.cs" />
+    <Compile Include="src\Shared\JsonUtil.cs" />
+    <Compile Include="src\Shared\ToolResult.cs" />
+    <Compile Include="src\Shared\App.cs" />
+    <Compile Include="src\Shared\AgentStatus.cs" />
+    <Compile Include="src\Shared\ApprovalBroker.cs" />
+    <Compile Include="src\Shared\DesignCheckpoint.cs" />
+    <Compile Include="src\Shared\AgentFileLocator.cs" />
+    <Compile Include="src\Shared\AssemblyResolver.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Check.cs" />
+    <Compile Include="src\Altium\AltiumHelper.Checkpoint.cs" />
+    <Compile Include="src\UI\AgentProviderSource.cs" />
+    <Compile Include="src\UI\AIAssistantControl.cs" />
+    <Compile Include="src\UI\Behaviors\Behaviors.cs" />
+    <Compile Include="src\UI\ViewModels\ViewModelBase.cs" />
+    <Compile Include="src\UI\ViewModels\Items.cs" />
+    <Compile Include="src\UI\ViewModels\SessionViewModel.cs" />
+    <Compile Include="src\UI\ViewModels\AIAssistantViewModel.cs" />
+    <Compile Include="src\Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="UI\AIAssistantControl.xaml">
+    <EmbeddedResource Include="src\UI\AIAssistantControl.xaml">
       <LogicalName>AI.Assistant.UI.AIAssistantControl.xaml</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Agent\AgentSettingsForm.xaml">
+    <EmbeddedResource Include="src\Agent\AgentSettingsForm.xaml">
       <LogicalName>AI.Assistant.Agent.AgentSettingsForm.xaml</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Agent\ApiKeysForm.xaml">
+    <EmbeddedResource Include="src\Agent\ApiKeysForm.xaml">
       <LogicalName>AI.Assistant.Agent.ApiKeysForm.xaml</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
-    <None Include="AI.Assistant.ins">
+    <None Include="extension\AI.Assistant.ins">
+      <Link>AI.Assistant.ins</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="AI.Assistant.rcs">
+    <None Include="extension\AI.Assistant.rcs">
+      <Link>AI.Assistant.rcs</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="AltiumContext.md">
+    <None Include="assets\prompts\AltiumContext.md">
+      <Link>AltiumContext.md</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="system_prompt.md">
+    <None Include="assets\prompts\system_prompt.md">
+      <Link>system_prompt.md</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="concise_answers.md">
+    <None Include="assets\prompts\concise_answers.md">
+      <Link>concise_answers.md</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="App.config" />
     <None Include="LICENSE">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="Skills\*.md">
+    <None Include="assets\Skills\bom-enrich.md">
+      <Link>Skills\bom-enrich.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\component-selection.md">
+      <Link>Skills\component-selection.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\design-review.md">
+      <Link>Skills\design-review.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\design-spec.md">
+      <Link>Skills\design-spec.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\dfm-check.md">
+      <Link>Skills\dfm-check.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\diagnose-design-issue.md">
+      <Link>Skills\diagnose-design-issue.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\edit-verify-loop.md">
+      <Link>Skills\edit-verify-loop.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\electrical-calc.md">
+      <Link>Skills\electrical-calc.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\fab-release.md">
+      <Link>Skills\fab-release.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\footprint-from-datasheet.md">
+      <Link>Skills\footprint-from-datasheet.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\grill-design.md">
+      <Link>Skills\grill-design.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\handoff.md">
+      <Link>Skills\handoff.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\hierarchy-and-buses.md">
+      <Link>Skills\hierarchy-and-buses.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\high-speed-design.md">
+      <Link>Skills\high-speed-design.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\library-audit.md">
+      <Link>Skills\library-audit.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\power-design.md">
+      <Link>Skills\power-design.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\project-kickoff.md">
+      <Link>Skills\project-kickoff.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\reference-standards.md">
+      <Link>Skills\reference-standards.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\research.md">
+      <Link>Skills\research.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\review-and-fix.md">
+      <Link>Skills\review-and-fix.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\review-bom.md">
+      <Link>Skills\review-bom.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\route-board.md">
+      <Link>Skills\route-board.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\rules-setup.md">
+      <Link>Skills\rules-setup.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\symbol-from-datasheet.md">
+      <Link>Skills\symbol-from-datasheet.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\variants.md">
+      <Link>Skills\variants.md</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="assets\Skills\wait-what.md">
+      <Link>Skills\wait-what.md</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- NuGetPackageRoot is populated by the restore-generated props imported by
+       Microsoft.Common.targets, so resolve this legacy-project reference afterwards. -->
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(NuGetPackageRoot)newtonsoft.json\$(NewtonsoftJsonVersion)\lib\net45\Newtonsoft.Json.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
 
   <Target Name="ValidateAltiumSdk" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll')"
@@ -213,7 +326,6 @@
 
   <!-- Optional additional deployment to a specific extension folder, e.g.
          dotnet build AI.Assistant.sln /p:AltiumExtensionsDir="%APPDATA%\Altium\Extensions\AI.Assistant"
-       (or use .\build.ps1 -DeployTo "...").
        Note: Altium locks the plugin DLL while running - close Altium before deploying. -->
   <PropertyGroup>
     <AltiumExtensionsDir Condition="'$(AltiumExtensionsDir)' == ''"></AltiumExtensionsDir>
@@ -229,11 +341,10 @@
        each receive a compatible binary. Nested builds disable this target. -->
   <Target Name="InstallAllAltium" AfterTargets="Build"
           Condition="'$(InstallAllAltium)' == 'true' and '$(DesignTimeBuild)' != 'true'">
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\Install-AllAltium.ps1&quot;"
-          IgnoreStandardErrorWarningFormat="true" />
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\InstallToAltium.bat&quot;" />
   </Target>
   <Target Name="CreateInstaller" AfterTargets="Build"
           Condition="'$(BuildInstaller)' == 'true' and '$(DesignTimeBuild)' != 'true'">
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\Build-Installer.ps1&quot; -Configuration &quot;$(Configuration)&quot; -BuildOutput &quot;$(TargetDir).&quot; -InstallerOutput &quot;$(MSBuildProjectDirectory)\Releases&quot;" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Install\Build-Installer.ps1&quot; -Configuration &quot;$(Configuration)&quot; -BuildOutput &quot;$(TargetDir).&quot; -InstallerOutput &quot;$(MSBuildProjectDirectory)\Releases&quot;" />
   </Target>
 </Project>

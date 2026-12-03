@@ -126,7 +126,14 @@ namespace AI.Assistant.Setup
                 catch (InvalidDataException) { rejected = true; }
                 if (!rejected) throw new InvalidDataException("Package path verification failed.");
             }
-            finally { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); }
+            finally
+            {
+                // Windows may briefly retain deleted entries (for example during scanning).
+                // Cleanup must not hide a successful registry verification.
+                try { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static List<Target> Discover(int minimum)

@@ -31,21 +31,27 @@ sets the `DataContext`; there are no event handlers or UI-building statements le
 AI.Assistant.sln                 Solution file (single solution, no spaces)
 AI.Assistant.csproj              Main project; builds + opt-in DeployToAltium target
 AGENTS.md                        This file
-AltiumContext.md                 Domain context injected into the agent system prompt
+assets\prompts\                 Agent system prompt, response rules and Altium context
 App.config                       Port, autostart, LLM defaults, binding redirects
-packages.config                  Newtonsoft.Json 13.0.3
+assets\Skills\                  Agent skill files
+extension\                      Altium extension registration and resources
+Install\                        Standalone installer and registry editor
+SDK\                            Local SDK references (proprietary DLLs not committed)
+tools\                          SDK acquisition and agent validation scripts
+tests\                          Host-free regression and contract tests
+docs\                           SDK audit and development notes
 
-Main\
+src\
   Main.cs                        Altium plugin entry point. IPluginFactory/PluginFactory
                                  MUST be in namespace CSharpPlugin. AIAssistantServerModule
                                  (namespace AI.Assistant) registers the panel.
 
-Panel\
+src\Panel\
   MCPanel.cs                     MCPanel : ServerPanelView, IDisposable (panel registration)
   MCPanelForm.cs                 ServerPanelForm hosting the WPF control via ElementHost
   Commands.cs                    Static access to the panel instance (Commands.Panel)
 
-Server\
+src\Server\
   MCPClient.cs                   MCPServer - async HTTP server (HttpListener, SSE, JSON-RPC 2.0,
                                  Streamable HTTP, subscriptions/listen, MRTR elicitation,
                                  progress/logging notifications, roots/completion)
@@ -60,7 +66,7 @@ Server\
   ServerLog.cs                   Centralized file logging (MCP/LLM/SDK prefixes) + Catch helper +
                                  broadcast hook for the MCP logging capability
 
-Shared\
+src\Shared\
   App.cs                         Composition root: owns MCPServer + AgentManager lifecycle
   MainThreadDispatcher.cs        Marshals SDK calls to Altium's main thread
   CapabilityProbe.cs             Detects Altium version/features at runtime
@@ -70,7 +76,7 @@ Shared\
   ApprovalBroker.cs              Destructive-tool approval gate (MCPApprovalMode off/ask/always-deny)
   DesignCheckpoint.cs            Project snapshots: checkpoint create/list/restore/delete, prune
 
-Agent\
+src\Agent\
   AgentEngine.cs                 Agent loop: system prompt, tool calls, iteration limit
   AgentContext.cs                Loads altium_context.md (prompt injection + MCP resource)
   AgentProfiles.cs               AgentProfile model + AgentManager (profiles/sessions)
@@ -83,7 +89,7 @@ Agent\
   LLMClient.cs                   OpenAI-compatible + Anthropic chat clients (function calling);
                                  resolves OAuth bearer tokens (auto-refresh) for signed-in providers
 
-Altium\
+src\Altium\
   AltiumHelper.cs                PUBLIC FACADE over Altium.SDK. All public static methods
                                 with simple params are auto-registered as MCP tools.
   AltiumHelper.Project.cs        Project queries: summary, documents, sheet counts
@@ -141,7 +147,7 @@ Altium\
   SdkToolGenerator.cs            Auto-registers AltiumHelper methods as MCP tools with schemas
   SdkToolHints.cs                Tool descriptions used by SdkToolGenerator
 
-UI\
+src\UI\
   AIAssistantControl.xaml          MVVM view: layout, resources, DataTemplates (messages,
                                    steps, reasoning/plan sections, tabs) and commands
                                    (embedded, parsed at runtime via XamlReader)
@@ -174,8 +180,9 @@ solution configurations in the `.sln`/`.csproj`:
   ```
 
   The script copies the required SDK assemblies from the selected local Altium
-  installation into `SDK\Current\`. SDK binaries are not committed. The installer
-  builds against each detected installation's SDK before installing the plugin.
+  installation into `SDK\Current\`. SDK binaries are not committed. The local
+  `InstallToAltium.bat` compiles the C# local installer in `Install\InstallToAltium.cs`,
+  which builds against each detected installation's SDK without PowerShell.
 - Output: standard `bin\$(Configuration)\` (`bin\Debug\`, `bin\Release\`). This IS
   the deployment package - `AI.Assistant.ins`, `AI.Assistant.rcs`, `AltiumContext.md`,
   `system_prompt.md`, `.config`, `Newtonsoft.Json.dll` and `Skills\*.md` are copied
@@ -203,10 +210,10 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
 - Deploy hook (opt-in): the `DeployToAltium` target runs only when
   `AltiumExtensionsDir` is passed, e.g.
   `dotnet build AI.Assistant.sln /p:AltiumExtensionsDir="%APPDATA%\Altium\Extensions\AI.Assistant"`
-  or `.\build.ps1 -DeployTo "..."`. A plain build creates `Releases\AI.Assistant.Setup.<version>.exe` via
-  `tools\Build-Installer.ps1` and `Install\Setup.cs`, without elevation or local
+  A plain build creates `Releases\AI.Assistant.Setup.<version>.exe` via
+  `Install\Build-Installer.ps1` and `Install\Setup.cs`, without elevation or local
   installation. Pass `-p:BuildInstaller=false` to skip packaging. Local installation
-  is opt-in via `install-all.bat` or `-p:InstallAllAltium=true` (requires elevation).
+  is opt-in via `InstallToAltium.bat` or `-p:InstallAllAltium=true` (requires elevation).
 - Close ALL Altium Designer instances before copying the extension into an install -
   a running instance locks the plugin DLL and the copy will fail. After a deploy
   **restart Altium Designer** - the running process locks the DLL and the new one will
@@ -228,7 +235,7 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
   is already loaded when the weak reference resolves. In AD18..AD23 Altium loads it during
   startup, so a plain weak reference binds. In AD24+ it is not loaded yet when the extension
   initializes, so the weak reference cannot be satisfied by probing and would raise
-  `FileNotFoundException` - this is what the `AssemblyResolver` (`Shared\AssemblyResolver.cs`)
+  `FileNotFoundException` - this is what the `AssemblyResolver` (`src\Shared\AssemblyResolver.cs`)
   prevents. It is installed from the **static constructor of `CSharpPlugin.PluginFactory`**
   (which runs before Altium resolves the `RT_ClientServerInterface.IClient` signature of
   `InvokePluginFactory`) and loads `Altium.Dxp.*`/`Altium.SDK.*` from the Altium `System`
@@ -266,8 +273,8 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
 
 - Protocols: revisions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`
   and the newest, **`2026-07-28`** (offered first; older clients are served
-  unchanged). Version negotiation/constants live in `Server\McpProtocol.cs`;
-  the Tasks extension lives in `Server\McpTasks.cs`.
+  unchanged). Version negotiation/constants live in `src\Server\McpProtocol.cs`;
+  the Tasks extension lives in `src\Server\McpTasks.cs`.
 - Transport: HTTP + Server-Sent Events (SSE) on `http://localhost:<port>/`
   - `GET /sse` - client connects and receives the `endpoint` event pointing to `/messages`
   - `GET /` - same handshake plus a legacy `hello` event for old clients
@@ -284,7 +291,7 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
   approval when the client declares the `elicitation` capability), and the Tasks
   extension (`io.modelcontextprotocol/tasks`). Gate every 2026-only behavior on the
   negotiated version so older clients are never affected.
-- Tools are registered in `MCPToolRegistry` (`Server\MCPTools.cs`).
+- Tools are registered in `MCPToolRegistry` (`src\Server\MCPTools.cs`).
   - `sdk_invoke` is registered manually (calls `SdkInvoker.Run`).
   - All other tools are auto-generated from `AltiumHelper` public static methods
     by `SdkToolGenerator` (snake_case names, JSON schemas, per-domain categories;

@@ -16,7 +16,7 @@ foreach ($path in @($sdkAssembly, (Join-Path $outputPath 'Newtonsoft.Json.dll'),
 
 # Register the real tool schemas without invoking tool handlers or starting Altium.
 $catalog = [AI.Assistant.MCPToolRegistry]::GetAllTools()
-$skillFiles = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Skills') -Filter '*.md')
+$skillFiles = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'assets\Skills') -Filter '*.md')
 $skillIds = @($skillFiles.BaseName)
 $parameterNames = @('center_x_mm', 'center_y_mm', 'x_mm', 'y_mm', 'dry_run')
 $problems = [Collections.Generic.List[string]]::new()
@@ -53,11 +53,11 @@ foreach ($file in $skillFiles) {
     }
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
-Add-Type -Path (Join-Path $PSScriptRoot 'AgentContractTests.cs') -ReferencedAssemblies @(
+Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AgentContractTests.cs') -ReferencedAssemblies @(
     $sdkAssembly, $pluginAssembly, 'System.Core.dll')
 $checks = [AgentContractTests]::Run()
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
-$view = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'UI\AIAssistantControl.xaml')))
+$view = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'src\UI\AIAssistantControl.xaml')))
 $templateKey = New-Object Windows.DataTemplateKey([AI.Assistant.Controls.ViewModels.ReasoningSection])
 $presenter = New-Object Windows.Controls.ContentControl
 $presenter.Resources = $view.Resources

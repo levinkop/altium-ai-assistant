@@ -5,7 +5,7 @@
 [CmdletBinding()]
 param([string[]]$RegistryPaths = @())
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $PSScriptRoot '..\Install\AltiumExtensionRegistry.cs') -ReferencedAssemblies System.Xml.Linq, System.Xml, System.Core
+Add-Type -Path (Join-Path $PSScriptRoot 'AltiumExtensionRegistry.cs') -ReferencedAssemblies System.Xml.Linq, System.Xml, System.Core
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('AI.Assistant.Registry.Tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $script:checks = 0
