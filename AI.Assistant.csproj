@@ -14,6 +14,8 @@
     <Deterministic>true</Deterministic>
     <TargetFrameworkProfile />
     <OutputPath>bin\$(Configuration)\</OutputPath>
+    <BuildInstaller Condition="'$(BuildInstaller)' == ''">true</BuildInstaller>
+    <InstallAllAltium Condition="'$(InstallAllAltium)' == ''">false</InstallAllAltium>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|Any CPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -226,7 +228,7 @@
   <!-- Install the built configuration after a successful build. Set InstallAllAltium=false
        for build-only or automated validation. The installer requires an elevated shell. -->
   <Target Name="InstallAllAltium" AfterTargets="Build"
-          Condition="'$(InstallAllAltium)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(InstallAllAltium)' == 'true' and '$(DesignTimeBuild)' != 'true'">
     <Exec Command="&quot;$(MSBuildProjectDirectory)\install-all.bat&quot; -BuildOutput &quot;$(TargetDir).&quot;"
           IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ConsoleToMSBuild="true">
       <Output TaskParameter="ExitCode" PropertyName="_InstallAllAltiumExitCode" />
@@ -234,5 +236,9 @@
     </Exec>
     <Warning Condition="'$(_InstallAllAltiumExitCode)' != '0'"
              Text="Altium installation failed (exit code $(_InstallAllAltiumExitCode)): @(_InstallAllAltiumOutput, ' ')" />
+  </Target>
+  <Target Name="CreateInstaller" AfterTargets="Build"
+          Condition="'$(BuildInstaller)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\Build-Installer.ps1&quot; -Configuration &quot;$(Configuration)&quot; -BuildOutput &quot;$(TargetDir).&quot; -InstallerOutput &quot;$(MSBuildProjectDirectory)\Releases&quot;" />
   </Target>
 </Project>

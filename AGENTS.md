@@ -194,7 +194,7 @@ solution configurations in the `.sln`/`.csproj`:
   or the shared `%APPDATA%\Altium\Extensions\AI.Assistant`).
 
 ```powershell
-dotnet build "AI.Assistant.sln"           # universal build (Release)
+dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
 ```
 
 - Target: **.NET Framework 4.8**, `AnyCPU` (the assembly is IL-only so it runs in the
@@ -213,8 +213,10 @@ dotnet build "AI.Assistant.sln"           # universal build (Release)
 - Deploy hook (opt-in): the `DeployToAltium` target runs only when
   `AltiumExtensionsDir` is passed, e.g.
   `dotnet build AI.Assistant.sln /p:AltiumExtensionsDir="%APPDATA%\Altium\Extensions\AI.Assistant"`
-  or `.\build.ps1 -DeployTo "..."`. A plain build never touches ProgramData, so it
-  works without an elevated shell.
+  or `.\build.ps1 -DeployTo "..."`. A plain build creates `Releases\AI.Assistant.Setup.<version>.exe` via
+  `tools\Build-Installer.ps1` and `Install\Setup.cs`, without elevation or local
+  installation. Pass `-p:BuildInstaller=false` to skip packaging. Local installation
+  is opt-in via `install-all.bat` or `-p:InstallAllAltium=true` (requires elevation).
 - Close ALL Altium Designer instances before copying the extension into an install -
   a running instance locks the plugin DLL and the copy will fail. After a deploy
   **restart Altium Designer** - the running process locks the DLL and the new one will

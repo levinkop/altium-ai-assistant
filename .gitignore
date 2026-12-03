@@ -8,6 +8,7 @@ obj/
 
 ## Build output
 __out__/
+Releases/
 
 ## NuGet
 packages/
