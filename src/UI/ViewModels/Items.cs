@@ -22,6 +22,7 @@ namespace AI.Assistant.Controls.ViewModels
         private string _markdown = "";
 
         public MessageKind Kind { get; }
+        public System.Collections.Generic.List<ChatAttachment> Attachments { get; set; }
 
         public string Text
         {

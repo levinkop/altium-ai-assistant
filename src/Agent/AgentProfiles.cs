@@ -341,14 +341,14 @@ namespace AI.Assistant
             }
         }
 
-        public async Task RunAgentAsync(string prompt, Func<string, Task> output, CancellationToken ct)
+        public async Task RunAgentAsync(string prompt, Func<string, Task> output, CancellationToken ct, List<ChatAttachment> attachments = null)
         {
             var conv = GetOrCreateActiveConversation();
             await conv.RunLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 AgentStatus.Begin();
-                try { await AgentEngine.RunAsync(conv.Messages, prompt, output, ct, conv.Id); }
+                try { await AgentEngine.RunAsync(conv.Messages, prompt, output, ct, conv.Id, attachments); }
                 finally { AgentStatus.End(); }
             }
             finally

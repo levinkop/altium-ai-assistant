@@ -96,18 +96,26 @@ namespace AI.Assistant
         private static List<IPCB_Pad> ComponentPads(IPCB_Board board, IPCB_LibComponent comp)
         {
             var pads = new List<IPCB_Pad>();
-            ForEachPcbObject(board, PCB.TObjectId.ePadObject, "ComponentPads", prim =>
+            object iterator = null;
+            try
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
-                try
+                iterator = comp.Internal_GroupIterator_Create();
+                if (iterator == null) throw new InvalidOperationException("Could not inspect footprint pads.");
+                var it = (IPCB_GroupIterator)iterator;
+                it.SetState_FilterAll();
+                it.AddFilter_ObjectSet(new SDKInterfaces::PCB.TObjectSet(PCB.TObjectId.ePadObject));
+                it.AddFilter_AllLayers();
+                object item = it.Internal_FirstPCBObject();
+                while (item != null)
                 {
-                    var owner = IPCB_PrimitiveHelper.GetState_Component(pad);
-                    if (owner != null && ReferenceEquals(owner, comp)) pads.Add(pad);
+                    if (item is IPCB_Pad pad) pads.Add(pad);
+                    item = it.Internal_NextPCBObject();
                 }
-                catch (Exception ex) { Catch.Log(ex); }
-                return true;
-            });
+            }
+            finally
+            {
+                if (iterator != null) comp.GroupIterator_Destroy(ref iterator);
+            }
             return pads;
         }
 

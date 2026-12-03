@@ -8,6 +8,9 @@ topics: footprint, pad, package, thermal-pad, castellated, connector, landing, c
 The user needs a footprint for a package not in the IPC-7351 catalog (pcb_lib_generate_footprint supports 0402-2512, CHIP, SOIC/TSSOP/QFP/QFN/SOT23/BGA/DIP/HEADER). Also when the part has an unusual pad (thermal pad, oval/castellated edge, staggered pins).
 
 ## Steps
+For package drawings, dimension callouts or pin numbering shown graphically, load
+pdf-visual-analysis and inspect the original PDF before deriving geometry.
+
 1. Get the package drawing: `datasheet_fetch` the PDF (find it with `web_search("<MPN> package drawing")` if not given). Open the mechanical/package page.
 2. Extract the exact numbers from the datasheet table: pitch, body width/length, pad width/length (or "recommended land pattern" figure), pin 1 location, lead span, thermal pad size.
 3. Choose the target library: `get_open_library_info` (open PcbLib) or `create_pcb_library` / ask the user for the .PcbLib path.

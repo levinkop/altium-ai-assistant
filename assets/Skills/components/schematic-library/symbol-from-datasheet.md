@@ -1,13 +1,33 @@
 # Create a symbol + footprint from a datasheet
 
-description: End-to-end pipeline from a datasheet PDF to a placed schematic component with a generated footprint.
+description: Create schematic symbols for resistors, nonpolarized capacitors and ICs, or develop a component from its datasheet and verify pin geometry and footprint links.
 
 requires: library-audit, footprint-from-datasheet, edit-verify-loop
 
 ## When to use
 The user asks to add a real part (IC, connector, module) to the design from a datasheet URL or local PDF.
 
+For a simple passive component, do not require a datasheet if its symbol and pin
+numbers are specified or established by the library. A resistor with designator `R?`
+and two passive pins uses the IEC rectangle; a nonpolarized capacitor with `C?` uses
+two plates. Use pin designators 1 and 2, empty pin names, and omit both sides or set
+pin 1 left and pin 2 right. Do not select the capacitor template for polarized parts.
+The generic auto-sized rectangle is appropriate for IC functional blocks, not a
+universal symbol for diodes, inductors, transistors, connectors or polarized devices.
+For those use a verified existing library symbol or explicitly drawn correct graphics;
+do not report a generic block as a finished standard symbol.
+
+After creation, inspect `sch_lib_get_symbol` for pin positions, orientations, length,
+numbers and body. Confirm the electrical endpoints are on the schematic grid and leads
+meet the body away from corners; for graphics not exposed by readback, verify in the
+library editor. Place a test instance only when requested, then check wiring and actual
+pin-to-pad mapping. Never claim the symbol visually verified from a success message.
+
 ## Steps
+For graphical pinouts, application circuits or merged/continued tables, load
+pdf-visual-analysis and inspect the original PDF; text parsing alone cannot establish
+pin-to-column alignment or connection topology.
+
 1. Get the datasheet: `datasheet_fetch(url_or_path)` — downloads/caches the PDF and confirms page count.
    If the user gave only a part number, find the PDF first: `web_search("<MPN> datasheet pdf")`.
 2. Extract pins: `datasheet_pin_parse(url_or_path)` — machine-readable first pass
@@ -33,7 +53,7 @@ The user asks to add a real part (IC, connector, module) to the design from a da
    compile and inspect nets and pin membership to confirm the intended connections.
 
 ## Fast path
-For a well-formed datasheet with a standard package, prefer the one-call tool:
+For a well-formed datasheet with a standard package, the one-call tool can create a draft:
 `create_symbol_from_datasheet(url_or_path, symbolName, schLibrary, designator, comment,
 pcbLibrary, footprintName, package)` — parses the pins, adds the symbol and generates+links
 the footprint in one step. Treat the result as a draft: verify every pin using

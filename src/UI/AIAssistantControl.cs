@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,10 +27,12 @@ namespace AI.Assistant.Controls
             Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
             IAgentProviderSource agentSource = null,
             IAgentSessionSource sessionSource = null,
-            Action openApiKeys = null)
+            Action openApiKeys = null,
+            Action openSettings = null,
+            Func<string, List<ChatAttachment>, Func<string, Task>, CancellationToken, Task> attachmentExecutor = null)
         {
             LoadXaml();
-            _viewModel = new AIAssistantViewModel(commandExecutor, agentSource, sessionSource, openApiKeys);
+            _viewModel = new AIAssistantViewModel(commandExecutor, agentSource, sessionSource, openApiKeys, openSettings, attachmentExecutor);
             DataContext = _viewModel;
         }
 

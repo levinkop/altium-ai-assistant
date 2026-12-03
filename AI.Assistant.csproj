@@ -69,6 +69,8 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
@@ -123,6 +125,7 @@
     <Compile Include="src\Altium\AltiumHelper.CmpDb.cs" />
     <Compile Include="src\Altium\AltiumHelper.Docs.cs" />
     <Compile Include="src\Altium\AltiumHelper.Web.cs" />
+    <Compile Include="src\Altium\AltiumHelper.PdfVisual.cs" />
     <Compile Include="src\Altium\AltiumHelper.Datasheet.cs" />
     <Compile Include="src\Altium\PdfTextExtractor.cs" />
     <Compile Include="src\Altium\AltiumDocs.cs" />
@@ -134,10 +137,13 @@
     <Compile Include="src\Design\DesignJson.cs" />
     <Compile Include="src\Design\EcoEngine.cs" />
     <Compile Include="src\Design\FootprintGenerator.cs" />
+    <Compile Include="src\Design\SchematicSymbolLayout.cs" />
     <Compile Include="src\Agent\AgentSkills.cs" />
     <Compile Include="src\Agent\AgentMemory.cs" />
     <Compile Include="src\Agent\CommandExecutor.cs" />
     <Compile Include="src\Agent\LLMClient.cs" />
+    <Compile Include="src\Agent\ChatAttachment.cs" />
+    <Compile Include="src\Agent\PdfPageRenderer.cs" />
     <Compile Include="src\Agent\AgentEngine.cs" />
     <Compile Include="src\Agent\AgentContext.cs" />
     <Compile Include="src\Agent\AgentSystemPrompt.cs" />
@@ -188,6 +194,14 @@
       <Link>AI.Assistant.rcs</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="extension\AI.Assistant.bmp">
+      <Link>AI.Assistant.bmp</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="extension\icon.png">
+      <Link>icon.png</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="assets\prompts\AltiumContext.md">
       <Link>AltiumContext.md</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -204,108 +218,8 @@
     <None Include="LICENSE">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="assets\Skills\bom-enrich.md">
-      <Link>Skills\bom-enrich.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\component-selection.md">
-      <Link>Skills\component-selection.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\design-review.md">
-      <Link>Skills\design-review.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\design-spec.md">
-      <Link>Skills\design-spec.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\dfm-check.md">
-      <Link>Skills\dfm-check.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\diagnose-design-issue.md">
-      <Link>Skills\diagnose-design-issue.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\edit-verify-loop.md">
-      <Link>Skills\edit-verify-loop.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\electrical-calc.md">
-      <Link>Skills\electrical-calc.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\fab-release.md">
-      <Link>Skills\fab-release.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\footprint-from-datasheet.md">
-      <Link>Skills\footprint-from-datasheet.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\grill-design.md">
-      <Link>Skills\grill-design.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\handoff.md">
-      <Link>Skills\handoff.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\hierarchy-and-buses.md">
-      <Link>Skills\hierarchy-and-buses.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\high-speed-design.md">
-      <Link>Skills\high-speed-design.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\library-audit.md">
-      <Link>Skills\library-audit.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\power-design.md">
-      <Link>Skills\power-design.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\project-kickoff.md">
-      <Link>Skills\project-kickoff.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\reference-standards.md">
-      <Link>Skills\reference-standards.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\research.md">
-      <Link>Skills\research.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\review-and-fix.md">
-      <Link>Skills\review-and-fix.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\review-bom.md">
-      <Link>Skills\review-bom.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\route-board.md">
-      <Link>Skills\route-board.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\rules-setup.md">
-      <Link>Skills\rules-setup.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\symbol-from-datasheet.md">
-      <Link>Skills\symbol-from-datasheet.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\variants.md">
-      <Link>Skills\variants.md</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="assets\Skills\wait-what.md">
-      <Link>Skills\wait-what.md</Link>
+    <None Include="assets\Skills\**\*.md">
+      <Link>Skills\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

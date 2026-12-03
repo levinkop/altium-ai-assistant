@@ -245,6 +245,35 @@
     <beh:EmptyToVisibilityConverter x:Key="EmptyToVis" />
     <beh:EmptyToCollapsedConverter x:Key="EmptyToCollapsed" />
 
+    <DataTemplate x:Key="AttachmentCard">
+      <Border Background="{StaticResource InputBgBrush}" BorderBrush="{StaticResource InputBorderBrush}"
+              BorderThickness="1" CornerRadius="7" Margin="0,0,6,6" Padding="6" MaxWidth="210">
+        <DockPanel>
+          <s:Button DockPanel.Dock="Right" Content="&#x00D7;" Width="22" Height="22"
+                    Command="{Binding DataContext.RemoveAttachmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    CommandParameter="{Binding}" ToolTip="Remove attachment"
+                    Foreground="{StaticResource TextBrush}" Template="{StaticResource HoverIconButtonTemplate}"/>
+          <StackPanel>
+            <Image Source="{Binding Preview}" Width="44" Height="32" Stretch="Uniform" HorizontalAlignment="Left"
+                   Visibility="{Binding IsImage, Converter={StaticResource BoolToVis}}"/>
+            <s:TextBlock Text="{Binding Name}" ToolTip="{Binding Description}" MaxWidth="155"
+                         Foreground="{StaticResource TextBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="AttachmentTray">
+      <StackPanel>
+        <ItemsControl ItemsSource="{Binding PendingAttachments}" ItemTemplate="{StaticResource AttachmentCard}"
+                      Visibility="{Binding HasAttachments, Converter={StaticResource BoolToVis}}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+        <s:TextBlock Text="{Binding AttachmentNotice}" TextWrapping="Wrap" FontSize="10"
+                     Foreground="{StaticResource ErrorBrush}" Margin="0,0,0,4"
+                     Visibility="{Binding AttachmentNotice, Converter={StaticResource EmptyToCollapsed}}"/>
+      </StackPanel>
+    </DataTemplate>
+
     <!-- Liquid-style input field: the background matches the page color so only the
          gradient ring, the focus glow and the controls are visible. Shared by the
          hero and chat views (the stop button lives inside, so both get hover states). -->
@@ -258,6 +287,7 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <s:TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
                        FontSize="12" VerticalAlignment="Center"
@@ -266,6 +296,7 @@
                      Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"
                      beh:Focus.OnLoad="True" beh:Focus.On="{Binding FocusRequest}"
                      beh:HistoryKeys.Enabled="True"
+                     beh:AttachmentPaste.Command="{Binding PasteAttachmentsCommand}"
                      beh:ReadOnlyText.CaretBrush="{StaticResource TextBrush}"
                      Background="Transparent" BorderThickness="0"
                      Foreground="{StaticResource TextBrush}"
@@ -285,13 +316,18 @@
                        Foreground="{StaticResource PlaceholderBrush}"
                        FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
                        HorizontalAlignment="Left" IsHitTestVisible="False" />
-            <s:Button Grid.Column="2" Content="&#x2191;" Command="{Binding SendCommand}"
+            <s:Button Grid.Column="2" Content="&#xE723;" Command="{Binding AttachFilesCommand}"
+                      Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
+                      FontFamily="Segoe MDL2 Assets" FontSize="14" Width="28" Height="28"
+                      Cursor="Hand" ToolTip="Attach files (or paste images/files with Ctrl+V)"
+                      Template="{StaticResource HoverIconButtonTemplate}"/>
+            <s:Button Grid.Column="3" Content="&#x2191;" Command="{Binding SendCommand}"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisInverse}}"
                     Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
                     FontFamily="Segoe UI" FontSize="18" FontWeight="SemiBold" Width="28" Height="28"
                     Cursor="Hand" Margin="0,0,4,0" ToolTip="Send"
                     Template="{StaticResource HoverIconButtonTemplate}" />
-            <s:Button Grid.Column="2" Content="&#x25A0;" Command="{Binding StopCommand}"
+            <s:Button Grid.Column="3" Content="&#x25A0;" Command="{Binding StopCommand}"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                     Foreground="#C8C8C8" Background="Transparent" BorderThickness="0"
                     FontFamily="Segoe UI" FontSize="11" Padding="0" Width="20" Height="20"
@@ -630,6 +666,12 @@
           <Setter Property="Command" Value="{Binding DataContext.OpenApiKeysCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
           <Setter Property="CommandParameter" Value="{x:Null}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding IsSettings}" Value="True">
+          <Setter Property="IsCheckable" Value="False" />
+          <Setter Property="IsChecked" Value="False" />
+          <Setter Property="Command" Value="{Binding DataContext.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <Setter Property="CommandParameter" Value="{x:Null}" />
+        </DataTrigger>
 </Style.Triggers>
     </Style>
     <s:ContextMenu x:Key="AgentMenu" Style="{StaticResource SelectorMenuStyle}" Placement="Bottom" ItemsSource="{Binding MenuItems}">
@@ -653,6 +695,7 @@
   <Grid.RowDefinitions>
     <RowDefinition Height="Auto" />
     <RowDefinition Height="*" />
+    <RowDefinition Height="Auto" />
   </Grid.RowDefinitions>
 
   <!-- Top bar: tabs + new session -->
@@ -689,6 +732,7 @@
                    HorizontalAlignment="Stretch" TextAlignment="Center" Margin="0,0,0,24"
                    beh:FitTitle.Enabled="True" beh:FitTitle.BaseFontSize="90"
                    beh:FitTitle.MinFontSize="30" beh:FitTitle.ReferenceWidth="600" />
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentTray}"/>
         <Grid MaxWidth="600" MinHeight="36">
           <ContentControl Template="{StaticResource LiquidInputTemplate}" />
         </Grid>
@@ -709,10 +753,6 @@
                     Foreground="{StaticResource TextBrush}" Background="Transparent"
                     BorderThickness="0" FontFamily="Segoe UI" FontSize="11" Cursor="Hand"
                     Template="{StaticResource AgentButtonTemplate}" />
-          <s:Button Content="&#x21BB;" Command="{Binding RefreshModelsCommand}" ToolTip="{Binding ModelStatus}"
-                    Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
-                    FontFamily="Segoe UI" FontSize="14" Cursor="Hand" Width="28" Height="30"
-                    Template="{StaticResource HoverIconButtonTemplate}" />
         </StackPanel>
       </StackPanel>
     </Grid>
@@ -729,6 +769,7 @@
                  FontFamily="Segoe UI" FontSize="12" Foreground="{StaticResource TextBrush}"
                  Background="Transparent" BorderThickness="0" Padding="14,6" />
       <StackPanel Grid.Row="1" Margin="12,8,12,12" MaxWidth="700" HorizontalAlignment="Stretch">
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentTray}"/>
         <Grid MaxWidth="700" MinHeight="36">
           <ContentControl Template="{StaticResource LiquidInputTemplate}" />
         </Grid>
@@ -749,13 +790,16 @@
                     Foreground="{StaticResource TextBrush}" Background="Transparent"
                     BorderThickness="0" FontFamily="Segoe UI" FontSize="11" Cursor="Hand"
                     Template="{StaticResource AgentButtonTemplate}" />
-          <s:Button Content="&#x21BB;" Command="{Binding RefreshModelsCommand}" ToolTip="{Binding ModelStatus}"
-                    Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
-                    FontFamily="Segoe UI" FontSize="14" Cursor="Hand" Width="28" Height="30"
-                    Template="{StaticResource HoverIconButtonTemplate}" />
         </StackPanel>
       </StackPanel>
     </Grid>
 
   </Grid>
+  <Border Grid.Row="2" Background="{StaticResource BgBrush}" Padding="12,0,12,8">
+    <s:Button Content="GitHub repository" Command="{Binding OpenRepositoryCommand}"
+              ToolTip="{Binding RepositoryUrl}" HorizontalAlignment="Right"
+              Foreground="{StaticResource PlaceholderBrush}" Background="Transparent"
+              BorderThickness="0" FontFamily="Segoe UI" FontSize="10" Padding="4,2"
+              Cursor="Hand" Template="{StaticResource HoverIconButtonTemplate}" />
+  </Border>
 </Grid>

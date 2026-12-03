@@ -2,7 +2,7 @@
 
 description: End-to-end audit of the project: ERC, BOM, layout, DRC, manufacturability.
 
-requires: library-audit, dfm-check
+requires: library-audit, dfm-check, schematic-error-analysis, pcb-error-analysis
 
 ## When to use
 The user asks for a design review, audit, or "check my board".

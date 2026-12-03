@@ -23,3 +23,6 @@ tools: pcb_run_drc, pcb_export_outputs, pcb_export_step, outjob_list_outputs, de
    `bom_extract_variant` so DNP parts are excluded from the assembly drawing.
    Verify DNP/alternate handling in the actual generated files; a variant BOM query
    does not configure or verify the assembly drawing or output job.
+9. Load fabrication-artifact-validation and inspect the actual generated file contents,
+   layer/drill mapping, origins and selected variant before reporting a release ready.
+   If no file/viewer access exists, identify the pending inspection explicitly.

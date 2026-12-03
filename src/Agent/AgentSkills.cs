@@ -26,6 +26,7 @@ namespace AI.Assistant
             var sb = new StringBuilder("Available skills (" + skills.Count + "):\n");
             foreach (var s in skills)
                 sb.Append("- ").Append(s.Id).Append(": ").Append(s.Title)
+                  .Append(string.IsNullOrEmpty(s.Category) ? "" : " [" + s.Category + "]")
                   .Append(string.IsNullOrEmpty(s.Description) ? "" : " — " + s.Description)
                   .Append(s.Requires.Count == 0 ? "" : " [requires: " + string.Join(", ", s.Requires) + "]")
                   .Append('\n');
@@ -102,18 +103,26 @@ namespace AI.Assistant
 
         internal static List<SkillInfo> Scan()
         {
+            return ScanDirectory(MCPSettings.SkillsDir);
+        }
+
+        internal static List<SkillInfo> ScanDirectory(string dir)
+        {
             var result = new List<SkillInfo>();
             try
             {
-                string dir = MCPSettings.SkillsDir;
+                dir = Path.GetFullPath(dir);
                 if (!Directory.Exists(dir)) return result;
-                foreach (string file in Directory.GetFiles(dir, "*.md"))
+                foreach (string file in Directory.GetFiles(dir, "*.md", SearchOption.AllDirectories)
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     string body;
                     try { body = File.ReadAllText(file); } catch { continue; }
                     var info = new SkillInfo
                     {
                         Id = Path.GetFileNameWithoutExtension(file),
+                        Category = Path.GetDirectoryName(file).Substring(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Length)
+                            .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/'),
                         Body = body
                     };
                     foreach (string line in body.Split('\n'))
@@ -138,7 +147,11 @@ namespace AI.Assistant
                     if (info.Title == null) info.Title = info.Id;
                     result.Add(info);
                 }
-                result.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
+                // Prefer categorized files over flat copies left by older deployments.
+                result = result.OrderByDescending(s => !string.IsNullOrEmpty(s.Category))
+                    .GroupBy(s => s.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+                    .OrderBy(s => s.Category, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
             }
             catch (Exception ex) { Catch.Log(ex); }
             return result;
@@ -153,6 +166,7 @@ namespace AI.Assistant
             foreach (var s in skills)
             {
                 sb.Append("- ").Append(s.Id);
+                if (!string.IsNullOrEmpty(s.Category)) sb.Append(" [").Append(s.Category).Append("]");
                 if (!string.IsNullOrEmpty(s.Description)) sb.Append(": ").Append(s.Description);
                 if (s.Requires.Count > 0) sb.Append(" [requires: ").Append(string.Join(", ", s.Requires)).Append("]");
                 sb.Append('\n');
@@ -163,6 +177,7 @@ namespace AI.Assistant
         internal sealed class SkillInfo
         {
             public string Id;
+            public string Category;
             public string Title;
             public string Description;
             public string Body;

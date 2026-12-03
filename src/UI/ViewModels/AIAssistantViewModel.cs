@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -31,9 +32,11 @@ namespace AI.Assistant.Controls.ViewModels
         };
 
         private readonly Func<string, Func<string, Task>, CancellationToken, Task> _commandExecutor;
+        private readonly Func<string, List<ChatAttachment>, Func<string, Task>, CancellationToken, Task> _attachmentExecutor;
         private readonly IAgentProviderSource _agentSource;
         private readonly IAgentSessionSource _sessionSource;
         private readonly Action _openApiKeys;
+        private readonly Action _openSettings;
         private readonly Dispatcher _dispatcher;
 
         private readonly DispatcherTimer _placeholderTimer;
@@ -59,12 +62,16 @@ namespace AI.Assistant.Controls.ViewModels
             Func<string, Func<string, Task>, CancellationToken, Task> commandExecutor,
             IAgentProviderSource agentSource = null,
             IAgentSessionSource sessionSource = null,
-            Action openApiKeys = null)
+            Action openApiKeys = null,
+            Action openSettings = null,
+            Func<string, List<ChatAttachment>, Func<string, Task>, CancellationToken, Task> attachmentExecutor = null)
         {
             _commandExecutor = commandExecutor;
+            _attachmentExecutor = attachmentExecutor;
             _agentSource = agentSource;
             _sessionSource = sessionSource;
             _openApiKeys = openApiKeys;
+            _openSettings = openSettings;
             _dispatcher = Dispatcher.CurrentDispatcher;
 
             SendCommand = new RelayCommand(_ => Send(), _ => CanSend());
@@ -79,7 +86,12 @@ namespace AI.Assistant.Controls.ViewModels
             ActivateSessionCommand = new RelayCommand(p => ActivateSession(p as SessionViewModel));
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
             OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
-            RefreshModelsCommand = new RelayCommand(_ => RefreshModels());
+            OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
+            OpenRepositoryCommand = new RelayCommand(_ => OpenRepository());
+            AttachFilesCommand = new RelayCommand(_ => AttachFiles(), _ => CanAttach);
+            PasteAttachmentsCommand = new RelayCommand(_ => PasteAttachments(), _ => CanAttach);
+            RemoveAttachmentCommand = new RelayCommand(p => PendingAttachments.Remove(p as ChatAttachment), _ => CanAttach);
+            PendingAttachments.CollectionChanged += (s, e) => { OnPropertyChanged(nameof(HasAttachments)); CommandManager.InvalidateRequerySuggested(); };
             SelectModelCommand = new RelayCommand(p => SelectedModel = p as string);
 
             if (_sessionSource != null)
@@ -141,7 +153,6 @@ namespace AI.Assistant.Controls.ViewModels
             get => _modelStatus;
             private set { _modelStatus = value; OnPropertyChanged(); }
         }
-        public RelayCommand RefreshModelsCommand { get; private set; }
         public RelayCommand SelectModelCommand { get; private set; }
 
         public RelayCommand SendCommand { get; }
@@ -156,6 +167,22 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand ActivateSessionCommand { get; }
         public RelayCommand SelectAgentCommand { get; }
         public RelayCommand OpenApiKeysCommand { get; }
+        public RelayCommand OpenSettingsCommand { get; }
+        public RelayCommand OpenRepositoryCommand { get; }
+        public string RepositoryUrl => "https://github.com/levinkop/altium-ai-assistant";
+        public RelayCommand AttachFilesCommand { get; }
+        public RelayCommand PasteAttachmentsCommand { get; }
+        public RelayCommand RemoveAttachmentCommand { get; }
+        public ObservableCollection<ChatAttachment> PendingAttachments { get; } = new ObservableCollection<ChatAttachment>();
+        public bool HasAttachments => PendingAttachments.Count > 0;
+        public bool CanAttach => !IsRunning && !_addingAttachments && _attachmentExecutor != null;
+        private bool _addingAttachments;
+        private string _attachmentNotice = "";
+        public string AttachmentNotice
+        {
+            get => _attachmentNotice;
+            private set { _attachmentNotice = value; OnPropertyChanged(); }
+        }
 
         public SessionViewModel ActiveSession
         {
@@ -171,6 +198,7 @@ namespace AI.Assistant.Controls.ViewModels
                 if (_inputText == value) return;
                 _inputText = value ?? "";
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(CanAttach));
                 CommandManager.InvalidateRequerySuggested();
             }
         }
@@ -191,6 +219,7 @@ namespace AI.Assistant.Controls.ViewModels
                 if (_spinnerTimer != null) _spinnerTimer.IsEnabled = value;
                 if (_streamTimer != null) _streamTimer.IsEnabled = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(CanAttach));
                 CommandManager.InvalidateRequerySuggested();
             }
         }
@@ -221,12 +250,14 @@ namespace AI.Assistant.Controls.ViewModels
             return !string.IsNullOrEmpty(_agentSource.ActiveAgentId);
         }
 
-        private bool CanSend() => !string.IsNullOrWhiteSpace(InputText) && !IsRunning && HasConnectedModel();
+        private bool CanSend() => (!string.IsNullOrWhiteSpace(InputText) || HasAttachments) && !IsRunning && !_addingAttachments && HasConnectedModel();
 
         private async void Send()
         {
             string cmd = InputText?.Trim();
-            if (string.IsNullOrEmpty(cmd) || IsRunning) return;
+            if (!CanSend()) return;
+            var attachments = PendingAttachments.ToList();
+            if (string.IsNullOrEmpty(cmd)) cmd = "Analyze the attached files.";
 
             if (Sessions.Count == 0)
                 NewSession();
@@ -243,12 +274,14 @@ namespace AI.Assistant.Controls.ViewModels
             session.History.Add(cmd);
             session.HistoryIndex = session.History.Count;
             InputText = "";
-            await RunSessionAsync(session, cmd);
+            PendingAttachments.Clear();
+            AttachmentNotice = "";
+            await RunSessionAsync(session, cmd, attachments);
         }
 
-        private async Task RunSessionAsync(SessionViewModel session, string cmd)
+        private async Task RunSessionAsync(SessionViewModel session, string cmd, List<ChatAttachment> attachments = null)
         {
-            if (cmd.Equals("clear", StringComparison.OrdinalIgnoreCase))
+            if (cmd.Equals("clear", StringComparison.OrdinalIgnoreCase) && (attachments == null || attachments.Count == 0))
             {
                 _sessionSource?.ResetSession(session.Id);
                 session.Reset();
@@ -257,7 +290,7 @@ namespace AI.Assistant.Controls.ViewModels
 
             session.SetName(cmd);
             session.ResetRun();
-            session.AddUserMessage(cmd);
+            session.AddUserMessage(cmd, attachments);
             _sessionSource?.SaveSessionDisplay(session.Id, session.Name, session.GetDisplayMessages());
             session.BeginReasoning();
 
@@ -268,16 +301,18 @@ namespace AI.Assistant.Controls.ViewModels
             IsRunning = true;
             try
             {
-                if (_commandExecutor != null)
+                if (_attachmentExecutor != null)
+                    await _attachmentExecutor(cmd, attachments, line => EmitOutput(session, line), ct);
+                else if (_commandExecutor != null)
                     await _commandExecutor(cmd, line => EmitOutput(session, line), ct);
             }
             catch (OperationCanceledException)
             {
-                session.AddError("Stopped.");
+                session.SetRunError("Stopped.");
             }
             catch (Exception ex)
             {
-                session.AddError("Error: " + ex.Message);
+                session.SetRunError("Error: " + ex.Message);
             }
             finally
             {
@@ -286,8 +321,7 @@ namespace AI.Assistant.Controls.ViewModels
                 IsRunning = false;
             }
 
-            session.FinishReasoning();
-            session.FlushAll();
+            session.CompleteRun();
             _sessionSource?.SaveSessionDisplay(session.Id, session.Name, session.GetDisplayMessages());
         }
 
@@ -415,6 +449,107 @@ namespace AI.Assistant.Controls.ViewModels
             finally { RefreshAgentProfiles(); }
         }
 
+        private void OpenRepository()
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(RepositoryUrl) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Catch.Log(ex);
+                ActiveSession?.AddError("Could not open the repository: " + ex.Message);
+            }
+        }
+
+        private async void AttachFiles()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Attach files", Multiselect = true,
+                Filter = "Supported files|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.pdf;*.docx;*.xlsx;*.pptx;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.html;*.htm;*.log;*.yaml;*.yml;*.ini;*.net;*.cir;*.c;*.h;*.cs;*.py|All files|*.*"
+            };
+            if (dialog.ShowDialog() == true) await AddAttachmentsAsync(dialog.FileNames);
+        }
+
+        private async void PasteAttachments()
+        {
+            string temporary = null;
+            try
+            {
+                if (Clipboard.ContainsFileDropList())
+                    await AddAttachmentsAsync(Clipboard.GetFileDropList().Cast<string>().ToArray());
+                else if (Clipboard.ContainsImage() || Clipboard.ContainsData("PNG"))
+                {
+                    var image = Clipboard.GetImage();
+                    if (image == null && Clipboard.GetData("PNG") is System.IO.Stream png)
+                    {
+                        var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(png,
+                            System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                        image = decoder.Frames[0];
+                    }
+                    if (image == null) throw new InvalidOperationException("Clipboard image could not be read.");
+                    if ((long)image.PixelWidth * image.PixelHeight > 40000000)
+                        throw new InvalidOperationException("Clipboard image exceeds 40 megapixels.");
+                    temporary = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Clipboard-" + Guid.NewGuid().ToString("N") + ".png");
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                    using (var output = System.IO.File.Create(temporary)) encoder.Save(output);
+                    await AddAttachmentsAsync(new[] { temporary });
+                }
+                else if (Clipboard.ContainsText(TextDataFormat.Rtf))
+                {
+                    string text = Clipboard.GetText(TextDataFormat.UnicodeText);
+                    if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("Clipboard document has no readable text. Copy the file itself instead.");
+                    temporary = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Clipboard-document-" + Guid.NewGuid().ToString("N") + ".txt");
+                    System.IO.File.WriteAllText(temporary, text, System.Text.Encoding.UTF8);
+                    await AddAttachmentsAsync(new[] { temporary });
+                }
+            }
+            catch (Exception ex) { AttachmentNotice = ex.Message; }
+            finally
+            {
+                if (temporary != null)
+                    try { System.IO.File.Delete(temporary); } catch (Exception ex) { Catch.Log(ex); }
+            }
+        }
+
+        private async Task AddAttachmentsAsync(IEnumerable<string> paths)
+        {
+            if (!CanAttach) return;
+            _addingAttachments = true;
+            OnPropertyChanged(nameof(CanAttach));
+            CommandManager.InvalidateRequerySuggested();
+            var errors = new List<string>();
+            try
+            {
+                AttachmentNotice = "Reading attachments...";
+                foreach (string path in paths)
+                {
+                    if (PendingAttachments.Count >= ChatAttachment.MaxCount)
+                    { errors.Add("Up to 8 files can be attached per message."); break; }
+                    try { PendingAttachments.Add(await Task.Run(() => ChatAttachment.Import(path))); }
+                    catch (Exception ex) { errors.Add(ex.Message); }
+                }
+                AttachmentNotice = string.Join("\n", errors);
+                FocusRequest++;
+            }
+            finally
+            {
+                _addingAttachments = false;
+                OnPropertyChanged(nameof(CanAttach));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        private void OpenSettings()
+        {
+            if (_openSettings == null) return;
+            try { _openSettings(); }
+            finally { RefreshAgentProfiles(); }
+        }
+
         private void RefreshAgentProfiles()
         {
             MenuItems.Clear();
@@ -427,10 +562,12 @@ namespace AI.Assistant.Controls.ViewModels
                     foreach (var a in agents)
                         MenuItems.Add(new AgentMenuItem { Id = a.Id, Name = a.Name, IsActive = (a.Id == activeId) });
                 }
-                if (agents != null && agents.Count > 0 && _openApiKeys != null)
+                if (agents != null && agents.Count > 0 && (_openApiKeys != null || _openSettings != null))
                     MenuItems.Add(new Separator());
                 if (_openApiKeys != null)
                     MenuItems.Add(new AgentMenuItem { Id = null, Name = "Connect API keys...", IsApiKeys = true });
+                if (_openSettings != null)
+                    MenuItems.Add(new AgentMenuItem { Name = "Settings...", IsSettings = true });
             }
 
             string name = "Agent";
@@ -468,7 +605,7 @@ namespace AI.Assistant.Controls.ViewModels
                 foreach (var model in models)
                     if (!Models.Contains(model)) Models.Add(model);
                 _updatingModels = false;
-                ModelStatus = models.Count == 0 ? "No models returned. Click refresh to retry." : "Choose a model; click refresh to update the list.";
+                ModelStatus = models.Count == 0 ? "No models returned." : "Choose a model.";
             }
             catch (Exception ex)
             {
@@ -624,11 +761,14 @@ namespace AI.Assistant.Controls.ViewModels
                     session.AddReasoningLine(text);
                     break;
                 case AgentOutput.Info:
-                    session.AddInfo(text);
+                    session.AddReasoningLine(text);
                     break;
                 case AgentOutput.Answer:
                     session.FinishReasoning();
                     session.AppendAnswer(text);
+                    break;
+                case AgentOutput.Final:
+                    session.SetFinalAnswer(text);
                     break;
                 case AgentOutput.Error:
                     HandleError(session, text);
@@ -643,8 +783,7 @@ namespace AI.Assistant.Controls.ViewModels
         {
             session.MarkLastStep(false);
             session.FinishReasoning();
-            session.FlushAll();
-            session.AddError(text);
+            session.SetRunError(text);
         }
 
         // ----- Public API used by the host (MCPanelForm) ---------------------------

@@ -16,7 +16,8 @@ if (-not $InstallerOutput) { $InstallerOutput = Join-Path $projectRoot 'Releases
 $BuildOutput = [IO.Path]::GetFullPath($BuildOutput)
 $InstallerOutput = [IO.Path]::GetFullPath($InstallerOutput)
 $required = @('AI.Assistant.dll', 'AI.Assistant.dll.config', 'AI.Assistant.ins', 'AI.Assistant.rcs',
-    'Newtonsoft.Json.dll', 'AltiumContext.md', 'system_prompt.md', 'concise_answers.md', 'LICENSE')
+    'Newtonsoft.Json.dll', 'AltiumContext.md', 'system_prompt.md', 'concise_answers.md', 'LICENSE',
+    'AI.Assistant.bmp', 'icon.png')
 foreach ($file in $required + @('Skills')) {
     if (-not (Test-Path -LiteralPath (Join-Path $BuildOutput $file))) { throw "Package file missing: $file" }
 }
@@ -25,7 +26,8 @@ $minimum = 0
 foreach ($reference in $assembly.GetReferencedAssemblies()) {
     if ($reference.Name -like 'Altium.Dxp.*' -and $reference.GetPublicKeyToken().Length -gt 0) { $minimum = 18 }
 }
-$version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $BuildOutput 'AI.Assistant.dll')).FileVersion
+$assemblyVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $BuildOutput 'AI.Assistant.dll')).FileVersion
+$version = $assemblyVersion.ToString(2)
 $compiler = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw '.NET Framework C# compiler not found.' }
 Add-Type -AssemblyName System.IO.Compression
@@ -37,7 +39,12 @@ try {
     $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
     try {
         $files = @($required | ForEach-Object { Get-Item -LiteralPath (Join-Path $BuildOutput $_) })
-        $files += @(Get-ChildItem -LiteralPath (Join-Path $BuildOutput 'Skills') -Filter '*.md' -File -Recurse)
+        # Package current source paths only; previous builds can leave moved skills behind.
+        $skillSourceRoot = Join-Path $projectRoot 'assets\Skills'
+        $files += @(Get-ChildItem -LiteralPath $skillSourceRoot -Filter '*.md' -File -Recurse | ForEach-Object {
+            $relativeSkill = $_.FullName.Substring($skillSourceRoot.TrimEnd('\').Length + 1)
+            Get-Item -LiteralPath (Join-Path (Join-Path $BuildOutput 'Skills') $relativeSkill) -ErrorAction Stop
+        })
         foreach ($file in $files) {
             $relative = $file.FullName.Substring($BuildOutput.TrimEnd('\').Length + 1).Replace('\', '/')
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $relative)
@@ -51,7 +58,12 @@ try {
     [IO.File]::WriteAllText($sourcePath, $source)
     New-Item -ItemType Directory -Path $InstallerOutput -Force | Out-Null
     $exe = Join-Path $stage "AI.Assistant.Setup.$version.exe"
-    & $compiler /nologo /target:winexe /platform:anycpu "/out:$exe" "/resource:$zipPath,Payload" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Xml.Linq.dll $sourcePath (Join-Path $projectRoot 'Install\AltiumExtensionRegistry.cs')
+    $frameworkDirectory = [Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+    $wpfReferences = @('PresentationFramework.dll', 'PresentationCore.dll', 'WindowsBase.dll') | ForEach-Object {
+        '/reference:' + (Join-Path $frameworkDirectory ('WPF\' + $_))
+    }
+    $setupXaml = Join-Path $projectRoot 'Install\SetupWindow.xaml'
+    & $compiler /nologo /target:winexe /platform:anycpu "/out:$exe" "/resource:$zipPath,Payload" "/resource:$setupXaml,SetupWindow.xaml" $wpfReferences /reference:System.Xaml.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Xml.Linq.dll $sourcePath (Join-Path $projectRoot 'Install\SetupWindow.cs') (Join-Path $projectRoot 'Install\AltiumExtensionRegistry.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     $verificationLog = Join-Path $stage 'verification.log'
     $verification = Start-Process -FilePath $exe -ArgumentList @('/verify', ('"' + $verificationLog + '"')) -Wait -PassThru -WindowStyle Hidden

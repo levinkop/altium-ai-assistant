@@ -422,6 +422,8 @@ namespace AI.Assistant
                     {
                         ["designator"] = SafeStr(() => pin.GetState_Designator()),
                         ["name"] = SafeStr(() => pin.GetState_Name()),
+                        ["show_name"] = pin.GetState_ShowName(),
+                        ["show_designator"] = pin.GetState_ShowDesignator(),
                         ["electrical"] = PinElectricalName(SafeInt(() => pin.Internal_GetState_Electrical())),
                         ["x_mm"] = Math.Round(px, 3),
                         ["y_mm"] = Math.Round(py, 3),
@@ -450,6 +452,25 @@ namespace AI.Assistant
                         ["corner_x_mm"] = Math.Round(cx, 3),
                         ["corner_y_mm"] = Math.Round(cy, 3)
                     });
+                    return true;
+                });
+                ForEachSchObject(comp, SCH.TObjectId.eLine, "SchLibGetSymbol.Lines", obj =>
+                {
+                    var line = obj as ISch_Line;
+                    if (line == null) return true;
+                    double x = 0, y = 0;
+                    if (!SchLocation(line, out x, out y)) return true;
+                    try
+                    {
+                        var corner = line.Internal_GetState_Corner();
+                        if (corner != null) graphics.Add(new Dictionary<string, object>
+                        {
+                            ["kind"] = "line", ["x_mm"] = Math.Round(x, 3), ["y_mm"] = Math.Round(y, 3),
+                            ["corner_x_mm"] = Math.Round(SchToMM(corner.GetX()), 3),
+                            ["corner_y_mm"] = Math.Round(SchToMM(corner.GetY()), 3)
+                        });
+                    }
+                    catch (Exception ex) { LogCatch("SchLibGetSymbol.LineCorner", ex); }
                     return true;
                 });
                 if (graphics.Count > 0) info["Graphics"] = graphics;
@@ -481,7 +502,9 @@ namespace AI.Assistant
         }
         /// {"designator":"1","name":"VCC","electrical":"power","side":"left"|"right"|"top"|"bottom"}.
         /// electrical: passive|input|output|io|power|opencollector|openemitter|hiz.
-        /// The body rectangle is auto-sized (2.54 mm pin pitch, 7.62 mm pin length).
+        /// A resistor (R designator/name) gets a centered IEC rectangle and a nonpolarized
+        /// capacitor (C designator/name) gets two plates. Other parts use an auto-sized
+        /// rectangular block. Pins are spaced on a 2.54 mm grid with 5.08 mm leads.
         /// Optional designator (e.g. "U1"), comment/value, footprint model name and the
         /// .PcbLib path to link into the symbol. replace=true removes an existing symbol
         /// with the same name before adding. Saves the library when it has a disk path.
@@ -497,19 +520,14 @@ namespace AI.Assistant
             try { pinList = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(pins ?? "[]"); }
             catch (Exception ex) { return "Error: pins JSON parse failed: " + ex.Message; }
             if (pinList == null) pinList = new List<object>();
+            try { SchematicSymbolLayout.Create(pinList, name, designator); }
+            catch (Exception ex) { return "Error: invalid symbol geometry: " + ex.Message; }
 
             try
             {
-                if (replace)
-                {
-                    try
-                    {
-                        ISch_Component old = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
-                        if (old != null) ISch_LibHelper.RemoveSchComponent(lib, old);
-                    }
-                    catch (Exception ex) { Catch.Log(ex); }
-                }
-
+                ISch_Component existing = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
+                if (existing != null && !replace)
+                    return "Error: symbol '" + name + "' already exists. Choose a new name or explicitly set replace=true.";
                 var comp = (ISch_Component)SchCreate(SCH.TObjectId.eSchComponent);
                 comp.SetState_LibReference(name);
                 try { comp.SetState_PartCountNoPart0(0); } catch (Exception ex) { LogCatch("SchLibAddSymbol.PartCount", ex); }
@@ -520,11 +538,13 @@ namespace AI.Assistant
                     try { comp.SetState_ComponentDescription(description); } catch (Exception ex) { Catch.Log(ex); }
                 }
 
-                string pinErr = PopulateSymbolPins(comp, pinList);
+                string pinErr = PopulateSymbolPins(comp, pinList, name, designator);
                 if (pinErr != null) return "Error: " + pinErr;
 
                 ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
 
+                if (existing != null)
+                    ISch_LibHelper.RemoveSchComponent(lib, existing);
                 ISch_LibHelper.AddSchComponent(lib, comp);
                 ActivateSymbolInEditor(lib, comp);
 
@@ -560,12 +580,19 @@ namespace AI.Assistant
             try { pinList = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(pins ?? "[]"); }
             catch (Exception ex) { return "Error: pins JSON parse failed: " + ex.Message; }
             if (pinList == null) pinList = new List<object>();
+            try { SchematicSymbolLayout.Create(pinList, name, designator); }
+            catch (Exception ex) { return "Error: invalid symbol geometry: " + ex.Message; }
 
             try
             {
                 ISch_Component comp = ISch_LibHelper.GetState_SchComponentByLibRef(lib, name);
                 if (comp == null)
                     return "Error: symbol '" + name + "' not found in the library. Use sch_lib_list_symbols / get_open_library_info to learn the real names.";
+
+                if (CountChildren(comp, SCH.TObjectId.eLine) > 0 || CountChildren(comp, SCH.TObjectId.ePolyline) > 0 ||
+                    CountChildren(comp, SCH.TObjectId.eArc) > 0 || CountChildren(comp, SCH.TObjectId.ePolygon) > 0 ||
+                    CountChildren(comp, SCH.TObjectId.eEllipse) > 0)
+                    return "Error: symbol has non-rectangle graphics. Pin-data replacement would leave inconsistent graphics; inspect and rebuild the symbol explicitly.";
 
                 var toRemove = new List<ISch_BasicContainer>();
                 ForEachSchObject(comp, SCH.TObjectId.ePin, "SchLibApplyPinData", child => { toRemove.Add(child); return true; });
@@ -575,7 +602,7 @@ namespace AI.Assistant
                     try { ISch_BasicContainerHelper.RemoveSchObject(comp, child); } catch (Exception ex) { Catch.Log(ex); }
                 }
 
-                string pinErr = PopulateSymbolPins(comp, pinList);
+                string pinErr = PopulateSymbolPins(comp, pinList, name, designator);
                 if (pinErr != null) return "Error: " + pinErr;
 
                 ApplySymbolMeta(comp, designator, comment, footprint, pcbLibPath);
@@ -602,84 +629,42 @@ namespace AI.Assistant
         /// component. Returns null on success or an error message. Existing pin/rect
         /// children are NOT touched - callers remove them first when replacing.
         /// </summary>
-        private static string PopulateSymbolPins(ISch_Component comp, List<object> pinList)
+        private static string PopulateSymbolPins(ISch_Component comp, List<object> pinList, string name, string designator)
         {
             try
             {
-                var left = new List<Dictionary<string, object>>();
-                var right = new List<Dictionary<string, object>>();
-                var top = new List<Dictionary<string, object>>();
-                var bottom = new List<Dictionary<string, object>>();
-                foreach (object o in pinList)
+                var layout = SchematicSymbolLayout.Create(pinList, name, designator);
+                if (layout.Shape == "capacitor")
                 {
-                    var pd = o as Dictionary<string, object> ?? Newtonsoft.Json.Linq.JObject.FromObject(o).ToObject<Dictionary<string, object>>();
-                    switch ((DesignJson.Str(pd, "side", "left") ?? "left").ToLowerInvariant())
-                    {
-                        case "right": right.Add(pd); break;
-                        case "top": top.Add(pd); break;
-                        case "bottom": bottom.Add(pd); break;
-                        default: left.Add(pd); break;
-                    }
+                    AddSymbolLine(comp, layout.Left, layout.Bottom, layout.Left, layout.Top);
+                    AddSymbolLine(comp, layout.Right, layout.Bottom, layout.Right, layout.Top);
                 }
-
-                // Symbol geometry in millimetres. Every coordinate is converted to
-                // Altium internal units via MMToSch (1 mil = 10000 internal units),
-                // the same converters the PCB tools use - otherwise the library editor
-                // renders the symbol collapsed at the origin.
-                const double pitchMm = 2.54;      // 100 mil between pins
-                const double pinLenMm = 7.62;     // 300 mil pin length
-                int rows = Math.Max(1, Math.Max(left.Count, right.Count));
-                double bodyH = rows * pitchMm;
-                double bodyW = Math.Max(10.16, (MaxPinNameLen(left) + MaxPinNameLen(right)) * 1.524 + 5.08);
-                int pinsAcross = Math.Max(top.Count, bottom.Count);
-                if (pinsAcross > 1) bodyW = Math.Max(bodyW, (pinsAcross - 1) * pitchMm + 5.08);
-
-                var rect = (ISch_Rectangle)SchCreate(SCH.TObjectId.eRectangle);
-                try
+                else
                 {
-                    ISch_GraphicalObjectHelper.SetState_Location(rect, new DXP.Point { X = MMToSch(pinLenMm), Y = 0 });
+                    var rect = (ISch_Rectangle)SchCreate(SCH.TObjectId.eRectangle);
+                    SchSetLocation(rect, layout.Left, layout.Bottom);
+                    ISch_RectangleHelper.SetState_Corner(rect, SchPoint(layout.Right, layout.Top));
+                    (rect as ISch_GraphicalObject).SetState_OwnerPartId(1);
+                    (rect as ISch_GraphicalObject).SetState_OwnerPartDisplayMode(0);
+                    rect.SetState_Transparent(true);
+                    ISch_BasicContainerHelper.AddSchObject(comp, rect);
                 }
-                catch (Exception ex)
-                {
-                    LogCatch("AddLibBody.RectLoc", ex);
-                    try { (rect as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = MMToSch(pinLenMm), Y = 0 }); }
-                    catch (Exception ex2) { LogCatch("AddLibBody.RectLoc.Fallback", ex2); }
-                }
-                try
-                {
-                    ISch_RectangleHelper.SetState_Corner(rect, new DXP.Point { X = MMToSch(pinLenMm + bodyW), Y = MMToSch(bodyH) });
-                }
-                catch (Exception ex)
-                {
-                    LogCatch("AddLibBody.RectCorner", ex);
-                    try { rect.SetState_Corner(new DXP.Point { X = MMToSch(pinLenMm + bodyW), Y = MMToSch(bodyH) }); }
-                    catch (Exception ex2) { LogCatch("AddLibBody.RectCorner.Fallback", ex2); }
-                }
-                // Bind the body to part 1 / display mode 0 so the library editor renders it.
-                try { (rect as ISch_GraphicalObject).SetState_OwnerPartId(1); } catch (Exception ex) { Catch.Log(ex); }
-                try { (rect as ISch_GraphicalObject).SetState_OwnerPartDisplayMode(0); } catch (Exception ex) { Catch.Log(ex); }
-                try { rect.SetState_Transparent(true); } catch (Exception ex) { Catch.Log(ex); }
-                ISch_BasicContainerHelper.AddSchObject(comp, rect);
-
-                double centerX = pinLenMm + bodyW / 2;
-                for (int i = 0; i < left.Count; i++)
-                    AddLibPin(comp, left[i], 0, bodyH - i * pitchMm, pinLenMm, 0);
-                for (int i = 0; i < right.Count; i++)
-                    AddLibPin(comp, right[i], pinLenMm + bodyW + pinLenMm, bodyH - i * pitchMm, pinLenMm, 2);
-                double topStart = centerX - ((top.Count - 1) * pitchMm) / 2;
-                for (int i = 0; i < top.Count; i++)
-                    AddLibPin(comp, top[i], topStart + i * pitchMm, bodyH + pinLenMm, pinLenMm, 1);
-                double bottomStart = centerX - ((bottom.Count - 1) * pitchMm) / 2;
-                for (int i = 0; i < bottom.Count; i++)
-                    AddLibPin(comp, bottom[i], bottomStart + i * pitchMm, -pinLenMm, pinLenMm, 3);
+                foreach (var pin in layout.Pins)
+                    AddLibPin(comp, pin.Data, pin.X, pin.Y, pin.Length, pin.Orientation);
                 return null;
             }
-            catch (Exception ex)
-            {
-                return ex.Message;
-            }
+            catch (Exception ex) { return ex.Message; }
         }
 
+        private static void AddSymbolLine(ISch_Component comp, double x1, double y1, double x2, double y2)
+        {
+            var line = (ISch_Line)SchCreate(SCH.TObjectId.eLine);
+            SchSetLocation(line, x1, y1);
+            line.SetState_Corner(SchPoint(x2, y2));
+            (line as ISch_GraphicalObject).SetState_OwnerPartId(1);
+            (line as ISch_GraphicalObject).SetState_OwnerPartDisplayMode(0);
+            ISch_BasicContainerHelper.AddSchObject(comp, line);
+        }
         /// <summary>
         /// Sets the component designator/comment text and links the footprint model
         /// (PCBLIB) when provided. Model errors propagate to the calling library tool.
@@ -820,13 +805,15 @@ namespace AI.Assistant
         private static void AddLibPin(ISch_Component comp, Dictionary<string, object> pd, double x, double y, double pinLen, int orientation)
         {
             string designator = DesignJson.Str(pd, "designator", "") ?? "";
-            string name = DesignJson.Str(pd, "name", designator) ?? "";
+            string name = DesignJson.Str(pd, "name", "") ?? "";
             string electrical = DesignJson.Str(pd, "electrical", "passive") ?? "passive";
 
             var pin = (ISch_Pin)SchCreate(SCH.TObjectId.ePin);
-            try { pin.SetState_Designator(designator); } catch (Exception ex) { Catch.Log(ex); }
-            try { pin.SetState_Name(name); } catch (Exception ex) { Catch.Log(ex); }
-            try { pin.SetState_PinLength(MMToSch(pinLen)); } catch (Exception ex) { Catch.Log(ex); }
+            pin.SetState_Designator(designator);
+            pin.SetState_Name(name);
+            pin.SetState_ShowName(!string.IsNullOrWhiteSpace(name));
+            pin.SetState_ShowDesignator(true);
+            pin.SetState_PinLength(MMToSch(pinLen));
             // Use the public helper setter: it is the canonical way to position objects
             // inside a SchLib component. Coordinates must be Altium internal units.
             int ix = MMToSch(x), iy = MMToSch(y);
@@ -838,18 +825,13 @@ namespace AI.Assistant
             {
                 LogCatch("AddLibPin.Location", ex);
                 try { (pin as ISch_GraphicalObject).SetState_Location(new DXP.Point { X = ix, Y = iy }); }
-                catch (Exception ex2) { LogCatch("AddLibPin.Location.Fallback", ex2); }
+                catch (Exception ex2) { throw new InvalidOperationException("Could not set pin location for " + designator, ex2); }
             }
             // Bind the pin to part 1 / display mode 0 so the editor actually renders it.
             try { (pin as ISch_GraphicalObject).SetState_OwnerPartId(1); } catch (Exception ex) { Catch.Log(ex); }
             try { (pin as ISch_GraphicalObject).SetState_OwnerPartDisplayMode(0); } catch (Exception ex) { Catch.Log(ex); }
             TrySetPinElectrical(pin, electrical);
-            if (orientation != 0)
-            {
-                // TRotationBy90 is 0..3 (eRotate0..eRotate270). Passing degrees (90/180/270)
-                // corrupts the stored byte and makes the editor render the pin at origin.
-                try { pin.SetState_Orientation(orientation); } catch (Exception ex) { LogCatch("AddLibPin.Orientation", ex); }
-            }
+            pin.SetState_Orientation(orientation);
             ISch_BasicContainerHelper.AddSchObject(comp, pin);
         }
 
@@ -956,23 +938,7 @@ namespace AI.Assistant
         {
             try
             {
-                int count = 0;
-                object boardObj = lib.Internal_GetState_Board();
-                var board = boardObj as IPCB_Board;
-                if (board == null) return 0;
-                ForEachPcbObject(board, PCB.TObjectId.ePadObject, "CountComponentPads", p =>
-                {
-                    var pad = p as IPCB_Pad;
-                    if (pad == null) return true;
-                    try
-                    {
-                        var owner = IPCB_PrimitiveHelper.GetState_Component(pad);
-                        if (owner != null && ReferenceEquals(owner, comp)) count++;
-                    }
-                    catch (Exception ex) { Catch.Log(ex); }
-                    return true;
-                });
-                return count;
+                return ComponentPads(lib.Internal_GetState_Board() as IPCB_Board, comp).Count;
             }
             catch { return 0; }
         }
@@ -1083,15 +1049,25 @@ namespace AI.Assistant
                 object srv = GetPcbServerObject();
                 try { ((IPCB_ServerInterface)srv)?.PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
-                foreach (PadSpec spec in specs)
-                    AddLibraryPad(board, spec);
-                if (autoGraphics) AddGeneratedFootprintGraphics(lib, board, comp);
-                try { board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
-                try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
+                try
+                {
+                    foreach (PadSpec spec in specs)
+                        AddLibraryPad(comp, spec);
+                    int actualCount = CountComponentPads(lib, comp);
+                    if (actualCount != specs.Count)
+                        throw new InvalidOperationException("Footprint contains " + actualCount + " of " + specs.Count + " expected pads; inspect the library before retrying.");
+                    if (autoGraphics) AddGeneratedFootprintGraphics(lib, board, comp);
+                }
+                finally
+                {
+                    try { board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
+                    try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
+                }
 
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SaveDocument(null);
+                if (ToolResult.From(save).IsError) return "Error: footprint was created but could not be saved: " + save;
                 return "Added footprint '" + footprintName + "' (" + specs.Count + " pads) to "
                     + libLabel + ". " + save;
             }
@@ -1137,7 +1113,7 @@ namespace AI.Assistant
             return comp;
         }
 
-        private static void AddLibraryPad(IPCB_Board board, PadSpec spec)
+        private static void AddLibraryPad(IPCB_LibComponent comp, PadSpec spec)
         {
             var pad = (IPCB_Pad)PcbCreate(PCB.TObjectId.ePadObject);
             pad.SetState_Name(spec.Name ?? "");
@@ -1168,7 +1144,7 @@ namespace AI.Assistant
                 pad.SetState_HoleSize(0);
                 pad.SetState_Layer((int)TV6_Layer.eV6_TopLayer);
             }
-            board.AddPCBObject(pad);
+            comp.AddPCBObject(pad);
         }
 
         /// <summary>Library inventory: detects library type and lists content counts.</summary>

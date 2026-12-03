@@ -123,6 +123,9 @@ namespace AI.Assistant
                     if (messages[i].Role == "system") { systemIdx = i; break; }
                 }
                 int cut = messages.Count - keepRecent;
+                // Keep an assistant tool-call message together with all of its results.
+                while (cut > systemIdx + 1 && cut < messages.Count && messages[cut].Role == "tool")
+                    cut--;
                 if (cut <= systemIdx + 2) return false;
 
                 var sb = new StringBuilder();
@@ -137,6 +140,12 @@ namespace AI.Assistant
                         foreach (var tc in m.ToolCalls)
                             sb.Append("[call ").Append(tc.FunctionName).Append("] ");
                     }
+                    if (m.Attachments != null)
+                        foreach (var attachment in m.Attachments)
+                        {
+                            sb.Append("\nAttachment: ").Append(attachment.Name).Append("; stored at ").Append(attachment.FilePath);
+                            if (!attachment.IsImage) sb.Append('\n').Append(attachment.Text);
+                        }
                     sb.Append('\n');
                 }
                 string transcript = sb.ToString();
@@ -246,6 +255,16 @@ namespace AI.Assistant
             foreach (var m in messages)
             {
                 b += (m.Content?.Length ?? 0) + 32;
+                if (m.Attachments != null)
+                    foreach (var attachment in m.Attachments)
+                    {
+                        b += (attachment.Text?.Length ?? 0) + 128;
+                        if (attachment.IsImage || attachment.IsPdf)
+                        {
+                            try { b += new System.IO.FileInfo(attachment.FilePath).Length * 4 / 3; }
+                            catch (System.IO.IOException) { }
+                        }
+                    }
                 if (m.ToolCalls != null)
                     foreach (var tc in m.ToolCalls)
                         b += (tc.FunctionName?.Length ?? 0) + (tc.FunctionArguments?.Length ?? 0) + 64;
@@ -260,7 +279,7 @@ namespace AI.Assistant
                 tokens + " tokens (~" + (sentBytes / 1024) + " KB) sent to the model.";
         }
 
-        public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct, string sessionId = null)
+        public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct, string sessionId = null, List<ChatAttachment> attachments = null)
         {
             var profile = App.Agents?.Active;
             if (profile == null)
@@ -296,7 +315,7 @@ namespace AI.Assistant
             string userPrompt = ContainsCyrillic(prompt)
                 ? prompt + "\n(\u041e\u0442\u0432\u0435\u0442\u044c \u043a\u0440\u0430\u0442\u043a\u043e \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043d\u0430 \u0440\u0443\u0441\u0441\u043a\u043e\u043c \u044f\u0437\u044b\u043a\u0435.)"
                 : prompt + "\n(Reply briefly.)";
-            messages.Add(new ChatMessage { Role = "user", Content = userPrompt });
+            messages.Add(new ChatMessage { Role = "user", Content = userPrompt, Attachments = attachments });
 
             var client = new LLMClient(sessionId);
             List<AgentProfile> profiles = App.Agents?.GetProfiles() ?? new List<AgentProfile>();
@@ -366,18 +385,21 @@ namespace AI.Assistant
                     if (msg.ToolCalls == null || msg.ToolCalls.Count == 0)
                     {
                         await stream.FinishAsync();
-                        // Fallback for non-streaming providers or an empty stream:
-                        // emit plan/answer in one shot as before.
+                        // Plans from providers without text streaming still belong in details.
                         if (!stream.StreamedAny && !string.IsNullOrEmpty(msg.Content))
                         {
                             string planText, answerText;
                             SplitPlan(msg.Content, out planText, out answerText);
                             if (!string.IsNullOrEmpty(planText))
                                 await output(AgentOutput.Plan + planText);
-                            if (!string.IsNullOrEmpty(answerText))
-                                await output(AgentOutput.Answer + answerText);
-                            await output(AgentOutput.Info + SummaryLine(i, toolCalls, totalSentBytes));
                         }
+                        string finalPlan, finalAnswer;
+                        SplitPlan(msg.Content ?? "", out finalPlan, out finalAnswer);
+                        if (!string.IsNullOrWhiteSpace(finalAnswer))
+                            await output(AgentOutput.Final + finalAnswer.Trim());
+                        else
+                            await output(AgentOutput.Error + "The model returned no final answer.");
+                        await output(AgentOutput.Info + SummaryLine(i, toolCalls, totalSentBytes));
                         return;
                     }
 
@@ -397,7 +419,7 @@ namespace AI.Assistant
                         // allowed; hard failures are handled by signatureCount below.
                         if ((signature == lastSignature && !lastSignatureErrored) || batchSeen.Contains(signature))
                         {
-                            await output(AgentOutput.Answer + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
+                            await output(AgentOutput.Error + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
                                 "If the previous result was insufficient, restate the request more specifically.)");
                             CloseOutToolCalls(messages, msg);
                             return;
@@ -413,6 +435,7 @@ namespace AI.Assistant
                     // Calls may depend on prior edits or change the focused document.
                     // Execute in the model's order and stop the batch after a failure.
                     bool batchFailed = false;
+                    var renderedPages = new List<ChatAttachment>();
                     foreach (var call in msg.ToolCalls)
                     {
                         if (ct.IsCancellationRequested)
@@ -454,6 +477,17 @@ namespace AI.Assistant
                         }
 
                         messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = resultText });
+                        if (!toolResult.IsError && call.FunctionName == "pdf_render_page")
+                        {
+                            try
+                            {
+                                var rendered = Newtonsoft.Json.Linq.JObject.Parse(resultText);
+                                string path = (string)rendered["imagePath"];
+                                if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+                                    renderedPages.Add(new ChatAttachment { Name = "PDF page " + rendered["page"] + " region " + rendered["region"], FilePath = path, MediaType = "image/png" });
+                            }
+                            catch (Exception ex) { Catch.Log(ex); }
+                        }
 
                         // Stop early when the exact same tool call keeps failing, even if the
                         // model interleaves other calls between retries.
@@ -473,6 +507,8 @@ namespace AI.Assistant
                             }
                         }
                     }
+                    if (renderedPages.Count > 0)
+                        messages.Add(new ChatMessage { Role = "user", Content = "Rendered PDF page images requested by the assistant. Inspect these images as document evidence.", Attachments = renderedPages });
                     toolCalls += msg.ToolCalls.Count;
                 }
 
@@ -486,7 +522,12 @@ namespace AI.Assistant
                 if (finalResult?.Error == null && !string.IsNullOrWhiteSpace(finalResult?.Message?.Content))
                 {
                     messages.Add(finalResult.Message);
-                    await output(AgentOutput.Answer + finalResult.Message.Content);
+                    string finalPlan, finalAnswer;
+                    SplitPlan(finalResult.Message.Content ?? "", out finalPlan, out finalAnswer);
+                    if (!string.IsNullOrWhiteSpace(finalAnswer))
+                        await output(AgentOutput.Final + finalAnswer.Trim());
+                    else
+                        await output(AgentOutput.Error + "The model returned no final answer.");
                 }
                 else
                     await output(AgentOutput.Error + "The agent reached the tool iteration limit before completing the task. Review the steps above for completed work and errors.");

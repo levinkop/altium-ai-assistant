@@ -6,6 +6,8 @@ requires: edit-verify-loop
 
 ## When to use
 The user asks to route the board or specific nets.
+For dense escapes, general differential bends or electrical length/skew validation,
+load verified-advanced-routing; the basic route helpers do not implement those checks.
 
 ## Steps
 1. Assess the state: `pcb_list_unrouted` (ratsnest), `pcb_list_rules`, `pcb_get_stackup`,

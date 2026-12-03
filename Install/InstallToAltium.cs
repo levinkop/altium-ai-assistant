@@ -64,10 +64,9 @@ namespace AI.Assistant.Setup
                     string output = Path.Combine(stage, i.ToString());
                     string destination = Path.Combine(installation.Extensions, "AI.Assistant");
                     CopyFiles(output, destination);
-                    string version = FileVersionInfo.GetVersionInfo(Path.Combine(output, "AI.Assistant.dll")).FileVersion;
+                    string version = new Version(FileVersionInfo.GetVersionInfo(Path.Combine(output, "AI.Assistant.dll")).FileVersion).ToString(2);
                     AltiumExtensionRegistry.Update(Path.Combine(installation.Extensions, "ExtensionsRegistry.xml"), destination, version, false);
                 }
-                MessageBox.Show("Installation complete. Restart Altium Designer.", "AI Assistant", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }
             catch (Exception ex)

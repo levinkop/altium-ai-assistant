@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
@@ -107,6 +108,117 @@ public static class AgentContractTests
         finally { Directory.Delete(directory, true); }
     }
 
+    private static int TestSkillDiscovery()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "AI.Assistant.Skills.Tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(directory, "schematic"));
+        Directory.CreateDirectory(Path.Combine(directory, "pcb", "routing"));
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "capture.md"), "# Old flat copy\ndescription: obsolete");
+            File.WriteAllText(Path.Combine(directory, "schematic", "capture.md"),
+                "# Capture\ndescription: capture a circuit\ntopics: capture-alias\nrequires: legacy");
+            File.WriteAllText(Path.Combine(directory, "pcb", "routing", "route.md"), "# Route\ndescription: route a net");
+            File.WriteAllText(Path.Combine(directory, "legacy.md"), "# Legacy\ndescription: legacy flat skill");
+            var scan = typeof(AgentSkills).GetMethod("ScanDirectory", BindingFlags.NonPublic | BindingFlags.Static);
+            var skills = ((System.Collections.IEnumerable)scan.Invoke(null, new object[] { directory })).Cast<object>().ToList();
+            Func<object, string, object> field = (item, name) => item.GetType().GetField(name).GetValue(item);
+            Assert(skills.Count == 3, "Recursive discovery lost skills or duplicated a stable id.");
+            var capture = skills.Single(s => (string)field(s, "Id") == "capture");
+            Assert((string)field(capture, "Category") == "schematic" && (string)field(capture, "Title") == "Capture",
+                "Categorized skill did not override its stale flat deployment copy.");
+            Assert(((List<string>)field(capture, "Topics")).Contains("capture-alias") &&
+                ((List<string>)field(capture, "Requires")).Contains("legacy"), "Nested skill metadata was lost.");
+            Assert((string)field(skills.Single(s => (string)field(s, "Id") == "route"), "Category") == "pcb/routing",
+                "Nested category path was not normalized.");
+            Assert((string)field(skills.Single(s => (string)field(s, "Id") == "legacy"), "Category") == "",
+                "Legacy flat skills are no longer supported.");
+            return 5;
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static int TestChatResults()
+    {
+        var session = new AI.Assistant.Controls.ViewModels.SessionViewModel("test", "Result");
+        session.ResetRun();
+        session.AddUserMessage("Move R1");
+        session.BeginReasoning();
+        session.ShowPlan("Inspect, move, verify");
+        session.Reasoning.IsExpanded = true;
+        session.AddStep("move R1");
+        session.AppendAnswer("I will inspect the board. ");
+        session.FlushChunk();
+        session.AppendAnswer("Still working.");
+        session.SetFinalAnswer("R1 moved to (60, 50) mm; verified.");
+        session.CompleteRun();
+        session.FlushAll();
+        var messages = session.GetDisplayMessages();
+        Assert(messages.Count == 2 && messages[1].Text == "R1 moved to (60, 50) mm; verified.",
+            "Final result retained progress text or unflushed streaming chunks.");
+        Assert(!session.Items.Contains(session.Plan) && !session.Reasoning.IsExpanded &&
+            !session.Reasoning.IsRunning && session.Reasoning.FullText.Contains("Inspect, move, verify"),
+            "Completed plan/details did not collapse or the plan was lost.");
+        session.ResetRun();
+        session.AddUserMessage("Next request");
+        session.AppendAnswer("Partial second response");
+        session.SetRunError("Stopped.");
+        session.CompleteRun();
+        messages = session.GetDisplayMessages();
+        Assert(messages.Count == 4 && messages[1].Text == "R1 moved to (60, 50) mm; verified." &&
+            messages[3].Kind == "error" && messages[3].Text == "Stopped.",
+            "Interrupted request kept a partial answer or changed an earlier result.");
+        var restored = new AI.Assistant.Controls.ViewModels.SessionViewModel("restored", "Result");
+        restored.RestoreMessages(messages);
+        Assert(restored.GetDisplayMessages().Count == 4, "Compacted display did not survive session restore.");
+        string kind, text;
+        AI.Assistant.Controls.AgentOutput.Parse(AI.Assistant.Controls.AgentOutput.Final + "Result", out kind, out text);
+        Assert(kind == AI.Assistant.Controls.AgentOutput.Final && text == "Result", "Final result event was not parsed.");
+        return 5;
+    }
+
+    private static int TestSymbolLayout()
+    {
+        var type = typeof(AltiumHelper).Assembly.GetType("AI.Assistant.SchematicSymbolLayout");
+        var method = type.GetMethod("Create", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<string, string, string, Dictionary<string, object>> pin = (number, name, side) =>
+            new Dictionary<string, object> { { "designator", number }, { "name", name }, { "side", side }, { "electrical", "passive" } };
+        Func<object, string, object> field = (item, name) => item.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).GetValue(item);
+        Func<List<object>, string, string, object> create = (pins, name, designator) => method.Invoke(null, new object[] { pins, name, designator });
+        var resistor = create(new List<object> { pin("1", "", ""), pin("2", "", "") }, "Resistor", "R?");
+        var resistorPins = ((System.Collections.IEnumerable)field(resistor, "Pins")).Cast<object>().ToList();
+        Assert((string)field(resistor, "Shape") == "resistor" && resistorPins.Count == 2, "Resistor template not selected.");
+        Assert((double)field(resistorPins[0], "Y") == 0 && (double)field(resistorPins[1], "Y") == 0 &&
+            (double)field(resistorPins[0], "X") + (double)field(resistorPins[0], "Length") == (double)field(resistor, "Left") &&
+            (double)field(resistorPins[1], "X") - (double)field(resistorPins[1], "Length") == (double)field(resistor, "Right") &&
+            (int)field(resistorPins[0], "Orientation") == 0 && (int)field(resistorPins[1], "Orientation") == 2,
+            "Resistor pins do not meet the middle of the body with opposing orientations.");
+        var capacitor = create(new List<object> { pin("1", "", "left"), pin("2", "", "right") }, "CAP", "C?");
+        Assert((string)field(capacitor, "Shape") == "capacitor", "Nonpolarized capacitor template not selected.");
+        var parts = new List<object> { pin("1", "IN", "left"), pin("2", "OUT", "right"), pin("3", "VCC", "top"), pin("4", "GND", "bottom") };
+        var ic = create(parts, "Amplifier", "U?");
+        foreach (object p in ((System.Collections.IEnumerable)field(ic, "Pins")))
+        {
+            double x = (double)field(p, "X"), y = (double)field(p, "Y"), len = (double)field(p, "Length");
+            string side = (string)field(p, "Side");
+            Assert(Math.Abs(x / 2.54 - Math.Round(x / 2.54)) < 0.00001 && Math.Abs(y / 2.54 - Math.Round(y / 2.54)) < 0.00001,
+                "IC pin endpoint is off the schematic grid.");
+            if (side == "left" || side == "right") Assert(y > (double)field(ic, "Bottom") && y < (double)field(ic, "Top") &&
+                Math.Abs((side == "left" ? x + len : x - len) - (double)field(ic, side == "left" ? "Left" : "Right")) < 0.00001, "IC horizontal pin misses body edge.");
+            else Assert(x > (double)field(ic, "Left") && x < (double)field(ic, "Right") &&
+                Math.Abs((side == "top" ? y - len : y + len) - (double)field(ic, side == "top" ? "Top" : "Bottom")) < 0.00001, "IC vertical pin misses body edge.");
+        }
+        bool rejected = false;
+        try { create(new List<object> { pin("1", "", "left"), pin("1", "", "right") }, "R", "R?"); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+        Assert(rejected, "Duplicate pin numbers were accepted.");
+        rejected = false;
+        try { create(new List<object> { pin("1", "", "left"), pin("2", "", "left") }, "R", "R?"); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+        Assert(rejected, "Invalid resistor pin sides were accepted.");
+        return 14;
+    }
+
     public static int Run()
     {
         int checks = 0;
@@ -186,6 +298,9 @@ public static class AgentContractTests
         Assert(MCPToolRegistry.GetTool("sch_list_wires").Description.Contains("Vertices"), "Wire readback contract is missing.");
         checks += 2;
         checks += TestSessions();
+        checks += TestSkillDiscovery();
+        checks += TestSymbolLayout();
+        checks += TestChatResults();
         foreach (string name in new[] { ".", "..", @"..\outside", @"folder\child", @"C:\outside", "file:stream" })
         {
             var resolved = typeof(DesignCheckpoint).GetMethod("ResolveCheckpointDir", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { name });

@@ -12,8 +12,8 @@ asks you to find and verify facts from datasheets and official documentation.
 2. Go to primary sources, not secondary write-ups:
    - part facts: `datasheet_fetch(url)` + `datasheet_pin_parse`/`datasheet_pin_table`
      for the manufacturer's PDF; `web_search("<MPN> datasheet")` to find it;
-   - Altium behavior: `docs_ask(question)` / `docs_search` (offline Altium docs cache),
-     then `web_fetch` the official Altium page the docs point to;
+   - Altium behavior: load altium-help for version-aware official documentation lookup,
+     live freshness verification and source citations;
    - electrical/correctness questions: the part's own datasheet (absolute max ratings,
      recommended operating conditions, application notes) — follow every claim back to
      the source that owns it.

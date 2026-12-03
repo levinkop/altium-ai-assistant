@@ -16,10 +16,18 @@ foreach ($path in @($sdkAssembly, (Join-Path $outputPath 'Newtonsoft.Json.dll'),
 
 # Register the real tool schemas without invoking tool handlers or starting Altium.
 $catalog = [AI.Assistant.MCPToolRegistry]::GetAllTools()
-$skillFiles = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'assets\Skills') -Filter '*.md')
+$skillFiles = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'assets\Skills') -Filter '*.md' -File -Recurse)
 $skillIds = @($skillFiles.BaseName)
 $parameterNames = @('center_x_mm', 'center_y_mm', 'x_mm', 'y_mm', 'dry_run')
 $problems = [Collections.Generic.List[string]]::new()
+$duplicates = @($skillIds | Group-Object | Where-Object Count -gt 1)
+foreach ($duplicate in $duplicates) { $problems.Add("Duplicate skill id: $($duplicate.Name)") }
+$scan = [AI.Assistant.AgentSkills].GetMethod('ScanDirectory', [Reflection.BindingFlags]'Static,NonPublic')
+$deployedSkills = @($scan.Invoke($null, [object[]]@([string](Join-Path $outputPath 'Skills'))))
+foreach ($id in $skillIds) {
+    $deployed = @($deployedSkills | Where-Object { $_.Id -eq $id })
+    if ($deployed.Count -ne 1) { $problems.Add("Packaged skill missing or duplicated: $id") }
+}
 $references = 0
 foreach ($file in $skillFiles) {
     $body = [IO.File]::ReadAllText($file.FullName)
@@ -45,7 +53,9 @@ foreach ($file in $skillFiles) {
     foreach ($match in [regex]::Matches($body, '`([a-z][a-z0-9_]+)\(([^`]+)\)`')) {
         $tool = $catalog | Where-Object Name -eq $match.Groups[1].Value
         if (!$tool) { continue }
-        foreach ($arg in [regex]::Matches($match.Groups[2].Value, '\b([a-zA-Z_][a-zA-Z0-9_]*)\s*=')) {
+        # Ignore assignments inside string values, e.g. cmdParams="Action=Redraw".
+        $arguments = [regex]::Replace($match.Groups[2].Value, '"[^"\r\n]*"|''[^''\r\n]*''', '""')
+        foreach ($arg in [regex]::Matches($arguments, '\b([a-zA-Z_][a-zA-Z0-9_]*)\s*=')) {
             if ($null -eq $tool.InputSchema['properties'][$arg.Groups[1].Value]) {
                 $problems.Add("$($file.Name): $($tool.Name) has no parameter $($arg.Groups[1].Value)")
             }
@@ -57,6 +67,11 @@ Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AgentContractTests.cs'
     $sdkAssembly, $pluginAssembly, 'System.Core.dll')
 $checks = [AgentContractTests]::Run()
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
+Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AttachmentContractTests.cs') -ReferencedAssemblies @(
+    $pluginAssembly, (Join-Path $outputPath 'Newtonsoft.Json.dll'), 'System.Core.dll',
+    'System.IO.Compression.dll', [Windows.Window].Assembly.Location, [Windows.Media.Imaging.BitmapSource].Assembly.Location,
+    [Windows.DependencyObject].Assembly.Location, 'System.Xaml.dll', 'System.Xml.dll')
+$checks += [AttachmentContractTests]::Run()
 $view = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'src\UI\AIAssistantControl.xaml')))
 $templateKey = New-Object Windows.DataTemplateKey([AI.Assistant.Controls.ViewModels.ReasoningSection])
 $presenter = New-Object Windows.Controls.ContentControl

@@ -15,6 +15,50 @@ using AI.Assistant.Controls.ViewModels;
 
 namespace AI.Assistant.Controls.Behaviors
 {
+    /// <summary>Intercepts image/file paste while preserving normal text paste.</summary>
+    public static class AttachmentPaste
+    {
+        public static readonly DependencyProperty CommandProperty = DependencyProperty.RegisterAttached(
+            "Command", typeof(System.Windows.Input.ICommand), typeof(AttachmentPaste), new PropertyMetadata(null, Changed));
+        public static System.Windows.Input.ICommand GetCommand(DependencyObject target) => (System.Windows.Input.ICommand)target.GetValue(CommandProperty);
+        public static void SetCommand(DependencyObject target, System.Windows.Input.ICommand value) => target.SetValue(CommandProperty, value);
+
+        private static void Changed(DependencyObject target, DependencyPropertyChangedEventArgs e)
+        {
+            DataObject.RemovePastingHandler(target, OnPaste);
+            if (e.NewValue != null) DataObject.AddPastingHandler(target, OnPaste);
+            if (target is UIElement element)
+            {
+                element.PreviewKeyDown -= OnKeyDown;
+                if (e.NewValue != null) element.PreviewKeyDown += OnKeyDown;
+            }
+        }
+
+        private static void OnKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key != System.Windows.Input.Key.V || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+            try
+            {
+                if (!Clipboard.ContainsFileDropList() && !Clipboard.ContainsImage() && !Clipboard.ContainsData("PNG") && !Clipboard.ContainsText(TextDataFormat.Rtf)) return;
+                e.Handled = true;
+                var command = GetCommand((DependencyObject)sender);
+                if (command != null && command.CanExecute(null)) command.Execute(null);
+            }
+            catch (System.Runtime.InteropServices.ExternalException ex) { Catch.Log(ex); }
+        }
+
+        private static void OnPaste(object sender, DataObjectPastingEventArgs e)
+        {
+            if (!(sender is DependencyObject target)) return;
+            if (!e.SourceDataObject.GetDataPresent(DataFormats.FileDrop) &&
+                !e.SourceDataObject.GetDataPresent(DataFormats.Bitmap) && !e.SourceDataObject.GetDataPresent("PNG") &&
+                !e.SourceDataObject.GetDataPresent(DataFormats.Rtf)) return;
+            e.CancelCommand();
+            var command = GetCommand(target);
+            if (command != null && command.CanExecute(null)) command.Execute(null);
+        }
+    }
+
     /// <summary>
     /// Renders markdown-ish text (bold runs, `backticks` and *emphasis* stripped) into a
     /// RichTextBox from a bound string. Attached via XAML, so no view code-behind is needed.
@@ -181,6 +225,7 @@ namespace AI.Assistant.Controls.Behaviors
             private readonly List<INotifyCollectionChanged> _collections = new List<INotifyCollectionChanged>();
             private bool _queued;
             private bool _disposed;
+            private int _refreshVersion;
 
             public State(RichTextBox box, SessionViewModel session) { _box = box; _session = session; }
 
@@ -213,6 +258,7 @@ namespace AI.Assistant.Controls.Behaviors
 
             public void Refresh()
             {
+                int version = ++_refreshVersion;
                 Unsubscribe();
                 int start = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.Start);
                 int end = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.End);
@@ -241,6 +287,17 @@ namespace AI.Assistant.Controls.Behaviors
                                     FontFamily = _box.FontFamily,
                                     FontSize = _box.FontSize
                                 };
+                                var userContent = new StackPanel();
+                                userContent.Children.Add(text);
+                                if (message.Attachments != null)
+                                    foreach (var attachment in message.Attachments)
+                                    {
+                                        if (attachment.IsImage && attachment.Preview is System.Windows.Media.Imaging.BitmapSource preview)
+                                            userContent.Children.Add(new Image { Source = preview, MaxHeight = 120, MaxWidth = 240,
+                                                Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) });
+                                        userContent.Children.Add(new TextBlock { Text = attachment.Description, TextWrapping = TextWrapping.Wrap,
+                                            Foreground = Brush("DimBrush"), FontSize = 10, Margin = new Thickness(0, 4, 0, 0) });
+                                    }
                                 var bubble = new Border
                                 {
                                     Background = Brush("UserBubbleBrush"),
@@ -249,7 +306,7 @@ namespace AI.Assistant.Controls.Behaviors
                                     Margin = new Thickness(32, 12, 0, 12),
                                     HorizontalAlignment = HorizontalAlignment.Right,
                                     MaxWidth = 480,
-                                    Child = text
+                                    Child = userContent
                                 };
                                 document.Blocks.Add(new BlockUIContainer(bubble));
                                 continue;
@@ -310,7 +367,13 @@ namespace AI.Assistant.Controls.Behaviors
                 var selectionStart = document.ContentStart.GetPositionAtOffset(start) ?? document.ContentEnd;
                 var selectionEnd = document.ContentStart.GetPositionAtOffset(end) ?? document.ContentEnd;
                 _box.Selection.Select(selectionStart, selectionEnd);
+                _box.UpdateLayout();
                 if (atEnd) _box.ScrollToEnd(); else _box.ScrollToVerticalOffset(offset);
+                _box.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (_disposed || version != _refreshVersion) return;
+                    if (atEnd) _box.ScrollToEnd(); else _box.ScrollToVerticalOffset(offset);
+                }));
             }
         }
     }

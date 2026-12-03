@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Security.Principal;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using Application = System.Windows.Forms.Application;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
@@ -42,7 +43,7 @@ namespace AI.Assistant.Setup
                 using (var payload = OpenPayload())
                 {
                     VerifyPayload(payload);
-                    if (verify) { VerifyRegistryOperations(); return 0; }
+                    if (verify) { VerifyRegistryOperations(); SetupWindow.Verify(); return 0; }
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -58,11 +59,10 @@ namespace AI.Assistant.Setup
                 if (uninstall)
                 {
                     EnsureAltiumClosed();
-                    if (MessageBox.Show("Remove AI Assistant from its registered Altium installations? User data will be preserved.",
-                        "AI Assistant", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    if (SetupWindow.ShowMessage("Remove AI Assistant from its registered Altium installations? User data will be preserved.", question: true))
                     {
                         Uninstall();
-                        MessageBox.Show("AI Assistant removed. User data has been preserved.", "AI Assistant");
+                        SetupWindow.ShowMessage("AI Assistant removed. User data has been preserved.");
                     }
                 }
                 else ShowInstaller();
@@ -71,7 +71,7 @@ namespace AI.Assistant.Setup
             catch (Exception ex)
             {
                 if (verify && args.Length > 1) File.WriteAllText(args[1], ex.ToString());
-                if (!verify) MessageBox.Show(ex.Message, "AI Assistant Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!verify) SetupWindow.ShowMessage(ex.Message, error: true);
                 return 1;
             }
         }
@@ -83,7 +83,7 @@ namespace AI.Assistant.Setup
 
         private static void VerifyPayload(ZipArchive payload)
         {
-            foreach (var name in new[] { "AI.Assistant.dll", "AI.Assistant.ins", "AI.Assistant.rcs", "Newtonsoft.Json.dll", "package.txt", "LICENSE" })
+            foreach (var name in new[] { "AI.Assistant.dll", "AI.Assistant.ins", "AI.Assistant.rcs", "AI.Assistant.bmp", "icon.png", "Newtonsoft.Json.dll", "package.txt", "LICENSE" })
                 if (payload.GetEntry(name) == null) throw new InvalidDataException("Missing package entry: " + name);
             foreach (var entry in payload.Entries)
             {
@@ -172,35 +172,55 @@ namespace AI.Assistant.Setup
             }
             var targets = Discover(minimum);
             if (targets.Count == 0) throw new InvalidOperationException("No compatible Altium installations found. Start Altium once before running Setup. Minimum Altium major version: " + minimum);
-            using (var form = new Form { Text = "AI Assistant Setup - PACKAGE_VERSION", ClientSize = new Size(720, 420), StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
-            using (var list = new CheckedListBox { Left = 20, Top = 65, Width = 680, Height = 225, CheckOnClick = true })
-            using (var install = new Button { Text = "Install", Left = 500, Top = 365, Width = 95 })
-            using (var cancel = new Button { Text = "Cancel", Left = 605, Top = 365, Width = 95, DialogResult = DialogResult.Cancel })
+            var window = SetupWindow.Create();
+            var list = (StackPanel)window.FindName("Targets");
+            var install = (Button)window.FindName("InstallButton");
+            var cancel = (Button)window.FindName("CancelButton");
+            var status = (TextBlock)window.FindName("StatusLabel");
+            foreach (var target in targets)
             {
-                form.Controls.Add(new Label { Text = "Select Altium Designer installations. Close all Altium instances before installing.", Left = 20, Top = 25, AutoSize = true });
-                form.Controls.Add(new Label { Text = "Installation accepts the MIT license included in this package.", Left = 20, Top = 310, AutoSize = true });
-                foreach (var target in targets) list.Items.Add(target, true);
-                form.Controls.AddRange(new Control[] { list, install, cancel });
-                form.CancelButton = cancel;
-                install.Click += delegate
-                {
-                    try
-                    {
-                        EnsureAltiumClosed();
-                        var selected = list.CheckedItems.Cast<Target>().ToArray();
-                        if (selected.Length == 0) throw new InvalidOperationException("Select at least one Altium installation.");
-                        install.Enabled = false;
-                        Install(selected);
-                        MessageBox.Show("Installation complete. Restart Altium Designer and open View > Panels > Client > AI Assistant.", "AI Assistant");
-                        form.Close();
-                    }
-                    catch (Exception ex) { MessageBox.Show(ex.Message, "AI Assistant Setup", MessageBoxButtons.OK, MessageBoxIcon.Error); }
-                    finally { install.Enabled = true; }
-                };
-                form.ShowDialog();
+                string label = System.Text.RegularExpressions.Regex.Replace(target.Name,
+                    @"\s*\{[0-9A-Fa-f-]{36}\}", "");
+                list.Children.Add(new CheckBox { Content = label, ToolTip = target.Name + "\n" + target.Directory,
+                    Tag = target, IsChecked = true });
             }
+            cancel.Click += delegate { window.Close(); };
+            install.Click += async delegate
+            {
+                try
+                {
+                    EnsureAltiumClosed();
+                    var selected = list.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (Target)c.Tag).ToArray();
+                    if (selected.Length == 0) throw new InvalidOperationException("Select at least one Altium installation.");
+                    install.IsEnabled = false;
+                    cancel.IsEnabled = false;
+                    list.IsEnabled = false;
+                    status.Foreground = SetupWindow.Brush("#D8D8D8");
+                    status.Text = "Installing...";
+                    await System.Threading.Tasks.Task.Run(() => Install(selected));
+                    status.Foreground = SetupWindow.Brush("#6FC06F");
+                    status.Text = "Installed. Restart Altium Designer and open View > Panels > Client > AI.";
+                    install.Visibility = Visibility.Collapsed;
+                    cancel.Content = "Close";
+                }
+                catch (Exception ex)
+                {
+                    status.Foreground = SetupWindow.Brush("#E56E6E");
+                    status.Text = ex.Message;
+                }
+                finally
+                {
+                    install.IsEnabled = true;
+                    cancel.IsEnabled = true;
+                    list.IsEnabled = true;
+                }
+            };
+            window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
+            {
+                if (!install.IsEnabled) e.Cancel = true;
+            };
+            window.ShowDialog();
         }
-
         private static void EnsureAltiumClosed()
         {
             var processes = Process.GetProcessesByName("X2");

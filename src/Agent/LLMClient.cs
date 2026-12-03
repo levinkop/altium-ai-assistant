@@ -25,10 +25,49 @@ namespace AI.Assistant
         public string Content { get; set; }
         public string ToolCallId { get; set; }
         public List<ToolCallInfo> ToolCalls { get; set; }
+        public List<ChatAttachment> Attachments { get; set; }
+
+        internal JToken ContentJson(bool anthropic)
+        {
+            if (Role != "user" || Attachments == null || Attachments.Count == 0) return new JValue(Content ?? "");
+            var blocks = new JArray();
+            if (!string.IsNullOrWhiteSpace(Content)) blocks.Add(new JObject { ["type"] = "text", ["text"] = Content });
+            foreach (var attachment in Attachments)
+            {
+                if (attachment.IsPdf)
+                {
+                    bool renderAvailable = attachment.PdfPageImages != null && attachment.PdfPageImages.Count > 0 &&
+                        attachment.PdfPageImages.All(File.Exists);
+                    blocks.Add(new JObject { ["type"] = "text", ["text"] = "PDF: " + attachment.Name +
+                        "; local path: " + attachment.FilePath + "; pages: " + attachment.PdfPageCount +
+                        ". Use pdf_render_page with this path to inspect other pages or enlarge a region.\n" + attachment.Text });
+                    if (renderAvailable)
+                    {
+                        for (int page = 0; page < attachment.PdfPageImages.Count; page++)
+                        {
+                            blocks.Add(new JObject { ["type"] = "text", ["text"] = "PDF page " + (page + 1) + " overview:" });
+                            blocks.Add(new ChatAttachment { Name = attachment.Name + " page " + (page + 1),
+                                FilePath = attachment.PdfPageImages[page], MediaType = "image/png" }.ToBlock(anthropic));
+                        }
+                        if (attachment.PdfPageImages.Count < attachment.PdfPageCount)
+                            blocks.Add(new JObject { ["type"] = "text", ["text"] = "Only the first " + attachment.PdfPageImages.Count +
+                                " page images are shown. Remaining pages require pdf_render_page; do not claim they were inspected." });
+                    }
+                    else
+                    {
+                        blocks.Add(new JObject { ["type"] = "text", ["text"] = "Page rendering unavailable: " + (attachment.PdfRenderError ?? "page images missing or not rendered") +
+                            ". Original PDF follows; provider must support native PDF. Do not claim visual inspection without it." });
+                        blocks.Add(attachment.ToBlock(anthropic));
+                    }
+                }
+                else blocks.Add(attachment.ToBlock(anthropic));
+            }
+            return blocks;
+        }
 
         public JObject ToJson()
         {
-            var obj = new JObject { ["role"] = Role, ["content"] = Content ?? "" };
+            var obj = new JObject { ["role"] = Role, ["content"] = ContentJson(false) };
             if (Role == "tool")
             {
                 obj["tool_call_id"] = ToolCallId;
@@ -678,7 +717,7 @@ namespace AI.Assistant
                     msgs.Add(new JObject { ["role"] = "assistant", ["content"] = blocks });
                     continue;
                 }
-                msgs.Add(new JObject { ["role"] = "user", ["content"] = m.Content ?? "" });
+                msgs.Add(new JObject { ["role"] = m.Role, ["content"] = m.ContentJson(true) });
             }
             return msgs;
         }

@@ -81,7 +81,7 @@ namespace AI.Assistant.Controls.ViewModels
                 if (message == null) continue;
                 if (message.Kind == "user")
                 {
-                    AddUserMessage(message.Text);
+                    AddUserMessage(message.Text, message.Attachments);
                     History.Add(message.Text);
                 }
                 else if (message.Kind == "assistant")
@@ -104,15 +104,16 @@ namespace AI.Assistant.Controls.ViewModels
                 messages.Add(new SessionMessageInfo
                 {
                     Kind = message.Kind.ToString().ToLowerInvariant(),
-                    Text = message.IsAssistant ? message.Markdown : message.Text
+                    Text = message.IsAssistant ? message.Markdown : message.Text,
+                    Attachments = message.Attachments
                 });
             }
             return messages;
         }
 
-        public void AddUserMessage(string text)
+        public void AddUserMessage(string text, List<ChatAttachment> attachments = null)
         {
-            Items.Add(new MessageItem(MessageItem.MessageKind.User) { Text = text });
+            Items.Add(new MessageItem(MessageItem.MessageKind.User) { Text = text, Attachments = attachments });
         }
 
         public void AddInfo(string text)
@@ -209,6 +210,49 @@ namespace AI.Assistant.Controls.ViewModels
             _pendingAnswer += text;
         }
 
+        /// <summary>Replaces streamed progress with the authoritative result of the run.</summary>
+        public void SetFinalAnswer(string text)
+        {
+            _pendingAnswer = "";
+            _markdown = text ?? "";
+            if (_currentAssistant == null)
+            {
+                _currentAssistant = new MessageItem(MessageItem.MessageKind.Assistant);
+                Items.Add(_currentAssistant);
+            }
+            _currentAssistant.Markdown = _markdown;
+        }
+
+        /// <summary>Keeps interrupted output in details and presents the failure as the result.</summary>
+        public void SetRunError(string text)
+        {
+            FlushAll();
+            if (_currentAssistant != null)
+            {
+                if (!string.IsNullOrWhiteSpace(_currentAssistant.Markdown))
+                    AddReasoningLine(_currentAssistant.Markdown);
+                Items.Remove(_currentAssistant);
+                _currentAssistant = null;
+            }
+            _pendingAnswer = "";
+            _markdown = "";
+            AddError(text);
+        }
+
+        /// <summary>Collapses completed work into its final answer and optional details.</summary>
+        public void CompleteRun()
+        {
+            FlushAll();
+            if (Items.Contains(_plan))
+            {
+                if (!string.IsNullOrWhiteSpace(_plan.Markdown))
+                    AddReasoningLine("Plan:\n" + _plan.Markdown);
+                Items.Remove(_plan);
+            }
+            FinishReasoning();
+            _reasoning.IsExpanded = false;
+        }
+
         public bool HasPendingAnswer => _currentAssistant != null && !string.IsNullOrEmpty(_pendingAnswer);
 
         /// <summary>
@@ -227,6 +271,8 @@ namespace AI.Assistant.Controls.ViewModels
                         {
                             case MessageItem.MessageKind.User:
                                 sb.Append("You: ").AppendLine(m.Text);
+                                if (m.Attachments != null)
+                                    foreach (var attachment in m.Attachments) sb.Append("Attachment: ").AppendLine(attachment.Name);
                                 break;
                             case MessageItem.MessageKind.Assistant:
                                 sb.AppendLine(Markdown.ToPlain(m.Markdown));
