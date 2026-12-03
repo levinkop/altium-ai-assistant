@@ -73,6 +73,43 @@ namespace AI.Assistant.Controls.ViewModels
             Name = name.Trim();
         }
 
+        public void RestoreMessages(IEnumerable<SessionMessageInfo> messages)
+        {
+            if (messages == null) return;
+            foreach (var message in messages)
+            {
+                if (message == null) continue;
+                if (message.Kind == "user")
+                {
+                    AddUserMessage(message.Text);
+                    History.Add(message.Text);
+                }
+                else if (message.Kind == "assistant")
+                {
+                    _currentAssistant = new MessageItem(MessageItem.MessageKind.Assistant) { Markdown = message.Text };
+                    Items.Add(_currentAssistant);
+                }
+                else if (message.Kind == "error") AddError(message.Text);
+                else if (message.Kind == "info") AddInfo(message.Text);
+            }
+            HistoryIndex = History.Count;
+        }
+
+        public List<SessionMessageInfo> GetDisplayMessages()
+        {
+            var messages = new List<SessionMessageInfo>();
+            foreach (var item in Items)
+            {
+                if (!(item is MessageItem message)) continue;
+                messages.Add(new SessionMessageInfo
+                {
+                    Kind = message.Kind.ToString().ToLowerInvariant(),
+                    Text = message.IsAssistant ? message.Markdown : message.Text
+                });
+            }
+            return messages;
+        }
+
         public void AddUserMessage(string text)
         {
             Items.Add(new MessageItem(MessageItem.MessageKind.User) { Text = text });

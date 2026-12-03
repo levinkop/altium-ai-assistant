@@ -9,8 +9,7 @@ can inspect and modify schematics, PCBs, and libraries using natural language.
 ## Installation
 
 1. On Windows, install Altium Designer, the .NET Framework 4.8 targeting pack,
-   and the .NET SDK. Restore dependencies with `nuget restore AI.Assistant.sln`
-   if needed. Altium's proprietary SDK assemblies are obtained from the local
+   and the .NET SDK. Altium's proprietary SDK assemblies are obtained from the local
    installation and are not included in this repository.
 2. Close all Altium Designer instances. Run `install-all.bat` as administrator
    from the repository folder. It builds and registers the plugin for detected
@@ -36,7 +35,8 @@ The package is in `bin\Release\`. The SDK script selects the newest detected
 installation unless `-AltiumRoot` is specified. The project's default SDK path
 is `SDK\Current`. SDK assembly signing differs between versions; `install-all.bat`
 builds separately for each detected installation. See [SDK/README.md](SDK/README.md).
-In Visual Studio, install the **Desktop development
+The build restores Newtonsoft.Json from NuGet automatically and requires network
+access on the first build. In Visual Studio, install the **Desktop development
 with .NET** workload and set `AltiumSDKPath` if the SDK is not in `SDK\Current`.
 
 ## Standalone installer
@@ -85,11 +85,23 @@ without overwriting it. The standalone EXE and `install-all.bat` share this edit
 External MCP clients can connect to `http://localhost:9100/mcp` (Streamable HTTP)
 or `http://localhost:9100/sse` (legacy SSE). Check `http://localhost:9100/health`
 for server status. Settings, including the port and `MCPApprovalMode`, are in
-`App.config`. Approval defaults to `off`; use `ask` to confirm destructive calls.
+the host application's configuration (see `App.config` for available keys).
+Approval defaults to `off`; use `ask` to confirm destructive calls.
 Keep backups of important designs.
 
 Profiles, credentials, checkpoints, and logs are stored in `MyDocuments\AltiumMCP\`.
 Credentials are not stored in an encrypted vault; protect access to this folder.
+Prompts and design data supplied to a cloud provider are sent to that provider.
+The local MCP server can modify designs; keep it on loopback unless access is
+appropriately controlled, and configure an authentication token for network access.
+
+## Development and reporting
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build and test instructions and
+[SECURITY.md](SECURITY.md) for reporting security issues.
+
+Altium Designer and its SDK are proprietary products of Altium; they are not
+included under this project's license. This project is not affiliated with Altium.
 
 ## License
 

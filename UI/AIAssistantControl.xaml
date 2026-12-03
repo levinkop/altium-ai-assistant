@@ -515,7 +515,37 @@
                            Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisInverse}}" />
                 <s:TextBlock Text="&#x25BE;" Margin="0,0,5,0"
                            Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}" />
-                 <s:TextBox Style="{StaticResource SelectableLabelStyle}" Text="{Binding HeaderText, Mode=OneWay}" />
+                <s:TextBlock Text="{Binding HeaderText}" FontSize="12">
+                  <s:TextBlock.Style>
+                    <Style TargetType="{x:Type s:TextBlock}">
+                      <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                          <Setter Property="Foreground">
+                            <Setter.Value>
+                              <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#888888" Offset="0" />
+                                <GradientStop Color="#FFFFFF" Offset="0.5" />
+                                <GradientStop Color="#888888" Offset="1" />
+                              </LinearGradientBrush>
+                            </Setter.Value>
+                          </Setter>
+                          <DataTrigger.EnterActions>
+                            <BeginStoryboard x:Name="ReasoningHeaderAnimation">
+                              <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                 From="0.45" To="1" Duration="0:0:1.5" />
+                              </Storyboard>
+                            </BeginStoryboard>
+                          </DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions>
+                            <RemoveStoryboard BeginStoryboardName="ReasoningHeaderAnimation" />
+                          </DataTrigger.ExitActions>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </s:TextBlock.Style>
+                </s:TextBlock>
               </StackPanel>
             </prim:ToggleButton>
           </DockPanel>

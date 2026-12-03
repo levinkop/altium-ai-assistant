@@ -139,6 +139,12 @@ namespace AI.Assistant
 
         private static string CreateDocumentFile(string fullPath, string kind)
         {
+            if (kind == "SCH" || kind == "PCB")
+            {
+                var project = GetCurrentProject();
+                if (project == null || string.IsNullOrWhiteSpace(project.DM_ProjectFullPath()))
+                    return "Error: select a saved project before creating a schematic or PCB document.";
+            }
             string resolved = ResolveCreatePath(fullPath, kind);
             if (resolved == null) return "Error: fullPath is required.";
 
@@ -150,7 +156,7 @@ namespace AI.Assistant
                 string opened = OpenDocument(resolved);
                 if (ToolResult.From(opened).IsError)
                     return "Error: file already exists at " + resolved + " and could not be opened: " + opened;
-                string addError = AddToCurrentProject(resolved);
+                string addError = AddToCurrentProject(resolved, kind == "SCH" || kind == "PCB");
                 if (addError != null) return "Error: opened " + resolved + " but could not add it to the current project: " + addError;
                 return "'" + kind + "' file already exists at " + resolved + " - opened it. Use the " +
                     (kind == "SCHLIB" ? "sch_lib_*" : kind == "PCBLIB" ? "pcb_lib_*" : "edit") +
@@ -191,7 +197,7 @@ namespace AI.Assistant
                     return "Error: Altium did not save the '" + kind + "' document to disk: " + resolved + ". The document remains open.";
                 }
 
-                string added = AddToCurrentProject(resolved);
+                string added = AddToCurrentProject(resolved, kind == "SCH" || kind == "PCB");
                 if (added != null)
                     return "Error: document saved at " + resolved + " but could not be added to the current project: " + added;
                 return "Created '" + kind + "' document: " + resolved;
@@ -211,9 +217,11 @@ namespace AI.Assistant
                 var board = GetCurrentBoard();
                 if (board == null || !string.Equals(board.GetState_FileName(), target, StringComparison.OrdinalIgnoreCase))
                     return false;
-                var extended = board as PCB.IPCB_BoardEx;
-                if (extended == null) return false;
-                extended.SaveToPCBFile(target);
+                var extended = FindSdkType("PCB.IPCB_BoardEx");
+                if (extended == null || !extended.IsInstanceOfType(board)) return false;
+                var save = extended.GetMethod("SaveToPCBFile");
+                if (save == null) return false;
+                save.Invoke(board, new object[] { target });
                 return File.Exists(target) && new FileInfo(target).Length > 0;
             }
             catch (Exception ex)
@@ -266,8 +274,7 @@ namespace AI.Assistant
             }
             catch (Exception ex) { LogCatch("ResolveCreatePath", ex); }
 
-            string fileName = Path.GetFileName(fullPath);
-            return Path.Combine(defaultDir, fileName);
+            return Path.GetFullPath(Path.Combine(defaultDir, fullPath));
         }
 
         /// <summary>Directory used for new documents when no explicit path is given: the
@@ -292,12 +299,13 @@ namespace AI.Assistant
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
         }
 
-        private static string AddToCurrentProject(string fullPath)
+        private static string AddToCurrentProject(string fullPath, bool projectRequired)
         {
             try
             {
                 IDXPProject prj = GetCurrentProject();
-                if (prj == null || string.IsNullOrWhiteSpace(prj.DM_ProjectFullPath())) return null;
+                if (prj == null || string.IsNullOrWhiteSpace(prj.DM_ProjectFullPath()))
+                    return projectRequired ? "No saved project is selected; the document is a standalone file." : null;
                 if (prj.Internal_DM_GetDocumentFromPath(fullPath) == null)
                     prj.DM_AddSourceDocument(fullPath);
                 if (prj.Internal_DM_GetDocumentFromPath(fullPath) == null)

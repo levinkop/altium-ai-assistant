@@ -22,7 +22,8 @@ namespace AI.Assistant
         /// <summary>
         /// Sets the PCB board outline. Pass a rectangle (width_mm x height_mm, optionally
         /// centered at center_x_mm/center_y_mm) or a custom polygon via points = JSON array
-        /// of [x, y] mm (at least 3 vertices, in order around the shape). Rebuilds the board
+        /// of [x, y] mm (at least 3 vertices, in order around the shape). Coordinates are
+        /// relative to the board origin. Rebuilds the board
         /// shape so copper, pours and the outline itself respect the new geometry.
         /// </summary>
         public static string PcbSetBoardOutline(double width_mm = 0, double height_mm = 0, double center_x_mm = 0, double center_y_mm = 0, string points = null)
@@ -45,8 +46,8 @@ namespace AI.Assistant
                 double hx = width_mm / 2.0, hy = height_mm / 2.0;
                 if (center_x_mm == 0 && center_y_mm == 0)
                 {
-                    center_x_mm = CoordToMMs(board.GetState_XOrigin()) + hx;
-                    center_y_mm = CoordToMMs(board.GetState_YOrigin()) + hy;
+                    center_x_mm = hx;
+                    center_y_mm = hy;
                 }
                 verts.Add(new[] { center_x_mm - hx, center_y_mm - hy });
                 verts.Add(new[] { center_x_mm + hx, center_y_mm - hy });
@@ -56,6 +57,13 @@ namespace AI.Assistant
 
             if (verts.Count > 3 && verts[0][0] == verts[verts.Count - 1][0] && verts[0][1] == verts[verts.Count - 1][1])
                 verts.RemoveAt(verts.Count - 1);
+            double originX = CoordToMMs(board.GetState_XOrigin());
+            double originY = CoordToMMs(board.GetState_YOrigin());
+            foreach (var vertex in verts)
+            {
+                vertex[0] += originX;
+                vertex[1] += originY;
+            }
             string invalidOutline = ValidateBoardOutline(verts);
             if (invalidOutline != null) return "Error: " + invalidOutline;
 
@@ -82,6 +90,7 @@ namespace AI.Assistant
                     IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
                 }
 
+                poly.Rebuild();
                 board.UpdateBoardOutline();
                 var actual = PcbGetOutlineVertices();
                 if (actual.Count != verts.Count)

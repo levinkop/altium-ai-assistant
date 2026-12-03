@@ -224,6 +224,7 @@ namespace AI.Assistant
                             new List<object> { ex, ey }
                         }
                     });
+                    if (tr.IsError) { failed++; continue; }
                     ToolResult vr = PcbAddViaCore(new Dictionary<string, object>
                     {
                         ["x_mm"] = ex,
@@ -236,7 +237,7 @@ namespace AI.Assistant
                         failed++;
                     else done++;
                 }
-                return "Fanout of " + designator + ": " + done + " pads escaped" + (failed > 0 ? ", " + failed + " failed" : "") + ".";
+                return (failed > 0 ? "Error: partial fanout; " : "Fanout of " + designator + ": ") + done + " pads escaped" + (failed > 0 ? ", " + failed + " failed. Inspect partial changes before retrying" : "") + ".";
             });
         }
 

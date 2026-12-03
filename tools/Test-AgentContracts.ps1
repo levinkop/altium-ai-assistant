@@ -1,6 +1,6 @@
 param(
     [string]$BuildOutput = 'bin\Release',
-    [string]$SdkPath = 'SDK\AD17'
+    [string]$SdkPath = 'SDK\Current'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,5 +56,20 @@ if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
 Add-Type -Path (Join-Path $PSScriptRoot 'AgentContractTests.cs') -ReferencedAssemblies @(
     $sdkAssembly, $pluginAssembly, 'System.Core.dll')
 $checks = [AgentContractTests]::Run()
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
+$view = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'UI\AIAssistantControl.xaml')))
+$templateKey = New-Object Windows.DataTemplateKey([AI.Assistant.Controls.ViewModels.ReasoningSection])
+$presenter = New-Object Windows.Controls.ContentControl
+$presenter.Resources = $view.Resources
+$presenter.ContentTemplate = $view.Resources[$templateKey]
+$reasoning = New-Object AI.Assistant.Controls.ViewModels.ReasoningSection
+$presenter.Content = $reasoning
+$reasoning.IsRunning = $true
+$presenter.Measure((New-Object Windows.Size(700,500)))
+$presenter.Arrange((New-Object Windows.Rect(0,0,700,500)))
+$presenter.UpdateLayout()
+$reasoning.IsRunning = $false
+$presenter.UpdateLayout()
+Write-Output 'PASS: runtime XAML parsing and reasoning template activation/deactivation.'
 Write-Output "PASS: $($skillFiles.Count) skills, $references tool references, $($catalog.Count) registered tools, $checks regression checks."
 Write-Output 'Host-free checks do not validate Altium editor behavior, connectivity, DRC or version compatibility.'

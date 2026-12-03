@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.IO;
+using System.Runtime.Serialization;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
 using AI.Assistant;
@@ -49,6 +51,60 @@ public static class AgentContractTests
     private static void Assert(bool condition, string message)
     {
         if (!condition) throw new Exception(message);
+    }
+
+    private static AgentManager SessionManager(string path)
+    {
+        // Avoid the public constructor, which reads the real user's profiles and sessions.
+        var manager = (AgentManager)FormatterServices.GetUninitializedObject(typeof(AgentManager));
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(AgentManager).GetField("_sessionsLock", flags).SetValue(manager, new object());
+        typeof(AgentManager).GetField("_conversations", flags).SetValue(manager, new List<AgentConversation>());
+        typeof(AgentManager).GetField("_sessionsPath", flags).SetValue(manager, path);
+        return manager;
+    }
+
+    private static int TestSessions()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "AI.Assistant.Session.Tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string path = Path.Combine(directory, "sessions.json");
+            var manager = SessionManager(path);
+            var info = manager.CreateSession();
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var conversations = (List<AgentConversation>)typeof(AgentManager).GetField("_conversations", flags).GetValue(manager);
+            var conversation = conversations[0];
+            conversation.Messages.Add(new ChatMessage { Role = "user", Content = "Remember this conversation" });
+            conversation.SavedMessages = new List<ChatMessage>(conversation.Messages);
+            manager.SaveSessionDisplay(info.Id, "Restored session", new List<AI.Assistant.Controls.SessionMessageInfo> {
+                new AI.Assistant.Controls.SessionMessageInfo { Kind = "user", Text = "Remember this conversation" } });
+            var restored = SessionManager(path);
+            typeof(AgentManager).GetMethod("LoadSessions", flags).Invoke(restored, null);
+            var saved = restored.Sessions[0];
+            Assert(saved.Id == info.Id && saved.Name == "Restored session" && saved.Messages[0].Text == "Remember this conversation",
+                "Saved session display did not survive reloading.");
+            var restoredConversation = ((List<AgentConversation>)typeof(AgentManager).GetField("_conversations", flags).GetValue(restored))[0];
+            Assert(restoredConversation.Messages.Count == 1 && restored.ActiveSessionId == info.Id,
+                "Conversation history or active session was lost.");
+            restoredConversation.RunLock.Wait();
+            try
+            {
+                restored.ResetSession(info.Id);
+                Assert(restoredConversation.Messages.Count == 1, "Reset changed a running conversation.");
+            }
+            finally { restoredConversation.RunLock.Release(); }
+            restored.ResetSession(info.Id);
+            Assert(restoredConversation.Messages.Count == 0 && restoredConversation.SavedMessages.Count == 0 &&
+                restored.Sessions[0].Messages.Count == 0, "Reset did not clear stored and displayed messages.");
+            restored.CloseSession(info.Id);
+            var closed = SessionManager(path);
+            typeof(AgentManager).GetMethod("LoadSessions", flags).Invoke(closed, null);
+            Assert(closed.Sessions.Count == 0, "Closed session was resurrected after reload.");
+            return 5;
+        }
+        finally { Directory.Delete(directory, true); }
     }
 
     public static int Run()
@@ -129,6 +185,13 @@ public static class AgentContractTests
         Assert(MCPToolRegistry.GetTool("sch_add_no_erc") != null, "Documented No-ERC tool is missing.");
         Assert(MCPToolRegistry.GetTool("sch_list_wires").Description.Contains("Vertices"), "Wire readback contract is missing.");
         checks += 2;
+        checks += TestSessions();
+        foreach (string name in new[] { ".", "..", @"..\outside", @"folder\child", @"C:\outside", "file:stream" })
+        {
+            var resolved = typeof(DesignCheckpoint).GetMethod("ResolveCheckpointDir", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { name });
+            Assert(resolved == null, "Checkpoint name escaped the checkpoint directory: " + name);
+            checks++;
+        }
         return checks;
     }
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using Newtonsoft.Json.Linq;
 
 namespace AI.Assistant
 {
@@ -61,7 +63,7 @@ namespace AI.Assistant
                         }
                     }
                 }
-                catch (Exception ex) { Catch.Log("Checkpoint.Create.Docs", ex); }
+                catch (Exception ex) { Catch.Log("Checkpoint.Create.Docs", ex); return "Error: checkpoint could not enumerate project documents: " + ex.Message; }
 
                 // Fallback: scan the project folder for known design-document extensions.
                 if (sources.Count == 1)
@@ -81,24 +83,30 @@ namespace AI.Assistant
                 File.WriteAllText(Path.Combine(dir, "project.txt"), folder);
 
                 int copied = 0;
+                var entries = new JArray();
                 foreach (string src in sources.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     try
                     {
-                        File.Copy(src, Path.Combine(dir, Path.GetFileName(src)), overwrite: true);
+                        string stored = "file_" + copied.ToString("D5") + ".bin";
+                        string dest = Path.Combine(dir, stored);
+                        File.Copy(src, dest, overwrite: false);
+                        entries.Add(new JObject { ["source"] = Path.GetFullPath(src), ["stored"] = stored, ["sha256"] = HashFile(dest) });
                         copied++;
                     }
-                    catch (Exception ex) { Catch.Log("Checkpoint.Copy " + src, ex); }
+                    catch (Exception ex) { Catch.Log("Checkpoint.Copy " + src, ex); return "Error: checkpoint incomplete; could not copy " + src + ": " + ex.Message; }
                 }
+
+                File.WriteAllText(Path.Combine(dir, "manifest.json"), new JObject { ["project"] = Path.GetFullPath(project), ["files"] = entries }.ToString());
 
                 Prune();
                 string name = Path.GetFileName(dir);
-                return "Checkpoint created: " + dir + " (" + copied + " file(s)). Restore with checkpoint_restore('" + name + "').";
+                return "Checkpoint created from saved disk files: " + dir + " (" + copied + " file(s)); unsaved editor changes are not included. Restore with checkpoint_restore('" + name + "').";
             }
             catch (Exception ex)
             {
                 Catch.Log("Checkpoint.Create", ex);
-                return "Checkpoint failed: " + ex.Message;
+                return "Error: checkpoint failed: " + ex.Message;
             }
         }
 
@@ -118,7 +126,7 @@ namespace AI.Assistant
                     string folder = "";
                     try
                     {
-                        count = Directory.GetFiles(dir).Length;
+                        count = Directory.GetFiles(dir).Count(f => Path.GetFileName(f) != "project.txt" && Path.GetFileName(f) != "manifest.json");
                         string manifest = Path.Combine(dir, "project.txt");
                         if (File.Exists(manifest)) folder = File.ReadAllText(manifest).Trim();
                     }
@@ -156,8 +164,20 @@ namespace AI.Assistant
                 if (string.IsNullOrEmpty(targetFolder) || !Directory.Exists(targetFolder))
                     return "Error: checkpoint project folder no longer exists: " + targetFolder;
 
+                string inventoryPath = Path.Combine(dir, "manifest.json");
+                if (!File.Exists(inventoryPath))
+                    return "Error: legacy checkpoint has no original-path manifest; automatic restore is unsafe.";
+                JObject inventory = JObject.Parse(File.ReadAllText(inventoryPath));
+                string recordedProject = (string)inventory["project"];
+                var files = inventory["files"] as JArray;
+                if (string.IsNullOrWhiteSpace(recordedProject) || files == null || files.Count == 0)
+                    return "Error: checkpoint manifest is incomplete.";
+
                 // Never write a checkpoint over a different project's files.
                 string currentProject = AltiumHelper.GetCurrentProjectName();
+                if (string.IsNullOrWhiteSpace(currentProject) || currentProject == "(no project)" ||
+                    !string.Equals(Path.GetFullPath(currentProject), Path.GetFullPath(recordedProject), StringComparison.OrdinalIgnoreCase))
+                    return "Error: focus the exact project recorded in the checkpoint before restoring.";
                 if (!string.IsNullOrEmpty(currentProject) && currentProject != "(no project)")
                 {
                     string currentFolder = Path.GetDirectoryName(currentProject);
@@ -169,12 +189,24 @@ namespace AI.Assistant
 
                 var restored = new List<string>();
                 var failures = new List<string>();
-                foreach (string file in Directory.GetFiles(dir))
+                // Verify all stored data before writing any project file.
+                foreach (JObject entry in files)
                 {
-                    if (Path.GetFileName(file).Equals("project.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                    string stored = (string)entry["stored"];
+                    string source = (string)entry["source"];
+                    if (string.IsNullOrWhiteSpace(source) || !Path.IsPathRooted(source) ||
+                        !string.Equals(source, Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(stored) || stored.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Path.GetFileName(stored) != stored ||
+                        !File.Exists(Path.Combine(dir, stored)) || !string.Equals(HashFile(Path.Combine(dir, stored)), (string)entry["sha256"], StringComparison.OrdinalIgnoreCase))
+                        return "Error: checkpoint manifest or file checksum is invalid; no files restored.";
+                }
+                foreach (JObject entry in files)
+                {
+                    string file = Path.Combine(dir, (string)entry["stored"]);
                     try
                     {
-                        string dest = Path.Combine(targetFolder, Path.GetFileName(file));
+                        string dest = (string)entry["source"];
+                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
                         File.Copy(file, dest, overwrite: true);
                         restored.Add(dest);
                     }
@@ -187,27 +219,16 @@ namespace AI.Assistant
                 if (failures.Count > 0)
                     ServerLog.Write("MCP", "checkpoint restore partially failed: " + string.Join("; ", failures));
 
-                // Reopen the restored documents so Altium picks up the on-disk state.
-                int reopened = 0;
-                foreach (string path in restored)
-                {
-                    try
-                    {
-                        if (AltiumHelper.OpenDocument(path) != null) reopened++;
-                    }
-                    catch (Exception ex) { Catch.Log("Checkpoint.Restore.Open " + path, ex); }
-                }
-
                 string result = "Checkpoint '" + Path.GetFileName(dir) + "' restored: " + restored.Count + " file(s) written to " +
                     targetFolder;
-                if (failures.Count > 0) result += " (" + failures.Count + " failed)";
-                if (reopened < restored.Count) result += ". Reopen the project documents to view the restored state.";
+                if (failures.Count > 0) result = "Error: partial restore. " + result + " (" + failures.Count + " failed: " + string.Join("; ", failures) + ")";
+                result += ". Open editor documents may still contain old or unsaved state; close without saving and reopen the project to load restored files.";
                 return result;
             }
             catch (Exception ex)
             {
                 Catch.Log("Checkpoint.Restore", ex);
-                return "Restore failed: " + ex.Message;
+                return "Error: restore failed: " + ex.Message;
             }
         }
 
@@ -224,13 +245,14 @@ namespace AI.Assistant
             catch (Exception ex)
             {
                 Catch.Log("Checkpoint.Delete", ex);
-                return "Delete failed: " + ex.Message;
+                return "Error: delete failed: " + ex.Message;
             }
         }
 
         private static string ResolveCheckpointDir(string name)
         {
-            if (string.IsNullOrWhiteSpace(name)) return null;
+            if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".." ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Path.GetFileName(name) != name) return null;
             if (!Directory.Exists(CheckpointsDir)) return null;
             // Exact name first, then a unique prefix match.
             string exact = Path.Combine(CheckpointsDir, name);
@@ -239,6 +261,13 @@ namespace AI.Assistant
                 .Where(d => Path.GetFileName(d).StartsWith(name, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             return matches.Count == 1 ? matches[0] : null;
+        }
+
+        private static string HashFile(string path)
+        {
+            using (var sha = SHA256.Create())
+            using (var stream = File.OpenRead(path))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
         }
 
         private static void Prune()

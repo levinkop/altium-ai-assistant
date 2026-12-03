@@ -20,7 +20,7 @@ namespace AI.Assistant
             get { return _form; }
         }
 
-        // Some SDK versions expose Dispose on the base class; AD17 does not.
+        // Some SDK versions expose Dispose on the base class; some older versions do not.
 #pragma warning disable 0108
         public void Dispose()
         {

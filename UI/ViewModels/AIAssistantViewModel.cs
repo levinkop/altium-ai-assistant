@@ -69,7 +69,7 @@ namespace AI.Assistant.Controls.ViewModels
 
             SendCommand = new RelayCommand(_ => Send(), _ => CanSend());
             NewSessionCommand = new RelayCommand(_ => NewSession());
-            ResetSessionCommand = new RelayCommand(_ => ResetSession(), _ => ActiveSession != null);
+            ResetSessionCommand = new RelayCommand(_ => ResetSession(), _ => ActiveSession != null && !IsRunning);
             StopCommand = new RelayCommand(_ => StopRunning());
             CopyLastAnswerCommand = new RelayCommand(_ => CopyLastAnswer(), _ => ActiveSession?.CurrentAssistant != null);
             CopyConversationCommand = new RelayCommand(_ => CopyConversation(), _ => ActiveSession?.Items.Count > 0);
@@ -81,6 +81,20 @@ namespace AI.Assistant.Controls.ViewModels
             OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
             RefreshModelsCommand = new RelayCommand(_ => RefreshModels());
             SelectModelCommand = new RelayCommand(p => SelectedModel = p as string);
+
+            if (_sessionSource != null)
+            {
+                foreach (var info in _sessionSource.Sessions)
+                {
+                    var session = new SessionViewModel(info.Id, info.Name);
+                    session.RestoreMessages(info.Messages);
+                    Sessions.Add(session);
+                }
+                foreach (var session in Sessions)
+                    if (session.Id == _sessionSource.ActiveSessionId) { ActivateSession(session); break; }
+                if (ActiveSession == null && Sessions.Count > 0) ActivateSession(Sessions[0]);
+                UpdateViewMode();
+            }
 
             RefreshAgentProfiles();
 
@@ -236,6 +250,7 @@ namespace AI.Assistant.Controls.ViewModels
         {
             if (cmd.Equals("clear", StringComparison.OrdinalIgnoreCase))
             {
+                _sessionSource?.ResetSession(session.Id);
                 session.Reset();
                 return;
             }
@@ -243,6 +258,7 @@ namespace AI.Assistant.Controls.ViewModels
             session.SetName(cmd);
             session.ResetRun();
             session.AddUserMessage(cmd);
+            _sessionSource?.SaveSessionDisplay(session.Id, session.Name, session.GetDisplayMessages());
             session.BeginReasoning();
 
             _cts?.Dispose();
@@ -272,6 +288,7 @@ namespace AI.Assistant.Controls.ViewModels
 
             session.FinishReasoning();
             session.FlushAll();
+            _sessionSource?.SaveSessionDisplay(session.Id, session.Name, session.GetDisplayMessages());
         }
 
         private void NewSession()
@@ -328,7 +345,7 @@ namespace AI.Assistant.Controls.ViewModels
 
         private void ResetSession()
         {
-            if (ActiveSession == null) return;
+            if (ActiveSession == null || IsRunning) return;
             _sessionSource?.ResetSession(ActiveSession.Id);
             ActiveSession.Reset();
             FocusRequest++;

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   The plugin can be built against the SDK from an installed Altium version.
-  A strong-named SDK does not produce a binary compatible with unsigned AD17.
+  A strong-named SDK does not produce a binary compatible with older unsigned assemblies.
   Altium's SDK assemblies are
   proprietary and are NOT redistributed in this repository, so contributors must
   copy them from a local Altium Designer installation before building.
@@ -105,4 +105,4 @@ foreach ($dll in $Required) {
 
 Write-Host ""
 Write-Host "SDK ready in $OutDir. Now build:"
-Write-Host "  dotnet build `"AI.Assistant.sln`""
+Write-Host "  dotnet build `"AI.Assistant.sln`" -c Release `"-p:AltiumSDKPath=$OutDir`""

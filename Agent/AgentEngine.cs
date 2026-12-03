@@ -260,13 +260,6 @@ namespace AI.Assistant
                 tokens + " tokens (~" + (sentBytes / 1024) + " KB) sent to the model.";
         }
 
-        /// <summary>Tool call + its result, produced in parallel and consumed in order.</summary>
-        private sealed class ToolOutcome
-        {
-            public ToolCallInfo Call;
-            public ToolResult Result;
-        }
-
         public static async Task RunAsync(List<ChatMessage> messages, string prompt, Func<string, Task> output, CancellationToken ct, string sessionId = null)
         {
             var profile = App.Agents?.Active;
@@ -417,35 +410,38 @@ namespace AI.Assistant
                     if (msg.ToolCalls.Count > 0)
                         lastSignature = msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionName + "|" + (msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionArguments ?? "");
 
-                    // --- execute independent calls in parallel ---
-                    var tasks = msg.ToolCalls.Select(call => Task.Run(async () =>
+                    // Calls may depend on prior edits or change the focused document.
+                    // Execute in the model's order and stop the batch after a failure.
+                    bool batchFailed = false;
+                    foreach (var call in msg.ToolCalls)
                     {
+                        if (ct.IsCancellationRequested)
+                        {
+                            CloseOutToolCalls(messages, msg);
+                            ct.ThrowIfCancellationRequested();
+                        }
                         var tool = MCPToolRegistry.GetTool(call.FunctionName);
-                        if (tool == null)
-                            return new ToolOutcome { Call = call, Result = ToolResult.Failure("unknown tool '" + call.FunctionName + "'") };
-
-                        if (tool.RequiresApproval && !await ApprovalBroker.ShouldApprove(call.FunctionName, call.FunctionArguments ?? ""))
-                            return new ToolOutcome { Call = call, Result = ToolResult.Failure("call to destructive tool '" + call.FunctionName + "' was not approved") };
-
                         ToolResult tr;
-                        try { tr = tool.Handler(ParseArguments(call.FunctionArguments)); }
-                        catch (Exception ex) { tr = ToolResult.Failure("Error: " + ex.Message); }
-                        return new ToolOutcome { Call = call, Result = tr };
-                    })).ToArray();
-
-                    await Task.WhenAll(tasks);
-
-                    // --- consume results in the original call order ---
-                    foreach (var t in tasks)
-                    {
-                        var outcome = await t;
-                        var call = outcome.Call;
-                        var toolResult = outcome.Result;
+                        if (batchFailed) tr = ToolResult.Failure("Skipped because an earlier tool call failed; inspect the design before retrying.");
+                        else if (tool == null) tr = ToolResult.Failure("unknown tool '" + call.FunctionName + "'");
+                        else if (tool.RequiresApproval && !await ApprovalBroker.ShouldApprove(call.FunctionName, call.FunctionArguments ?? ""))
+                            tr = ToolResult.Failure("call to destructive tool '" + call.FunctionName + "' was not approved");
+                        else
+                        {
+                            try
+                            {
+                                var args = ParseArguments(call.FunctionArguments);
+                                tr = await Task.Run(() => tool.Handler(args), ct);
+                            }
+                            catch (OperationCanceledException) { CloseOutToolCalls(messages, msg); throw; }
+                            catch (Exception ex) { tr = ToolResult.Failure("Error: " + ex.Message); }
+                        }
+                        var toolResult = tr;
+                        if (tr.IsError) batchFailed = true;
                         string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
                         if (signature == lastSignature)
                             lastSignatureErrored = toolResult.IsError;
 
-                        MCPTool tool = MCPToolRegistry.GetTool(call.FunctionName);
                         string resultText = toolResult.ToString();
                         int cap = MaxToolResultChars;
                         if (tool != null && tool.MaxResultChars.HasValue)
@@ -521,7 +517,7 @@ namespace AI.Assistant
                 {
                     Role = "tool",
                     ToolCallId = call.Id,
-                    Content = "Error: agent stopped before executing this call (repeated call with the same arguments)."
+                    Content = "Error: agent stopped before completing this call; inspect the design before retrying."
                 });
             }
         }
@@ -561,9 +557,9 @@ namespace AI.Assistant
             {
                 return JsonUtil.ToDictionary(JObject.Parse(arguments));
             }
-            catch
+            catch (Exception ex)
             {
-                return new Dictionary<string, object>();
+                throw new ArgumentException("Invalid tool arguments: expected a JSON object.", ex);
             }
         }
 

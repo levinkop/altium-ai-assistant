@@ -7,7 +7,7 @@ namespace AI.Assistant
     /// <summary>
     /// Detects the Altium environment at runtime: product version, available SDK
     /// assemblies and feature flags. Tool modules consult this to register only the
-    /// tools that work in the current installation (e.g. AD17 lacks Rt_Schematic).
+    /// tools that work in the current installation (e.g. some older installations lack Rt_Schematic).
     /// </summary>
     public static class CapabilityProbe
     {

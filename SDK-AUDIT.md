@@ -90,10 +90,10 @@ every instruction or engineering heuristic has been proven against a normative s
 
 ## Validation
 
-Build only, using the unsigned AD17 references required for universal deployment:
+Build using the selected local SDK references (universal deployment requires an unsigned SDK):
 
 ```powershell
-dotnet build AI.Assistant.sln -c Release -p:InstallAllAltium=false -p:AltiumSDKPath=C:\GIT\altium-ai-assistant\SDK\AD17
+dotnet build AI.Assistant.sln -c Release -p:BuildInstaller=false -p:AltiumSDKPath=SDK\Current
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-AgentContracts.ps1
 ```
 
@@ -114,7 +114,7 @@ The working tree already contained unrelated edits, including build/install beha
 The first build triggered its existing installer target, which failed because it
 requires elevation. Subsequent builds explicitly disabled it. No successful deployment,
 commit or restart of Altium was performed. The Current SDK build is a compile check,
-not a universal deployment package; use the explicitly built AD17 Release output.
+not a universal deployment package; use the explicitly built Release output built against unsigned assemblies.
 
 ## Remaining integration gates
 
@@ -169,7 +169,7 @@ and controlled-impedance analysis require their own authoritative inputs.
 - [Official schematic system interfaces](https://www.altium.com/documentation/altium-dxp-developer/schematic-api-system-interfaces-reference).
 - [Official PCB design-object interfaces](https://www.altium.com/documentation/altium-dxp-developer/pcb-api-design-objects-interfaces-reference).
 - [Official PCB system interfaces](https://www.altium.com/documentation/altium-dxp-developer/pcb-api-system-interfaces-reference).
-- Local SDK/AD17 and SDK/Current assembly metadata and compilation checks. Signatures
+- Local SDK assembly metadata and compilation checks. Signatures
   validate member availability; they do not document every native behavioral contract.
 - [Community AddWireStubsSch example](https://github.com/Altium-Designer-addons/scripts-libraries/blob/master/Scripts%20-%20SCH/AddWireStubsSch/AddWireStubsSch-Form.pas):
   corroborates one-based schematic vertices. This is a community example, not an

@@ -274,7 +274,18 @@ namespace AI.Assistant
         {
             error = null;
             IPCB_Board board = GetCurrentBoard();
-            if (board != null) return board;
+            if (board != null)
+            {
+                var project = GetCurrentProject();
+                string path = board.GetState_FileName();
+                if (project != null && !string.IsNullOrWhiteSpace(project.DM_ProjectFullPath()) &&
+                    (string.IsNullOrWhiteSpace(path) || project.Internal_DM_GetDocumentFromPath(path) == null))
+                {
+                    error = "The current PCB does not belong to the selected project. Open the intended project PCB first.";
+                    return null;
+                }
+                return board;
+            }
 
             string openResult = OpenPcbDocument();
             if (ToolResult.From(openResult).IsError ||

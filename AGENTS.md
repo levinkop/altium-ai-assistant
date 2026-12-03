@@ -173,19 +173,9 @@ solution configurations in the `.sln`/`.csproj`:
   powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1
   ```
 
-  The script copies the unsigned AD17 SDK assemblies (`Altium.SDK.Interfaces.dll`,
-  `Altium.Dxp.Classes.dll`, `Altium.Dxp.Interfaces.dll`) from a local Altium
-  installation into `SDK\AD17\`. Files in `SDK\` are git-ignored.
-- **`Debug` / `Release`**: single universal build. The default `AltiumSDKPath`
-  points to the fetched unsigned `SDK\AD17\`, which emits **weak references**.
-  The CLR fusion binder binds a weak reference to a strong-named assembly too, so
-  ONE binary loads in EVERY Altium version (unsigned AD17 and strong-named AD18+).
-  Note: this weak->strong binding only works while the strong-named `Altium.Dxp.*`
-  is **already loaded** in the AppDomain. AD18..AD23 load it early, but AD24+ do not,
-  so the plugin ships an `AppDomain.AssemblyResolve` handler (`Shared\AssemblyResolver.cs`,
-  installed from the `PluginFactory` static constructor) that loads the SDK assemblies
-  from the Altium `System` directory on demand. Without it AD24+ fails at startup with
-  `FileNotFoundException: Altium.Dxp.Interfaces, Version=1.0.0.0, ... PublicKeyToken=null`.
+  The script copies the required SDK assemblies from the selected local Altium
+  installation into `SDK\Current\`. SDK binaries are not committed. The installer
+  builds against each detected installation's SDK before installing the plugin.
 - Output: standard `bin\$(Configuration)\` (`bin\Debug\`, `bin\Release\`). This IS
   the deployment package - `AI.Assistant.ins`, `AI.Assistant.rcs`, `AltiumContext.md`,
   `system_prompt.md`, `.config`, `Newtonsoft.Json.dll` and `Skills\*.md` are copied
@@ -198,15 +188,15 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
 ```
 
 - Target: **.NET Framework 4.8**, `AnyCPU` (the assembly is IL-only so it runs in the
-  32-bit AD17 process and the 64-bit AD18+ processes; do NOT switch back to x64-only).
+  32-bit older process and the 64-bit AD18+ processes; do NOT switch back to x64-only).
 - Output: `bin\$(Configuration)\` - the extension is fully self-contained there.
-- **The universal build is possible because** AD17's `Altium.Dxp.*` assemblies are
+- **The universal build is possible because** older versions' `Altium.Dxp.*` assemblies are
   **unsigned**, while AD18+'s are **strong-named** (`PublicKeyToken=51600b9dd346ed18`).
   Compiling against the unsigned SDK emits weak references, and the fusion binder
   binds a weak reference to the matching strong-named assembly as well. The reverse
   is NOT true: a DLL built against the strong-named SDK emits a strong-named reference
-  that will not bind to AD17's unsigned assemblies. Hence we always build against
-  `SDK\AD17\` and never against the strong-named SDK.
+  that will not bind to older versions' unsigned assemblies. The installer builds
+  against each detected installation to account for this difference.
 - **Important:** `Altium.SDK.dll` is a build-time reference only (`Private=False`) and
   is NOT copied to the output or extension folders. At runtime Altium loads its own
   SDK assemblies from the Altium installation directory.
@@ -227,13 +217,13 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
 - The plugin is intentionally **version-neutral**. It references only `Altium.SDK.Interfaces`,
   `Altium.Dxp.Classes` and `Altium.Dxp.Interfaces` from `$(AltiumSDKPath)` - all present in
   every Altium version. It does **NOT** reference `Altium.Edp.*` (AD21+ only) or `Altium.SDK`.
-- Because AD17 is a 32-bit process and AD18+ are 64-bit, the assembly must be `AnyCPU`.
+- Because some older installations are 32-bit processes and AD18+ are 64-bit, the assembly must be `AnyCPU`.
 - `Altium.SDK.Interfaces` is strong-named with the SAME token in every version, so references
-  to it are truly version-neutral. `Altium.Dxp.*` differ (unsigned in AD17, strong-named in
-  AD18+). Compiling against the **unsigned** `SDK\AD17\` emits weak references that bind to
-  both the unsigned (AD17) and strong-named (AD18+) `Altium.Dxp.*`, so ONE build works in
+  to it are truly version-neutral. `Altium.Dxp.*` differ (unsigned in older versions, strong-named in
+  AD18+). Compiling against the **unsigned** `SDK\Current\` emits weak references that bind to
+  both the unsigned (older versions) and strong-named (AD18+) `Altium.Dxp.*`, so ONE build works in
   every Altium version. The reverse does not work: a strong-named reference will not bind to
-  AD17's unsigned assemblies - which is why the AD17 SDK is the default build target.
+  older versions' unsigned assemblies. The installer builds against each installation.
 - The weak->strong binding above only happens when the strong-named `Altium.Dxp.*` assembly
   is already loaded when the weak reference resolves. In AD18..AD23 Altium loads it during
   startup, so a plain weak reference binds. In AD24+ it is not loaded yet when the extension
@@ -246,13 +236,13 @@ dotnet build "AI.Assistant.sln"           # build plugin and Releases installer
   Framework CLR ignores module initializers, and the plugin targets .NET Framework 4.8.
 - Schematic-library tools (`sch_lib_*`, `create_sch_library`, `place_schematic_component`,
   schematic component list/count/highlight) work through the version-neutral `SCH`/`ISch_*`
-  object model in `Altium.SDK.Interfaces` (verified against the AD17 SDK) and are available in
+  object model in `Altium.SDK.Interfaces` (verified against the older SDK) and are available in
   every Altium version. All `sch_lib_*`/`pcb_lib_*` tools accept an empty `libraryPath` to act
   on the currently open/focused library document; `get_open_library_info` reports the open
   library's name and path. Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and
   `Altium.Edp.*` unless you guard them per version.
 - When adding new Altium code: use types from `PCB`/`SCH`/`EDP` namespaces that live in
-  `Altium.SDK.Interfaces` (verify against the AD17 SDK - `-p:AltiumSDKPath=...AD17\System`).
+  `Altium.SDK.Interfaces` (verify against the older SDK - `-p:AltiumSDKPath=...\System`).
   Avoid `Rt_Schematic.*`, `rt_basic.*`, `RT_Workspace.*` and `Altium.Edp.*` unless you
   guard them per version.
 

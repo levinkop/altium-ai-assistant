@@ -36,10 +36,9 @@
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
-    <!-- Select a local SDK explicitly or populate SDK\Current with Get-AltiumSDK.ps1.
-         The legacy unsigned SDK remains a fallback for existing universal builds. -->
-    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == '' and Exists('$(MSBuildThisFileDirectory)SDK\Current\Altium.SDK.Interfaces.dll')">$(MSBuildThisFileDirectory)SDK\Current</AltiumSDKPath>
-    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK\AD17</AltiumSDKPath>
+    <NewtonsoftJsonVersion>13.0.3</NewtonsoftJsonVersion>
+    <!-- Get-AltiumSDK.ps1 populates this directory from the selected installation. -->
+    <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK\Current</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Altium.SDK.Interfaces">
@@ -61,8 +60,8 @@
       <HintPath>$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll</HintPath>
       <Private>False</Private>
     </Reference>
-    <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
-      <HintPath>packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(NuGetPackageRoot)\newtonsoft.json\$(NewtonsoftJsonVersion)\lib\net45\Newtonsoft.Json.dll</HintPath>
       <Private>True</Private>
     </Reference>
     <Reference Include="System" />
@@ -80,6 +79,9 @@
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
     <Reference Include="WindowsFormsIntegration" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftJsonVersion)" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Main.cs" />
@@ -195,7 +197,6 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="App.config" />
-    <None Include="packages.config" />
     <None Include="LICENSE">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -207,11 +208,10 @@
 
   <Target Name="ValidateAltiumSdk" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll')"
-           Text="Altium SDK references were not found in '$(AltiumSDKPath)'. Run tools\Get-AltiumSDK.ps1 or pass -p:AltiumSDKPath=&lt;SDK directory&gt;. Building requires a compatible SDK even when Altium Designer is not installed." />
+           Text="Altium SDK references were not found in '$(AltiumSDKPath)'. Run tools\Get-AltiumSDK.ps1, then build with -p:AltiumSDKPath=SDK\Current; or provide another SDK directory. See SDK\README.md." />
   </Target>
 
-  <!-- Local deploy hook (opt-in). A plain `dotnet build` only produces bin\<Configuration>\
-       and never touches ProgramData. To deploy, pass AltiumExtensionsDir, e.g.
+  <!-- Optional additional deployment to a specific extension folder, e.g.
          dotnet build AI.Assistant.sln /p:AltiumExtensionsDir="%APPDATA%\Altium\Extensions\AI.Assistant"
        (or use .\build.ps1 -DeployTo "...").
        Note: Altium locks the plugin DLL while running - close Altium before deploying. -->
@@ -225,17 +225,12 @@
     <RemoveDir Directories="$(AltiumExtensionsDir)" Condition="Exists('$(AltiumExtensionsDir)')" ContinueOnError="true" />
     <Copy SourceFiles="@(_DeployFiles)" DestinationFiles="@(_DeployFiles->'$(AltiumExtensionsDir)\%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
-  <!-- Install the built configuration after a successful build. Set InstallAllAltium=false
-       for build-only or automated validation. The installer requires an elevated shell. -->
+  <!-- Build separately against each installed version so different installations
+       each receive a compatible binary. Nested builds disable this target. -->
   <Target Name="InstallAllAltium" AfterTargets="Build"
           Condition="'$(InstallAllAltium)' == 'true' and '$(DesignTimeBuild)' != 'true'">
-    <Exec Command="&quot;$(MSBuildProjectDirectory)\install-all.bat&quot; -BuildOutput &quot;$(TargetDir).&quot;"
-          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ConsoleToMSBuild="true">
-      <Output TaskParameter="ExitCode" PropertyName="_InstallAllAltiumExitCode" />
-      <Output TaskParameter="ConsoleOutput" ItemName="_InstallAllAltiumOutput" />
-    </Exec>
-    <Warning Condition="'$(_InstallAllAltiumExitCode)' != '0'"
-             Text="Altium installation failed (exit code $(_InstallAllAltiumExitCode)): @(_InstallAllAltiumOutput, ' ')" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\Install-AllAltium.ps1&quot;"
+          IgnoreStandardErrorWarningFormat="true" />
   </Target>
   <Target Name="CreateInstaller" AfterTargets="Build"
           Condition="'$(BuildInstaller)' == 'true' and '$(DesignTimeBuild)' != 'true'">

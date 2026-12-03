@@ -17,7 +17,7 @@ namespace AI.Assistant
     {
         // ------------------------------------------------------------------ version-neutral SDK access
         // PCB.GlobalVars / SCH.GlobalVars / EDP.Utils live in version-specific assemblies
-        // (Altium.SDK.dll in AD17, Altium.Edp.Classes.dll in AD21+). They are resolved at
+        // (Altium.SDK.dll in older versions, Altium.Edp.Classes.dll in AD21+). They are resolved at
         // runtime via reflection so the plugin stays compatible with every Altium version.
 
         private static Type FindSdkType(string fullName)

@@ -53,3 +53,10 @@ jobs:
           test -f README.md
           test -f AI.Assistant.ins
           test -f AI.Assistant.sln
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run host-free tests
+        run: dotnet run --project tests/ToolResult.Tests --configuration Release

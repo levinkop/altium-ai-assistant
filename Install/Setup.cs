@@ -70,6 +70,7 @@ namespace AI.Assistant.Setup
             }
             catch (Exception ex)
             {
+                if (verify && args.Length > 1) File.WriteAllText(args[1], ex.ToString());
                 if (!verify) MessageBox.Show(ex.Message, "AI Assistant Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }

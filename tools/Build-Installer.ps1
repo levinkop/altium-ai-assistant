@@ -53,8 +53,12 @@ try {
     $exe = Join-Path $stage "AI.Assistant.Setup.$version.exe"
     & $compiler /nologo /target:winexe /platform:anycpu "/out:$exe" "/resource:$zipPath,Payload" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Xml.Linq.dll $sourcePath (Join-Path $projectRoot 'Install\AltiumExtensionRegistry.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
-    $verification = Start-Process -FilePath $exe -ArgumentList '/verify' -Wait -PassThru -WindowStyle Hidden
-    if ($verification.ExitCode -ne 0) { throw 'Installer payload verification failed.' }
+    $verificationLog = Join-Path $stage 'verification.log'
+    $verification = Start-Process -FilePath $exe -ArgumentList @('/verify', ('"' + $verificationLog + '"')) -Wait -PassThru -WindowStyle Hidden
+    if ($verification.ExitCode -ne 0) {
+        $details = if (Test-Path -LiteralPath $verificationLog) { [IO.File]::ReadAllText($verificationLog) } else { "Exit code $($verification.ExitCode)" }
+        throw "Installer payload verification failed: $details"
+    }
     Copy-Item -LiteralPath $exe -Destination $InstallerOutput -Force
     Write-Host "Installer: $(Join-Path $InstallerOutput ([IO.Path]::GetFileName($exe)))"
 } finally {

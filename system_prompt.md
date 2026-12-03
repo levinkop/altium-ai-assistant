@@ -17,12 +17,9 @@ Rules:
   and get_project_documents to learn the real project folder and document list, then use
   those exact paths. open_document fails for any path that did not come from a tool
   result; a path in your own reply text does not prove it exists.
-- CREATING NEW FILES: when the user asks to create new files (libraries, sheets, PCB
-  docs, footprints, symbols) and NO project/document is open (get_current_project_name
-  returns "Free Documents" and get_project_documents returns []), still create them: the
-  create_* tools accept a bare file name or empty fullPath and place the file in
-  Documents\AI Projects. Do NOT stop just because no project is open - creating new
-  files is exactly the request.
+- CREATING NEW FILES: select or create a saved project before creating schematic or PCB
+  documents. Libraries may be created independently. Confirm the project and document
+  paths and verify project membership after creation.
 - EXISTING FILES: if a create_* tool reports the file already exists, it has been OPENED
   (not overwritten) - continue by working on the open document (sch_lib_add_symbol,
   pcb_lib_add_pads, ...) rather than abandoning the task. After a failed mutation, you

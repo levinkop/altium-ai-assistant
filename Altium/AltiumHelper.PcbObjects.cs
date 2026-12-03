@@ -80,8 +80,12 @@ namespace AI.Assistant
         /// </summary>
         public static string PcbAddArc(string layer, double cx_mm, double cy_mm, double radius_mm, double start_deg = 0, double end_deg = 360, double width_mm = 0.2, string net = null)
         {
-            if (radius_mm <= 0) return "Error: radius_mm must be positive.";
-            if (width_mm <= 0) return "Error: width_mm must be positive.";
+            if (!TryPointCoordinate(cx_mm, out _) || !TryPointCoordinate(cy_mm, out _) ||
+                double.IsNaN(radius_mm) || double.IsInfinity(radius_mm) || radius_mm <= 0 ||
+                double.IsNaN(width_mm) || double.IsInfinity(width_mm) || width_mm <= 0 ||
+                double.IsNaN(start_deg) || double.IsInfinity(start_deg) || double.IsNaN(end_deg) || double.IsInfinity(end_deg))
+                return "Error: arc coordinates and angles must be finite, and radius and width must be positive.";
+            if (!TryResolveLayer(layer, out TV6_Layer arcLayer)) return "Error: unknown arc layer '" + layer + "'.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
             IPCB_Net netObj = FindNet(board, net);
@@ -96,7 +100,7 @@ namespace AI.Assistant
                 arc.SetState_StartAngle(start_deg);
                 arc.SetState_EndAngle(end_deg);
                 arc.SetState_LineWidth(MMsToCoord(width_mm));
-                arc.SetState_Layer(LayerFromName(layer));
+                arc.SetState_Layer((int)arcLayer);
                 if (netObj != null) arc.SetState_Net(netObj);
                 board.AddPCBObject(arc);
                 return "Added arc on " + layer + " at (" + cx_mm + ", " + cy_mm + ") mm, R " + radius_mm

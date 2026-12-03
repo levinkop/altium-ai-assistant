@@ -39,7 +39,10 @@ namespace AI.Assistant
             try
             {
                 bool ok = prj.DM_Compile();
-                return "Compile " + (ok ? "succeeded" : "finished with issues") + ". " + CollectViolations(prj, maxViolations);
+                string violations = CollectViolations(prj, maxViolations);
+                if (!ok || violations.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
+                    return "Error: compile did not complete successfully. " + violations;
+                return "Compile succeeded. " + violations;
             }
             catch (Exception ex)
             {
@@ -63,7 +66,7 @@ namespace AI.Assistant
             try
             {
                 int total = 0;
-                try { total = prj.DM_ViolationCount(); } catch (Exception ex) { Catch.Log(ex); }
+                try { total = prj.DM_ViolationCount(); } catch (Exception ex) { Catch.Log(ex); return "Error: could not read violation count: " + ex.Message; }
                 var lines = new List<string>();
                 for (int i = 0; i < total && lines.Count < max; i++)
                 {
@@ -78,7 +81,7 @@ namespace AI.Assistant
             }
             catch (Exception ex)
             {
-                return "Could not read violations: " + ex.Message;
+                return "Error: could not read violations: " + ex.Message;
             }
         }
 

@@ -1,4 +1,4 @@
-﻿extern alias SDKInterfaces;
+extern alias SDKInterfaces;
 using System;
 using System.Collections.Generic;
 using DXP;
@@ -116,7 +116,7 @@ namespace AI.Assistant
             SchRefreshDoc(doc);
         }
 
-        /// <summary>Repaints a schematic document; Notify_FullUpdate is absent in AD17.</summary>
+        /// <summary>Repaints a schematic document; Notify_FullUpdate is absent in older versions.</summary>
         private static void SchRefreshDoc(ISch_Document doc)
         {
             if (doc == null) return;

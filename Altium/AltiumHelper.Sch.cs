@@ -66,6 +66,17 @@ namespace AI.Assistant
                     try { doc = ISch_ServerInterfaceHelper.GetSchDocumentByPath(srv, first); } catch (Exception ex) { LogCatch("GetSchDocument.OpenFirst", ex); }
                 }
             }
+            if (doc != null)
+            {
+                var project = GetCurrentProject();
+                string path = doc.GetState_DocumentName();
+                if (project != null && !string.IsNullOrWhiteSpace(project.DM_ProjectFullPath()) &&
+                    (string.IsNullOrWhiteSpace(path) || project.Internal_DM_GetDocumentFromPath(path) == null))
+                {
+                    error = "The current schematic does not belong to the selected project. Specify the intended sheet.";
+                    return null;
+                }
+            }
             if (doc == null) error = "No schematic document open and none found in the current project.";
             return doc;
         }
@@ -75,8 +86,7 @@ namespace AI.Assistant
             try
             {
                 string name = doc.GetState_DocumentName() ?? "";
-                return string.Equals(name, fullPath, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(System.IO.Path.GetFileName(name), System.IO.Path.GetFileName(fullPath), StringComparison.OrdinalIgnoreCase);
+                return string.Equals(System.IO.Path.GetFullPath(name), System.IO.Path.GetFullPath(fullPath), StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
         }
@@ -107,6 +117,7 @@ namespace AI.Assistant
                 IDXPProject prj = GetCurrentProject();
                 if (prj == null) return null;
                 int n = prj.DM_LogicalDocumentCount();
+                string match = null;
                 for (int i = 0; i < n; i++)
                 {
                     IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
@@ -117,8 +128,12 @@ namespace AI.Assistant
                     if (string.Equals(full, nameOrFile, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(file, nameOrFile, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(System.IO.Path.GetFileName(full), nameOrFile, StringComparison.OrdinalIgnoreCase))
-                        return full;
+                    {
+                        if (match != null && !string.Equals(match, full, StringComparison.OrdinalIgnoreCase)) return null;
+                        match = full;
+                    }
                 }
+                return match;
             }
             catch (Exception ex) { LogCatch("FindProjectDocumentPath", ex); }
             return null;

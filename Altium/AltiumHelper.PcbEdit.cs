@@ -247,7 +247,9 @@ namespace AI.Assistant
                     new List<object> { x2_mm, y2_mm }
                 }
             };
-            return PcbAddTrackCore(a).ToString();
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            return WithPcbEdit(board, () => PcbAddTrackCore(a).ToString());
         }
 
         private static ToolResult PcbAddTrackCore(Dictionary<string, object> a)
@@ -302,7 +304,9 @@ namespace AI.Assistant
                 ["from_layer"] = from_layer,
                 ["to_layer"] = to_layer
             };
-            return PcbAddViaCore(a).ToString();
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            return WithPcbEdit(board, () => PcbAddViaCore(a).ToString());
         }
 
         private static ToolResult PcbAddViaCore(Dictionary<string, object> a)
@@ -395,7 +399,9 @@ namespace AI.Assistant
         public static string PcbAddPolygon(string net, string layer, string points)
         {
             var a = new Dictionary<string, object> { ["net"] = net, ["layer"] = layer, ["points"] = points };
-            return PcbAddPolygonCore(a).ToString();
+            IPCB_Board board = GetBoardOrOpen(out string err);
+            if (board == null) return "Error: " + err;
+            return WithPcbEdit(board, () => PcbAddPolygonCore(a).ToString());
         }
 
         private static ToolResult PcbAddPolygonCore(Dictionary<string, object> a)
@@ -404,6 +410,7 @@ namespace AI.Assistant
             string layer = DesignJson.Str(a, "layer", "Top");
             List<double[]> pts = ParsePoints(a);
             if (pts == null || pts.Count < 3) return ToolResult.Failure("polygon needs at least 3 points (mm).");
+            if (!TryResolveLayer(layer, out TV6_Layer polygonLayer)) return ToolResult.Failure("unknown polygon layer '" + layer + "'.");
             if (IsDryEco(a)) return ToolResult.Success("Would add polygon on " + layer + " with " + pts.Count + " vertices, net '" + (netName ?? "") + "'.");
 
             IPCB_Board board = GetBoardOrOpen(out string err);
@@ -425,13 +432,13 @@ namespace AI.Assistant
                 };
                 IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
             }
-            poly.SetState_Layer(LayerFromName(layer));
+            poly.SetState_Layer((int)polygonLayer);
             if (net != null) poly.SetState_Net(net);
             try { poly.SetState_RemoveDead(true); } catch (Exception ex) { Catch.Log(ex); }
             try { poly.SetState_AvoidObsticles(true); } catch (Exception ex) { Catch.Log(ex); }
             try { IPCB_PolygonHelper.SetState_PolyHatchStyle(poly, TPolyHatchStyle.ePolySolid); } catch (Exception ex) { Catch.Log(ex); }
             board.AddPCBObject(poly);
-            try { poly.Rebuild(); } catch (Exception ex) { LogCatch("PcbAddPolygon.Rebuild", ex); }
+            try { poly.Rebuild(); } catch (Exception ex) { LogCatch("PcbAddPolygon.Rebuild", ex); return ToolResult.Failure("Polygon was added, but rebuild failed: " + ex.Message + ". Inspect the partial change before retrying."); }
             return ToolResult.Success("Added polygon on " + layer + " with " + pts.Count + " vertices" + (net != null ? " (net " + netName + ")" : "") + ".");
         }
 
@@ -443,16 +450,17 @@ namespace AI.Assistant
             return WithPcbEdit(board, () =>
             {
                 int repoured = 0;
+                int failed = 0;
                 ForEachPcbObject(board, PCB.TObjectId.ePolyObject, "PcbRepourPolygons", prim =>
                 {
                     var poly = prim as IPCB_Polygon;
                     if (poly == null) return true;
                     if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
-                    try { poly.Rebuild(); repoured++; } catch (Exception ex) { Catch.Log(ex); }
-                    try { poly.CopperPourValidate(); } catch (Exception ex) { Catch.Log(ex); }
+                    try { poly.Rebuild(); poly.CopperPourValidate(); repoured++; }
+                    catch (Exception ex) { failed++; Catch.Log(ex); }
                     return true;
                 });
-                return "Repoured " + repoured + " polygon(s).";
+                return (failed > 0 ? "Error: partial repour; " : "") + "Repoured " + repoured + " polygon(s)" + (failed > 0 ? "; " + failed + " failed" : "") + ".";
             });
         }
 

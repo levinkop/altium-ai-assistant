@@ -137,9 +137,13 @@ namespace AI.Assistant
         public string Id { get; set; }
         public string Name { get; set; }
         public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
+        public List<SessionMessageInfo> DisplayMessages { get; set; } = new List<SessionMessageInfo>();
         /// <summary>Serializes runs against this conversation so two concurrent prompts
         /// (double submit, MCP + panel) cannot interleave messages or issue parallel LLM calls.</summary>
+        [JsonIgnore]
         public SemaphoreSlim RunLock { get; } = new SemaphoreSlim(1, 1);
+        [JsonIgnore]
+        public List<ChatMessage> SavedMessages { get; set; } = new List<ChatMessage>();
     }
 
     public sealed class AgentManager : IAgentProviderSource, IAgentSessionSource, IAgentModelSource
@@ -148,6 +152,7 @@ namespace AI.Assistant
         private readonly List<AgentConversation> _conversations = new List<AgentConversation>();
         private readonly string _configPath;
         private readonly string _statePath;
+        private readonly string _sessionsPath;
         private string _activeId;
         private string _activeSessionId;
         private DateTime _configWriteTime;
@@ -162,7 +167,9 @@ namespace AI.Assistant
                 Directory.CreateDirectory(stateDir);
             _configPath = Path.Combine(stateDir, "agents.json");
             _statePath = Path.Combine(stateDir, "active_agent.txt");
+            _sessionsPath = Path.Combine(stateDir, "sessions.json");
             Load();
+            LoadSessions();
         }
 
         public AgentProfile Active
@@ -346,6 +353,11 @@ namespace AI.Assistant
             }
             finally
             {
+                lock (_sessionsLock)
+                {
+                    conv.SavedMessages = conv.Messages.ToList();
+                    PersistSessions();
+                }
                 conv.RunLock.Release();
             }
         }
@@ -358,7 +370,7 @@ namespace AI.Assistant
                 {
                     var list = new List<AgentSessionInfo>();
                     foreach (var c in _conversations)
-                        list.Add(new AgentSessionInfo { Id = c.Id, Name = c.Name });
+                        list.Add(new AgentSessionInfo { Id = c.Id, Name = c.Name, Messages = new List<SessionMessageInfo>(c.DisplayMessages) });
                     return list;
                 }
             }
@@ -377,6 +389,7 @@ namespace AI.Assistant
                 };
                 _conversations.Add(conv);
                 _activeSessionId = conv.Id;
+                PersistSessions();
                 return new AgentSessionInfo { Id = conv.Id, Name = conv.Name };
             }
         }
@@ -387,7 +400,11 @@ namespace AI.Assistant
             {
                 foreach (var c in _conversations)
                     if (c.Id == id)
+                    {
                         _activeSessionId = id;
+                        PersistSessions();
+                        break;
+                    }
             }
         }
 
@@ -404,6 +421,7 @@ namespace AI.Assistant
                         ? _conversations[Math.Max(0, Math.Min(idx, _conversations.Count - 1))].Id
                         : null;
                 }
+                PersistSessions();
             }
         }
 
@@ -412,7 +430,77 @@ namespace AI.Assistant
             lock (_sessionsLock)
             {
                 var c = _conversations.Find(x => x.Id == id);
-                c?.Messages.Clear();
+                if (c != null && c.RunLock.Wait(0))
+                {
+                    try
+                    {
+                        c.Messages.Clear();
+                        c.SavedMessages.Clear();
+                        c.DisplayMessages.Clear();
+                        PersistSessions();
+                    }
+                    finally { c.RunLock.Release(); }
+                }
+            }
+        }
+
+        private sealed class SessionStore
+        {
+            public string ActiveSessionId { get; set; }
+            public List<AgentConversation> Conversations { get; set; }
+        }
+
+        private void LoadSessions()
+        {
+            try
+            {
+                if (!File.Exists(_sessionsPath)) return;
+                var store = JsonConvert.DeserializeObject<SessionStore>(File.ReadAllText(_sessionsPath));
+                if (store?.Conversations == null) return;
+                foreach (var c in store.Conversations)
+                {
+                    if (c == null || string.IsNullOrEmpty(c.Id) || _conversations.Exists(x => x.Id == c.Id)) continue;
+                    if (c.Messages == null) c.Messages = new List<ChatMessage>();
+                    c.SavedMessages = c.Messages.ToList();
+                    if (c.DisplayMessages == null) c.DisplayMessages = new List<SessionMessageInfo>();
+                    _conversations.Add(c);
+                }
+                _activeSessionId = _conversations.Exists(c => c.Id == store.ActiveSessionId)
+                    ? store.ActiveSessionId : _conversations.FirstOrDefault()?.Id;
+            }
+            catch (Exception ex) { Catch.Log(ex); }
+        }
+
+        private void PersistSessions()
+        {
+            try
+            {
+                string json = JsonConvert.SerializeObject(new SessionStore
+                {
+                    ActiveSessionId = _activeSessionId,
+                    Conversations = _conversations.Select(c => new AgentConversation
+                    {
+                        Id = c.Id, Name = c.Name, Messages = c.SavedMessages,
+                        DisplayMessages = c.DisplayMessages
+                    }).ToList()
+                }, Formatting.Indented);
+                string temp = _sessionsPath + ".tmp";
+                File.WriteAllText(temp, json);
+                if (File.Exists(_sessionsPath)) File.Replace(temp, _sessionsPath, null);
+                else File.Move(temp, _sessionsPath);
+            }
+            catch (Exception ex) { Catch.Log(ex); }
+        }
+
+        public void SaveSessionDisplay(string id, string name, List<SessionMessageInfo> messages)
+        {
+            lock (_sessionsLock)
+            {
+                var c = _conversations.Find(x => x.Id == id);
+                if (c == null) return;
+                c.Name = name;
+                c.DisplayMessages = messages ?? new List<SessionMessageInfo>();
+                PersistSessions();
             }
         }
 

@@ -23,7 +23,7 @@ namespace AI.Assistant
         /// <summary>True when the current thread is (very likely) Altium's main thread.</summary>
         public static bool IsMainThread
         {
-            get { return _mainThreadId < 0 || Thread.CurrentThread.ManagedThreadId == _mainThreadId; }
+            get { return _mainThreadId >= 0 && Thread.CurrentThread.ManagedThreadId == _mainThreadId; }
         }
 
         /// <summary>
@@ -37,7 +37,7 @@ namespace AI.Assistant
 
             Control form = Commands.Panel?.PanelForm;
             if (form == null || form.IsDisposed || !form.IsHandleCreated)
-                return RunInline(work);
+                return DispatchResult.Fail("Altium main-thread dispatcher is unavailable; operation was not executed.");
 
             try
             {
@@ -63,7 +63,7 @@ namespace AI.Assistant
                             // timeout. The delegate may still complete later; `done` is
                             // deliberately not disposed to avoid ObjectDisposedException on
                             // the UI thread when it fires.
-                            return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms");
+                            return DispatchResult.Fail("main thread call timed out after " + timeoutMs + " ms; operation may still execute. Inspect the design before retrying.");
                         }
 
                         // Success: the delegate has completed and will not touch `done`

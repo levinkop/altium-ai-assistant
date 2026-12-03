@@ -30,4 +30,5 @@ SDK/**/*.dll
 .env.*
 agents.json
 active_agent.txt
+sessions.json
 memory.md

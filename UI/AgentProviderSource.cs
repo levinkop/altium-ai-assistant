@@ -14,6 +14,13 @@ namespace AI.Assistant.Controls
     {
         public string Id { get; set; }
         public string Name { get; set; }
+        public List<SessionMessageInfo> Messages { get; set; } = new List<SessionMessageInfo>();
+    }
+
+    public class SessionMessageInfo
+    {
+        public string Kind { get; set; }
+        public string Text { get; set; }
     }
 
     public interface IAgentProviderSource
@@ -39,6 +46,7 @@ namespace AI.Assistant.Controls
         void ActivateSession(string id);
         void CloseSession(string id);
         void ResetSession(string id);
+        void SaveSessionDisplay(string id, string name, List<SessionMessageInfo> messages);
     }
 
     public static class AgentOutput
