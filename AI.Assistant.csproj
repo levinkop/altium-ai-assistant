@@ -44,6 +44,7 @@
     <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)</NuGetPackageRoot>
     <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)\.nuget\packages</NuGetPackageRoot>
     <!-- Get-AltiumSDK.ps1 populates this directory from the selected installation. -->
+    <_AutoAcquireAltiumSdk Condition="'$(AltiumSDKPath)' == ''">true</_AutoAcquireAltiumSdk>
     <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK\Current</AltiumSDKPath>
   </PropertyGroup>
   <ItemGroup>
@@ -221,6 +222,9 @@
     <None Include="LICENSE">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="THIRD-PARTY-NOTICES.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="assets\Skills\**\*.md">
       <TargetPath>Skills\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -246,6 +250,8 @@
     </ItemGroup>
   </Target>
   <Target Name="ValidateAltiumSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Exec Condition="'$(_AutoAcquireAltiumSdk)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(OS)' == 'Windows_NT' and (!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll'))"
+          Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\Get-AltiumSDK.ps1&quot; -OutDir &quot;$(AltiumSDKPath)&quot; -BuildInProgress" />
     <Error Condition="!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll')"
            Text="Altium SDK references were not found in '$(AltiumSDKPath)'. Run tools\Get-AltiumSDK.ps1, then build with -p:AltiumSDKPath=SDK\Current; or provide another SDK directory. See SDK\README.md." />
   </Target>

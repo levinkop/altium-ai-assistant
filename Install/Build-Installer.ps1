@@ -16,7 +16,7 @@ if (-not $InstallerOutput) { $InstallerOutput = Join-Path $projectRoot 'Releases
 $BuildOutput = [IO.Path]::GetFullPath($BuildOutput)
 $InstallerOutput = [IO.Path]::GetFullPath($InstallerOutput)
 $required = @('AI.Assistant.dll', 'AI.Assistant.dll.config', 'AI.Assistant.ins', 'AI.Assistant.rcs',
-    'Newtonsoft.Json.dll', 'AltiumContext.md', 'system_prompt.md', 'concise_answers.md', 'LICENSE',
+    'Newtonsoft.Json.dll', 'AltiumContext.md', 'system_prompt.md', 'concise_answers.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt',
     'AI.Assistant.bmp', 'icon.png')
 foreach ($file in $required + @('Skills')) {
     if (-not (Test-Path -LiteralPath (Join-Path $BuildOutput $file))) { throw "Package file missing: $file" }

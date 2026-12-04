@@ -4,7 +4,7 @@ The SDK binaries in this folder are **not** part of the source tree. Altium's SD
 proprietary binaries owned by Altium Ltd. and are **not redistributed** with
 this open-source plugin.
 
-Before building, fetch SDK assemblies from a local Altium installation with:
+On Windows, the build automatically fetches missing SDK assemblies from a detected local Altium installation. To select an installation manually, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1

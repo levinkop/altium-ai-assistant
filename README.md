@@ -44,10 +44,9 @@ Both installation methods update Altium's `ExtensionsRegistry.xml` using the sam
 
 ## Build
 
-Copy the SDK references from an installed Altium version, then build:
+Build with Visual Studio or the .NET CLI. If the SDK references are missing, the build copies them from a detected local Altium installation automatically:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\Get-AltiumSDK.ps1
 dotnet build AI.Assistant.sln -c Release
 ```
 

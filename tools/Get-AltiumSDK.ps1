@@ -25,7 +25,8 @@
 [CmdletBinding()]
 param(
     [string]$AltiumRoot,
-    [string]$OutDir
+    [string]$OutDir,
+    [switch]$BuildInProgress
 )
 
 $ErrorActionPreference = "Stop"
@@ -104,5 +105,7 @@ foreach ($dll in $Required) {
 }
 
 Write-Host ""
-Write-Host "SDK ready in $OutDir. Now build:"
-Write-Host "  dotnet build `"AI.Assistant.sln`" -c Release `"-p:AltiumSDKPath=$OutDir`""
+Write-Host "SDK ready in $OutDir."
+if (-not $BuildInProgress) {
+    Write-Host "Now build: dotnet build `"AI.Assistant.sln`" -c Release `"-p:AltiumSDKPath=$OutDir`""
+}

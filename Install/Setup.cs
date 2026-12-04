@@ -83,7 +83,7 @@ namespace AI.Assistant.Setup
 
         private static void VerifyPayload(ZipArchive payload)
         {
-            foreach (var name in new[] { "AI.Assistant.dll", "AI.Assistant.ins", "AI.Assistant.rcs", "AI.Assistant.bmp", "icon.png", "Newtonsoft.Json.dll", "package.txt", "LICENSE" })
+            foreach (var name in new[] { "AI.Assistant.dll", "AI.Assistant.ins", "AI.Assistant.rcs", "AI.Assistant.bmp", "icon.png", "Newtonsoft.Json.dll", "package.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt" })
                 if (payload.GetEntry(name) == null) throw new InvalidDataException("Missing package entry: " + name);
             foreach (var entry in payload.Entries)
             {
