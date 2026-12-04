@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 
-<img width="1514" height="837" alt="изображение" src="https://github.com/user-attachments/assets/9abe52d9-3c62-4f31-8ccd-06026be18bd9" />
+<img width="1514" height="837" alt="AI Assistant panel in Altium Designer" src="https://github.com/user-attachments/assets/9abe52d9-3c62-4f31-8ccd-06026be18bd9" />
 
 AI Assistant adds a chat panel and a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server to Altium Designer. Ask an AI agent to inspect and modify a design from the panel, or connect an MCP client to the same set of tools.
 
@@ -17,11 +17,11 @@ Start each target Altium installation once, then close all Altium instances. Cho
 
 Restart Altium Designer and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**. See the installation details below for requirements and removal.
 
-## Setup AI 
+## Set up AI
 
-<img width="694" height="513" alt="изображение" src="https://github.com/user-attachments/assets/c24a4d62-2bb3-45a2-a440-094892fb92a1" />
+<img width="694" height="513" alt="AI Assistant settings" src="https://github.com/user-attachments/assets/c24a4d62-2bb3-45a2-a440-094892fb92a1" />
 
-Click to Settings, choose your provider and paste your API key.
+Open **Settings** from the model menu, select a provider and click **Add**. Enter its API key, adjust the model or base URL if needed, and click **Save**. Local providers do not require an API key.
 
 ## What it can do
 
