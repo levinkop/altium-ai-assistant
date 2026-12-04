@@ -44,7 +44,7 @@ Supported providers include OpenAI-compatible APIs, Anthropic, OpenCode, DeepSee
 
 GIF demonstrations will be added here.
 
-<!-- Add example GIFs below. Use a short heading, describe the task, and attach the GIF under it. -->
+<img width="800" height="481" alt="ezgif-68c0c42e8c0a66d9" src="https://github.com/user-attachments/assets/af2ce335-3a95-463d-a961-644cc63bfb0b" />
 
 ## Technical details
 
