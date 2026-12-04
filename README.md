@@ -17,6 +17,12 @@ Start each target Altium installation once, then close all Altium instances. Cho
 
 Restart Altium Designer and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**. See the installation details below for requirements and removal.
 
+## Setup AI 
+
+<img width="694" height="513" alt="изображение" src="https://github.com/user-attachments/assets/c24a4d62-2bb3-45a2-a440-094892fb92a1" />
+
+Click to Settings, choose your provider and paste your API key.
+
 ## What it can do
 
 - Inspect and edit schematics, PCBs, components, libraries, nets, and design rules.
