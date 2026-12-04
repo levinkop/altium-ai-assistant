@@ -5,7 +5,7 @@
 
 <img width="1514" height="837" alt="AI Assistant panel in Altium Designer" src="https://github.com/user-attachments/assets/9abe52d9-3c62-4f31-8ccd-06026be18bd9" />
 
-AI Assistant adds an AI chat panel to Altium Designer. Ask a model to inspect and edit schematics, PCBs, and libraries, run design checks, or prepare manufacturing outputs. A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server also makes these tools available to external MCP clients.
+AI Assistant adds an AI chat panel to Altium Designer. Ask a model to inspect and edit schematics, PCBs, and libraries, run design checks, or prepare manufacturing outputs.
 
 ## Install
 
@@ -56,8 +56,6 @@ GIF demonstrations will be added here.
 | Runtime | C# / .NET Framework 4.8, AnyCPU |
 | Interface | Dockable WPF chat panel |
 | Model APIs | OpenAI-compatible and Anthropic |
-| MCP server | Local HTTP server with JSON-RPC 2.0, Streamable HTTP, and SSE |
-| Default address | `http://localhost:9100/` |
 | Design access | Altium SDK, with calls dispatched to Altium's main thread |
 
 The plugin provides tools to inspect and edit schematics, PCBs, components, libraries, nets, and design rules. It can run design checks, inspect connectivity, generate BOMs, and prepare fabrication outputs. Destructive operations support optional approval, and project checkpoints support restoring saved design snapshots.
@@ -69,7 +67,6 @@ The plugin is built as one assembly, `AI.Assistant.dll`, from `AI.Assistant.sln`
 - **Panel:** Altium loads the extension through `AI.Assistant.ins`. A Windows Forms host embeds the WPF chat control, which uses MVVM and runtime-loaded XAML.
 - **Agent:** the chat command starts an agent loop that sends conversation context and tool definitions to the selected model, executes tool calls, and streams results back to the panel.
 - **Design tools:** the `AltiumHelper` facade wraps Altium SDK operations. Public helper methods are registered as MCP tools; `sdk_invoke` provides generic SDK access.
-- **MCP server:** external clients call the same design tools over HTTP. They can use the server independently of the model configured in the panel.
 
 ### Build and SDK compatibility
 
@@ -87,30 +84,17 @@ The standalone installer packages one plugin build. A build against signed `Alti
 
 `Install.bat -ListOnly` lists detected installations. `Install.bat -BuildOnly` checks the per-installation builds without installing.
 
-### MCP endpoints
-
-| Endpoint | Purpose |
-| --- | --- |
-| `http://localhost:9100/mcp` | Streamable HTTP MCP transport |
-| `http://localhost:9100/sse` | Legacy SSE MCP transport |
-| `http://localhost:9100/health` | Server health status |
-
 ### Configuration
 
-Server settings are read from the host application's configuration. [App.config](App.config) lists the available keys and defaults.
+Plugin settings are read from the host application's configuration. [App.config](App.config) lists the available keys and defaults.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `MCPServerEnabled` | `true` | Enable the MCP server |
-| `MCPAutoStart` | `true` | Start the server automatically |
-| `MCPBindHost` | `localhost` | HTTP listener bind host |
-| `MCPServerPort` | `9100` | HTTP listener port |
-| `MCPAuthToken` | Empty | Optional authentication token |
 | `MCPApprovalMode` | `off` | Destructive-tool approval: `off`, `ask`, or `always-deny` |
 | `MCPAutoCheckpoint` | `true` | Create a project snapshot before an agent run |
 | `MCPContextSummary` | `true` | Summarize long agent conversations |
 
-Configure model profiles through **Settings** in the panel. Keep backups of important designs. Keep the server on loopback unless network access is needed and an authentication token is configured.
+Configure model profiles through **Settings** in the panel. Keep backups of important designs.
 
 ### User data and removal
 
@@ -127,7 +111,7 @@ Both installation methods update Altium's `ExtensionsRegistry.xml` using the sam
 | `src/Panel/`, `src/UI/` | Altium panel host, WPF view, view models, and behaviors |
 | `src/Agent/` | Model clients, agent loop, profiles, and settings |
 | `src/Altium/` | SDK wrappers and design tools |
-| `src/Server/` | MCP protocol, HTTP transports, and tool registry |
+| `src/Server/` | MCP protocol and tool registry |
 | `src/Shared/`, `src/Design/` | Shared services and design operations |
 | `assets/` | Agent prompts and skills |
 | `extension/` | Altium extension registration and resources |

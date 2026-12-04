@@ -251,6 +251,20 @@ public static class AgentContractTests
     public static int Run()
     {
         int checks = 0;
+        var buildUserPrompt = typeof(AgentEngine).GetMethod("BuildUserPrompt", BindingFlags.NonPublic | BindingFlags.Static);
+        foreach (string request in new[] {
+            "create me any symbol and footprint for stm32f103c8t6",
+            "Inspect C:\\Libs\\\u041f\u043b\u0430\u0442\u0430.PcbLib",
+            "\u0421\u043e\u0437\u0434\u0430\u0439 \u0444\u0443\u0442\u043f\u0440\u0438\u043d\u0442",
+            "Erstelle einen Footprint" })
+        {
+            string actual = (string)buildUserPrompt.Invoke(null, new object[] { request });
+            Assert(actual.StartsWith(request + "\n\n", StringComparison.Ordinal), "Language guidance changed the user's request.");
+            Assert(actual.Contains("An English request requires English responses") &&
+                actual.Contains("clarification questions") && actual.Contains("for every response") &&
+                actual.Contains("Do not inherit the response language"), "Per-turn response language guidance is incomplete.");
+            checks++;
+        }
         foreach (string bad in new[] {
             "not json", "null", "{}", "[null,[1,2]]", "[[1],[2,3]]",
             "[[1,2],[3,4,5]]", "[[1,2],[null,3]]", "[[1,2],[true,3]]",

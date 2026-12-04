@@ -312,9 +312,7 @@ namespace AI.Assistant
                 ServerLog.Write("LLM", "system_prompt bytes=" + sys.Length + " ~tokens=" + ((sys.Length + 3) / 4));
                 messages.Insert(0, new ChatMessage { Role = "system", Content = sys });
             }
-            string userPrompt = ContainsCyrillic(prompt)
-                ? prompt + "\n(\u041e\u0442\u0432\u0435\u0442\u044c \u043a\u0440\u0430\u0442\u043a\u043e \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043d\u0430 \u0440\u0443\u0441\u0441\u043a\u043e\u043c \u044f\u0437\u044b\u043a\u0435.)"
-                : prompt + "\n(Reply briefly.)";
+            string userPrompt = BuildUserPrompt(prompt);
             messages.Add(new ChatMessage { Role = "user", Content = userPrompt, Attachments = attachments });
 
             var client = new LLMClient(sessionId);
@@ -600,13 +598,13 @@ namespace AI.Assistant
             }
         }
 
-        private static bool ContainsCyrillic(string text)
+        private static string BuildUserPrompt(string prompt)
         {
-            if (string.IsNullOrEmpty(text)) return false;
-            foreach (char c in text)
-                if (c >= '\u0400' && c <= '\u04FF')
-                    return true;
-            return false;
+            return prompt + "\n\n(Response language: use the language of the user's request above, " +
+                "for every response. An English request requires English responses; a Russian request requires Russian responses. " +
+                "Apply this to clarification questions, progress updates, plans and the final answer. " +
+                "Do not inherit the response language from earlier messages, summaries, memory, tool results, " +
+                "file names or quoted text. Reply briefly.)";
         }
 
         private static string OneLineOf(string text)
