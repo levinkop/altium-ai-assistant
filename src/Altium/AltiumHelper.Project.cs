@@ -11,7 +11,7 @@ namespace AI.Assistant
         public static string GetCurrentProjectName()
         {
             IDXPProject prj = GetCurrentProject();
-            return prj?.DM_ProjectFileName() ?? "(no project)";
+            return prj?.DM_ProjectFullPath() ?? "(no project)";
         }
 
         /// <summary>Full path of the focused document (or "(no document)").</summary>
@@ -20,7 +20,7 @@ namespace AI.Assistant
             try
             {
                 IDXPDocument doc = DXP.IDXPWorkSpaceHelper.DM_FocusedDocument((DXP.IDXPWorkSpace)DXP.GlobalVars.DXPWorkSpace);
-                return doc?.DM_FileName() ?? "(no document)";
+                return doc?.DM_FullPath() ?? "(no document)";
             }
             catch (Exception ex) { LogCatch("GetCurrentDocumentName", ex); return "(no document)"; }
         }
@@ -68,7 +68,8 @@ namespace AI.Assistant
                         ["Name"] = doc.DM_FileName() ?? "",
                         ["FullPath"] = doc.DM_FullPath() ?? "",
                         ["Kind"] = doc.DM_DocumentKind() ?? "",
-                        ["IsOpen"] = doc.DM_DocumentIsLoaded()
+                        ["IsOpen"] = doc.DM_DocumentIsLoaded(),
+                        ["ExistsOnDisk"] = System.IO.File.Exists(doc.DM_FullPath() ?? "")
                     };
                     result.Add(dict);
                 }
@@ -112,6 +113,8 @@ namespace AI.Assistant
                 if (prj != null)
                 {
                     info["ProjectName"] = prj.DM_ProjectFileName() ?? "(no project)";
+                    info["ProjectPath"] = prj.DM_ProjectFullPath() ?? "";
+                    info["ProjectDirectory"] = System.IO.Path.GetDirectoryName(prj.DM_ProjectFullPath() ?? "") ?? "";
                     int docCount = prj.DM_LogicalDocumentCount();
                     info["DocumentCount"] = docCount;
 

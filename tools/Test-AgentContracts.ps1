@@ -73,6 +73,10 @@ Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AttachmentContractTest
     [Windows.DependencyObject].Assembly.Location, 'System.Xaml.dll', 'System.Xml.dll')
 $checks += [AttachmentContractTests]::Run()
 $view = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'src\UI\AIAssistantControl.xaml')))
+$settingsView = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $repoRoot 'src\Agent\AgentSettingsForm.xaml')))
+if ($null -eq $settingsView.FindName('_repositoryButton') -or $null -eq $settingsView.FindName('_versionLabel')) {
+    throw 'Settings view is missing the repository button or plugin version.'
+}
 $templateKey = New-Object Windows.DataTemplateKey([AI.Assistant.Controls.ViewModels.ReasoningSection])
 $presenter = New-Object Windows.Controls.ContentControl
 $presenter.Resources = $view.Resources

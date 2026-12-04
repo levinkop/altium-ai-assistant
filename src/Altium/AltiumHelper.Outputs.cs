@@ -23,16 +23,19 @@ namespace AI.Assistant
         public static string ProjectAddDocument(string fullPath)
         {
             if (string.IsNullOrWhiteSpace(fullPath)) return "Error: fullPath is required.";
-            if (!File.Exists(fullPath)) return "Error: file not found: " + fullPath;
             IDXPProject prj = GetCurrentProject();
             if (prj == null) return "Error: no project is open.";
 
             try
             {
-                object existing = prj.Internal_DM_GetDocumentFromPath(fullPath);
-                if (existing != null) return "Document is already in the project: " + fullPath;
-                prj.DM_AddSourceDocument(fullPath);
-                return "Added document to the project: " + fullPath;
+                string projectPath = prj.DM_ProjectFullPath();
+                if (string.IsNullOrWhiteSpace(projectPath) || !Path.IsPathRooted(projectPath) || !File.Exists(projectPath))
+                    return "Error: select a saved project before adding a document.";
+                fullPath = Path.GetFullPath(Path.IsPathRooted(fullPath) ? fullPath : Path.Combine(Path.GetDirectoryName(projectPath), fullPath));
+                if (!File.Exists(fullPath)) return "Error: file not found: " + fullPath;
+                string error = AddToProject(prj, projectPath, fullPath, true);
+                if (error != null) return "Error: could not add or save document " + fullPath + ": " + error;
+                return "Verified document in project " + projectPath + ": " + fullPath;
             }
             catch (Exception ex) { return "Error: " + ex.Message; }
         }
@@ -98,16 +101,22 @@ namespace AI.Assistant
                 if (d == null) continue;
                 string path = SafeStr(() => d.DM_FullPath());
                 if (!string.IsNullOrWhiteSpace(path)) paths.Add(path);
+                else { failed++; ServerLog.Write("SDK", "SaveAllDocuments: project document has no path"); }
             }
             string projectPath = SafeStr(() => prj.DM_ProjectFullPath());
-            if (!string.IsNullOrWhiteSpace(projectPath)) paths.Add(projectPath);
+            if (string.IsNullOrWhiteSpace(projectPath) || !File.Exists(projectPath))
+                return "Error: project has no existing saved project file; cannot verify project membership.";
 
             foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
                     RT_ClientServerInterface.IServerDocument doc = DXP.GlobalVars.Client.GetDocumentByPath(path);
-                    if (doc == null) continue;
+                    if (doc == null)
+                    {
+                        if (!File.Exists(path)) { failed++; ServerLog.Write("SDK", "SaveAllDocuments: missing closed document " + path); }
+                        continue;
+                    }
                     bool modified = false;
                     try { modified = doc.GetModified(); } catch (Exception ex) { Catch.Log(ex); }
                     if (!modified && File.Exists(path)) continue;
@@ -117,7 +126,10 @@ namespace AI.Assistant
                 }
                 catch (Exception ex) { LogCatch("SaveAllDocuments." + path, ex); failed++; }
             }
-            return (failed > 0 ? "Error: " : "") + "Saved " + saved + " document(s)" + (failed > 0 ? ", " + failed + " failed or missing on disk" : "") + ".";
+            string projectError = SaveProjectFile(prj, projectPath);
+            if (projectError != null) { failed++; ServerLog.Write("SDK", "SaveAllDocuments: " + projectError); }
+            return (failed > 0 ? "Error: " : "") + "Saved " + saved + " document(s) in project " + projectPath +
+                (failed > 0 ? ", " + failed + " failed or missing on disk" + (projectError != null ? "; project save: " + projectError : "") : "; project file saved") + ".";
         }
 
         /// <summary>Closes a document by full path (saves it first when modified).</summary>

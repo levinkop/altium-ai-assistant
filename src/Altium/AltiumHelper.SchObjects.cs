@@ -371,10 +371,23 @@ namespace AI.Assistant
             // CreateSchematicSheet focused the child; re-open the parent and place the symbol there.
             ISch_Document parentDoc = GetSchDocument(parentPath, out err);
             if (parentDoc == null) return "Error: child sheet created but the parent sheet could not be reopened: " + err;
-            string placed = SchAddSheetSymbol(symbolName, Path.GetFileName(childPath), x_mm, y_mm, width_mm, height_mm, parentPath);
+            string reference = MakeSheetReference(parentPath, childPath);
+            string placed = SchAddSheetSymbol(symbolName, reference, x_mm, y_mm, width_mm, height_mm, parentPath);
             return placed.StartsWith("Error", StringComparison.OrdinalIgnoreCase)
                 ? placed
                 : "Created " + childPath + " and placed sheet symbol '" + symbolName + "' on " + Path.GetFileName(parentPath) + ".";
+        }
+
+        private static string MakeSheetReference(string parentPath, string childPath)
+        {
+            string parentDirectory = Path.GetDirectoryName(Path.GetFullPath(parentPath));
+            var parentUri = new Uri(parentDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar);
+            var childUri = new Uri(Path.GetFullPath(childPath));
+            if (!string.Equals(parentUri.Scheme, childUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(parentUri.Host, childUri.Host, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(Path.GetPathRoot(parentUri.LocalPath), Path.GetPathRoot(childUri.LocalPath), StringComparison.OrdinalIgnoreCase))
+                return Path.GetFullPath(childPath);
+            return Uri.UnescapeDataString(parentUri.MakeRelativeUri(childUri).ToString()).Replace('/', Path.DirectorySeparatorChar);
         }
 
         // ------------------------------------------------------------------ ERC / directives

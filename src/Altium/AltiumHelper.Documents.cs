@@ -18,6 +18,9 @@ namespace AI.Assistant
             {
                 if (string.IsNullOrWhiteSpace(documentPath))
                     return "Error: document path is empty";
+                if (!Path.IsPathRooted(documentPath))
+                    documentPath = Path.GetFullPath(Path.Combine(DefaultCreateDir(), documentPath));
+                else documentPath = Path.GetFullPath(documentPath);
                 string name = Path.GetFileName(documentPath);
 
                 // A freshly created document (create_pcb_document / create_schematic_sheet)
@@ -42,9 +45,12 @@ namespace AI.Assistant
                 }
                 if (srvDoc == null)
                     return "Error: Altium failed to open '" + name + "'";
-                try { DXP.GlobalVars.Client.ShowDocument(srvDoc); } catch (Exception ex) { Catch.Log(ex); }
-                try { srvDoc.Focus(); } catch (Exception ex) { Catch.Log(ex); }
-                return "Opened document: " + name;
+                DXP.GlobalVars.Client.ShowDocument(srvDoc);
+                srvDoc.Focus();
+                var focused = DXP.GlobalVars.DXPWorkSpace.DM_FocusedDocument();
+                if (focused == null || !string.Equals(Path.GetFullPath(focused.DM_FullPath()), documentPath, StringComparison.OrdinalIgnoreCase))
+                    return "Error: opened document but could not verify focus: " + documentPath;
+                return "Opened document: " + documentPath;
             }
             catch (Exception ex)
             {

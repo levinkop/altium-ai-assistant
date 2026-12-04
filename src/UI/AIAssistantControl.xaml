@@ -287,11 +287,20 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <s:TextBlock Text="&#x276F;" Foreground="{StaticResource PromptBrush}"
-                       FontSize="12" VerticalAlignment="Center"
-                       Margin="10,0,7,0" />
+            <s:Button Grid.Column="0" Command="{Binding AttachFilesCommand}"
+                      Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
+                      Width="28" Height="28" Margin="4,0,2,0" Cursor="Hand"
+                      ToolTip="Attach files (or paste images/files with Ctrl+V)"
+                      Template="{StaticResource HoverIconButtonTemplate}">
+              <Viewbox Width="16" Height="16">
+                <Canvas Width="24" Height="24">
+                  <Path Data="M 21.44,11.05 L 12.25,20.24 C 9.91,22.58 6.11,22.58 3.77,20.24 C 1.43,17.90 1.43,14.10 3.77,11.76 L 12.96,2.57 C 14.52,1.01 17.05,1.01 18.61,2.57 C 20.17,4.13 20.17,6.66 18.61,8.22 L 9.41,17.41 C 8.63,18.19 7.37,18.19 6.59,17.41 C 5.81,16.63 5.81,15.37 6.59,14.59 L 15.07,6.10"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                </Canvas>
+              </Viewbox>
+            </s:Button>
             <s:TextBox x:Name="Input" Grid.Column="1"
                      Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"
                      beh:Focus.OnLoad="True" beh:Focus.On="{Binding FocusRequest}"
@@ -316,18 +325,13 @@
                        Foreground="{StaticResource PlaceholderBrush}"
                        FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
                        HorizontalAlignment="Left" IsHitTestVisible="False" />
-            <s:Button Grid.Column="2" Content="&#xE723;" Command="{Binding AttachFilesCommand}"
-                      Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
-                      FontFamily="Segoe MDL2 Assets" FontSize="14" Width="28" Height="28"
-                      Cursor="Hand" ToolTip="Attach files (or paste images/files with Ctrl+V)"
-                      Template="{StaticResource HoverIconButtonTemplate}"/>
-            <s:Button Grid.Column="3" Content="&#x2191;" Command="{Binding SendCommand}"
+            <s:Button Grid.Column="2" Content="&#x2191;" Command="{Binding SendCommand}"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisInverse}}"
                     Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
                     FontFamily="Segoe UI" FontSize="18" FontWeight="SemiBold" Width="28" Height="28"
                     Cursor="Hand" Margin="0,0,4,0" ToolTip="Send"
                     Template="{StaticResource HoverIconButtonTemplate}" />
-            <s:Button Grid.Column="3" Content="&#x25A0;" Command="{Binding StopCommand}"
+            <s:Button Grid.Column="2" Content="&#x25A0;" Command="{Binding StopCommand}"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                     Foreground="#C8C8C8" Background="Transparent" BorderThickness="0"
                     FontFamily="Segoe UI" FontSize="11" Padding="0" Width="20" Height="20"
@@ -695,7 +699,6 @@
   <Grid.RowDefinitions>
     <RowDefinition Height="Auto" />
     <RowDefinition Height="*" />
-    <RowDefinition Height="Auto" />
   </Grid.RowDefinitions>
 
   <!-- Top bar: tabs + new session -->
@@ -795,11 +798,4 @@
     </Grid>
 
   </Grid>
-  <Border Grid.Row="2" Background="{StaticResource BgBrush}" Padding="12,0,12,8">
-    <s:Button Content="GitHub repository" Command="{Binding OpenRepositoryCommand}"
-              ToolTip="{Binding RepositoryUrl}" HorizontalAlignment="Right"
-              Foreground="{StaticResource PlaceholderBrush}" Background="Transparent"
-              BorderThickness="0" FontFamily="Segoe UI" FontSize="10" Padding="4,2"
-              Cursor="Hand" Template="{StaticResource HoverIconButtonTemplate}" />
-  </Border>
 </Grid>

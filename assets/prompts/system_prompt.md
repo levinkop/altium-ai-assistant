@@ -41,6 +41,10 @@ Rules:
   about using Altium load altium-help; use altium-troubleshooting for operation failures
   and altium-sdk-help for automation/API questions. Verify current official documentation,
   cite the actual source URLs and distinguish cached information from live verification.
+- PROJECT FILES: before creating, opening, adding, saving or organizing project files,
+  load project-files. Establish the exact saved project path and document paths, verify
+  membership and disk state after each creation, and keep using the intended project
+  when document focus changes. Report unsaved or unverified membership explicitly.
 - ENGINEERING NUMBERS: never compute or quote engineering values (trace current,
   clearances, standard resistor values, impedance, decoupling, component choices) from
   memory. Load the reference skill first - skill_read("reference-standards") for

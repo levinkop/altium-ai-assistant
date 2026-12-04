@@ -87,7 +87,6 @@ namespace AI.Assistant.Controls.ViewModels
             SelectAgentCommand = new RelayCommand(p => SelectAgent(p as string));
             OpenApiKeysCommand = new RelayCommand(_ => OpenApiKeys());
             OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
-            OpenRepositoryCommand = new RelayCommand(_ => OpenRepository());
             AttachFilesCommand = new RelayCommand(_ => AttachFiles(), _ => CanAttach);
             PasteAttachmentsCommand = new RelayCommand(_ => PasteAttachments(), _ => CanAttach);
             RemoveAttachmentCommand = new RelayCommand(p => PendingAttachments.Remove(p as ChatAttachment), _ => CanAttach);
@@ -168,8 +167,6 @@ namespace AI.Assistant.Controls.ViewModels
         public RelayCommand SelectAgentCommand { get; }
         public RelayCommand OpenApiKeysCommand { get; }
         public RelayCommand OpenSettingsCommand { get; }
-        public RelayCommand OpenRepositoryCommand { get; }
-        public string RepositoryUrl => "https://github.com/levinkop/altium-ai-assistant";
         public RelayCommand AttachFilesCommand { get; }
         public RelayCommand PasteAttachmentsCommand { get; }
         public RelayCommand RemoveAttachmentCommand { get; }
@@ -447,19 +444,6 @@ namespace AI.Assistant.Controls.ViewModels
             if (_openApiKeys == null) return;
             try { _openApiKeys(); }
             finally { RefreshAgentProfiles(); }
-        }
-
-        private void OpenRepository()
-        {
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(RepositoryUrl) { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                Catch.Log(ex);
-                ActiveSession?.AddError("Could not open the repository: " + ex.Message);
-            }
         }
 
         private async void AttachFiles()

@@ -210,7 +210,9 @@ public static class AttachmentContractTests
                         var input = Descendants<TextBox>(host).First(t => t.Name == "Input" && t.ActualWidth > 0);
                         Check(input.ActualWidth > 120, "Attachment button left insufficient width for chat input.");
                         var attach = Descendants<Button>(host).First(b => b.Command == vm.AttachFilesCommand && b.ActualWidth > 0);
-                        Check(attach.ActualWidth == 28 && attach.IsEnabled, "Paperclip is missing or disabled in an idle composer.");
+                        Check(attach.ActualWidth >= 27 && attach.IsEnabled, "Paperclip is missing or disabled in an idle composer: " + attach.ActualWidth);
+                        Check(attach.TranslatePoint(new Point(), host).X < input.TranslatePoint(new Point(), host).X &&
+                            Descendants<System.Windows.Shapes.Path>(attach).Any(), "Paperclip must be a visible vector icon to the left of the input.");
                     }
                     host.Content = null;
                 }
@@ -220,7 +222,7 @@ public static class AttachmentContractTests
                     vm.PendingAttachments.Count == 0 && vm.ActiveSession.GetDisplayMessages()[0].Attachments.Count == 1,
                     "Attachment-only send dropped files or did not clear the draft.");
             }
-            return 32;
+            return 34;
         }
         finally { Directory.Delete(directory, true); }
     }

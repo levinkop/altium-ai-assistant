@@ -17,7 +17,7 @@ Manufacturing, database and documentation operations are not a single SDK namesp
 
 | Folder | SDK / integration boundary | Skill IDs |
 | --- | --- | --- |
-| project | EDP/DXP project, document, parameter and assembly-variant lifecycle; specialized UI workflows | design-spec, grill-design, project-kickoff, handoff, variants, harness-multiboard-and-draftsman |
+| project | EDP/DXP project, document, parameter and assembly-variant lifecycle; specialized UI workflows | design-spec, grill-design, project-kickoff, project-files, handoff, variants, harness-multiboard-and-draftsman |
 | schematic | SCH / ISch_* document objects and project compilation | schematic-capture, hierarchy-and-buses, schematic-pcb-sync, eco-preview-and-component-links |
 | pcb | PCB / IPCB_* board, layers, primitives, rules, classes and placement | board-setup, component-placement, copper-and-return-paths, rules-setup, route-board, power-design, high-speed-design, rigid-flex-and-hdi, verified-advanced-routing |
 | components/schematic-library | SCH / ISch_* library symbols | symbol-from-datasheet, multipart-symbol-development |
@@ -30,7 +30,7 @@ Manufacturing, database and documentation operations are not a single SDK namesp
 | altium-help | Official product/developer documentation and version-specific usage | altium-help, altium-troubleshooting, altium-sdk-help |
 | shared | Cross-editor verification and checkpoints | edit-verify-loop |
 
-Total: 53 skills in 9 top-level categories. The 13 previously missing recipes are
+Total: 54 skills in 9 top-level categories. The 13 previously missing recipes are
 now included, with explicit tool/UI boundaries. Existing heuristic engineering
 tables were not independently recertified by this classification audit; use primary
 datasheets and actual fabricator requirements for design decisions.

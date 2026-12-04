@@ -91,6 +91,10 @@ public static void Open()
                     _configPathLabel = (TextBlock)root.FindName("_configPathLabel");
                     _refreshModelsButton = (Button)root.FindName("_refreshModelsButton");
                     _modelStatus = (TextBlock)root.FindName("_modelStatus");
+                    var versionLabel = (TextBlock)root.FindName("_versionLabel");
+                    var repositoryButton = (Button)root.FindName("_repositoryButton");
+                    versionLabel.Text = "AI Assistant " + typeof(AgentSettingsForm).Assembly.GetName().Version.ToString(2);
+                    repositoryButton.Click += (s, e) => OpenRepository();
                     _refreshModelsButton.Click += (s, e) => RefreshModels();
 
                     _agentList.SelectionChanged += (s, e) => LoadSelected();
@@ -107,6 +111,19 @@ public static void Open()
             _typeBox.Items.Add("OpenCode (Zen/Go)");
             _configPathLabel.Text = "Config: " + App.Agents.ConfigPath +
                 "\nNote: API keys are stored in this file as plain text.";
+        }
+
+        private void OpenRepository()
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/levinkop/altium-ai-assistant") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Catch.Log(ex);
+                MessageBox.Show(this, "Could not open the repository: " + ex.Message, "AI Assistant", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void LoadList()

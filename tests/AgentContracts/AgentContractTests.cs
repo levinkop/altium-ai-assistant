@@ -219,6 +219,35 @@ public static class AgentContractTests
         return 14;
     }
 
+    private static int TestProjectPaths()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "AI Assistant Path Tests");
+        string project = Path.Combine(directory, "Board.PrjPcb");
+        var resolve = typeof(AltiumHelper).GetMethod("ResolveDocumentPath", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<string, string, string> path = (value, kind) => (string)resolve.Invoke(null, new object[] { value, kind, project, Path.GetTempPath() });
+        Assert(path("Sheets/Power", "SCH") == Path.Combine(directory, "Sheets", "Power.SchDoc"), "Relative schematic path escaped the project folder or extension was lost.");
+        Assert(path("", "PCB") == Path.Combine(directory, "PCB1.PcbDoc"), "Default PCB path does not use the project folder.");
+        Assert(path(Path.Combine(directory, "Lib", "Parts.SchLib"), "SCHLIB") == Path.Combine(directory, "Lib", "Parts.SchLib"), "Explicit library path changed.");
+        bool rejected = false;
+        try { path("Board.SchDoc", "PCB"); } catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+        Assert(rejected, "Mismatched document extension was accepted.");
+        rejected = false;
+        try { path(@"C:Board.PcbDoc", "PCB"); } catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+        Assert(rejected, "Drive-relative path was accepted.");
+        rejected = false;
+        try { path(@"..\Other\Power.SchDoc", "SCH"); } catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+        Assert(rejected, "Relative document path escaped the project folder.");
+        var reference = typeof(AltiumHelper).GetMethod("MakeSheetReference", BindingFlags.NonPublic | BindingFlags.Static);
+        string parent = Path.Combine(directory, "Root.SchDoc");
+        string child = Path.Combine(directory, "Sheets", "Power.SchDoc");
+        Assert((string)reference.Invoke(null, new object[] { parent, child }) == Path.Combine("Sheets", "Power.SchDoc"), "Child-sheet subfolder reference was lost.");
+        Assert((string)reference.Invoke(null, new object[] { child, parent }) == Path.Combine("..", "Root.SchDoc"), "Parent-relative sheet reference was lost.");
+        string other = @"Z:\Other\Power.SchDoc";
+        if (!string.Equals(Path.GetPathRoot(parent), Path.GetPathRoot(other), StringComparison.OrdinalIgnoreCase))
+            Assert((string)reference.Invoke(null, new object[] { parent, other }) == other, "Cross-drive sheet reference was made relative.");
+        return 9;
+    }
+
     public static int Run()
     {
         int checks = 0;
@@ -300,6 +329,7 @@ public static class AgentContractTests
         checks += TestSessions();
         checks += TestSkillDiscovery();
         checks += TestSymbolLayout();
+        checks += TestProjectPaths();
         checks += TestChatResults();
         foreach (string name in new[] { ".", "..", @"..\outside", @"folder\child", @"C:\outside", "file:stream" })
         {

@@ -74,17 +74,22 @@ namespace AI.Assistant
                 directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
 
             string name = projectName.Trim();
+            if (Path.GetFileName(name) != name || name == "." || name == ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return "Error: projectName must be a file name, not a path.";
             if (!name.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
                 name += ".PrjPcb";
 
-            string path = Path.Combine(directory, name);
+            string path;
+            try { path = Path.GetFullPath(Path.Combine(directory, name)); }
+            catch (Exception ex) { return "Error: invalid project directory: " + ex.Message; }
             if (File.Exists(path))
                 return "Error: project already exists at " + path;
 
             try
             {
                 Directory.CreateDirectory(directory);
-                File.WriteAllText(path, ProjectTemplate, Encoding.UTF8);
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, Encoding.UTF8)) writer.Write(ProjectTemplate);
             }
             catch (Exception ex)
             {
@@ -139,14 +144,18 @@ namespace AI.Assistant
 
         private static string CreateDocumentFile(string fullPath, string kind)
         {
+            IDXPProject project = GetCurrentProject();
+            string projectPath = SafeStr(() => project?.DM_ProjectFullPath());
+            if (string.IsNullOrWhiteSpace(projectPath) || !Path.IsPathRooted(projectPath) || !File.Exists(projectPath))
+            { project = null; projectPath = null; }
             if (kind == "SCH" || kind == "PCB")
             {
-                var project = GetCurrentProject();
-                if (project == null || string.IsNullOrWhiteSpace(project.DM_ProjectFullPath()))
+                if (project == null || string.IsNullOrWhiteSpace(projectPath) || !Path.IsPathRooted(projectPath) || !File.Exists(projectPath))
                     return "Error: select a saved project before creating a schematic or PCB document.";
             }
-            string resolved = ResolveCreatePath(fullPath, kind);
-            if (resolved == null) return "Error: fullPath is required.";
+            string resolved;
+            try { resolved = ResolveDocumentPath(fullPath, kind, projectPath, DefaultCreateDir()); }
+            catch (Exception ex) { return "Error: invalid document path: " + ex.Message; }
 
             if (File.Exists(resolved))
             {
@@ -156,9 +165,10 @@ namespace AI.Assistant
                 string opened = OpenDocument(resolved);
                 if (ToolResult.From(opened).IsError)
                     return "Error: file already exists at " + resolved + " and could not be opened: " + opened;
-                string addError = AddToCurrentProject(resolved, kind == "SCH" || kind == "PCB");
+                string addError = AddToProject(project, projectPath, resolved, kind == "SCH" || kind == "PCB");
                 if (addError != null) return "Error: opened " + resolved + " but could not add it to the current project: " + addError;
-                return "'" + kind + "' file already exists at " + resolved + " - opened it. Use the " +
+                return "'" + kind + "' file already exists at " + resolved + " - opened it" +
+                    (string.IsNullOrEmpty(projectPath) ? " as a standalone document. " : " and verified membership in " + projectPath + ". ") + "Use the " +
                     (kind == "SCHLIB" ? "sch_lib_*" : kind == "PCBLIB" ? "pcb_lib_*" : "edit") +
                     " tools to continue working on this document.";
             }
@@ -197,10 +207,11 @@ namespace AI.Assistant
                     return "Error: Altium did not save the '" + kind + "' document to disk: " + resolved + ". The document remains open.";
                 }
 
-                string added = AddToCurrentProject(resolved, kind == "SCH" || kind == "PCB");
+                string added = AddToProject(project, projectPath, resolved, kind == "SCH" || kind == "PCB");
                 if (added != null)
                     return "Error: document saved at " + resolved + " but could not be added to the current project: " + added;
-                return "Created '" + kind + "' document: " + resolved;
+                return "Created '" + kind + "' document: " + resolved +
+                    (string.IsNullOrEmpty(projectPath) ? " (standalone)" : " in project " + projectPath);
             }
             catch (Exception ex)
             {
@@ -252,7 +263,23 @@ namespace AI.Assistant
         /// </summary>
         private static string ResolveCreatePath(string fullPath, string kind)
         {
-            string defaultDir = DefaultCreateDir();
+            IDXPProject project = GetCurrentProject();
+            return ResolveDocumentPath(fullPath, kind, SafeStr(() => project?.DM_ProjectFullPath()), DefaultCreateDir());
+        }
+
+        private static string ResolveDocumentPath(string fullPath, string kind, string projectPath, string fallbackDir)
+        {
+            string defaultDir = !string.IsNullOrWhiteSpace(projectPath) && Path.IsPathRooted(projectPath)
+                ? Path.GetDirectoryName(Path.GetFullPath(projectPath)) : fallbackDir;
+            string extension;
+            switch (kind)
+            {
+                case "SCH": extension = ".SchDoc"; break;
+                case "PCB": extension = ".PcbDoc"; break;
+                case "SCHLIB": extension = ".SchLib"; break;
+                case "PCBLIB": extension = ".PcbLib"; break;
+                default: throw new ArgumentException("Unsupported document kind: " + kind);
+            }
             if (string.IsNullOrWhiteSpace(fullPath))
             {
                 string defaultName;
@@ -264,17 +291,30 @@ namespace AI.Assistant
                     case "PCBLIB": defaultName = "Footprints.PcbLib"; break;
                     default: defaultName = "NewDocument" + kind; break;
                 }
-                return Path.Combine(defaultDir, defaultName);
+                fullPath = defaultName;
             }
-
-            try
+            fullPath = fullPath.Trim();
+            if (Path.IsPathRooted(fullPath) && !IsFullyQualifiedDocumentPath(fullPath))
+                throw new ArgumentException("Use a fully qualified absolute path or a path relative to the project folder.");
+            string path = Path.GetFullPath(Path.IsPathRooted(fullPath) ? fullPath : Path.Combine(defaultDir, fullPath));
+            if (!Path.IsPathRooted(fullPath))
             {
-                if (Path.IsPathRooted(fullPath))
-                    return fullPath;
+                string root = Path.GetFullPath(defaultDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Relative paths must stay inside the project directory; use an explicit absolute path for another location.");
             }
-            catch (Exception ex) { LogCatch("ResolveCreatePath", ex); }
+            string actualExtension = Path.GetExtension(path);
+            if (string.IsNullOrEmpty(actualExtension)) path += extension;
+            else if (!string.Equals(actualExtension, extension, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Expected " + extension + " for " + kind + ", got " + actualExtension + ".");
+            return path;
+        }
 
-            return Path.GetFullPath(Path.Combine(defaultDir, fullPath));
+        private static bool IsFullyQualifiedDocumentPath(string path)
+        {
+            return path.StartsWith(@"\\", StringComparison.Ordinal) ||
+                (path.Length >= 3 && char.IsLetter(path[0]) && path[1] == ':' &&
+                 (path[2] == Path.DirectorySeparatorChar || path[2] == Path.AltDirectorySeparatorChar));
         }
 
         /// <summary>Directory used for new documents when no explicit path is given: the
@@ -299,17 +339,20 @@ namespace AI.Assistant
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AI Projects");
         }
 
-        private static string AddToCurrentProject(string fullPath, bool projectRequired)
+        private static string AddToProject(IDXPProject prj, string expectedProjectPath, string fullPath, bool projectRequired)
         {
             try
             {
-                IDXPProject prj = GetCurrentProject();
-                if (prj == null || string.IsNullOrWhiteSpace(prj.DM_ProjectFullPath()))
+                if (prj == null || string.IsNullOrWhiteSpace(expectedProjectPath))
                     return projectRequired ? "No saved project is selected; the document is a standalone file." : null;
+                if (!string.Equals(prj.DM_ProjectFullPath(), expectedProjectPath, StringComparison.OrdinalIgnoreCase))
+                    return "The target project changed during document creation; inspect the document and project before retrying.";
                 if (prj.Internal_DM_GetDocumentFromPath(fullPath) == null)
                     prj.DM_AddSourceDocument(fullPath);
                 if (prj.Internal_DM_GetDocumentFromPath(fullPath) == null)
                     return "Altium did not register the document.";
+                string saveError = SaveProjectFile(prj, expectedProjectPath);
+                if (saveError != null) return "Document is registered in the open project but project membership may not be saved: " + saveError;
                 return null;
             }
             catch (Exception ex)
@@ -317,6 +360,24 @@ namespace AI.Assistant
                 LogCatch("AddToCurrentProject", ex);
                 return ex.Message;
             }
+        }
+
+        private static string SaveProjectFile(IDXPProject project, string projectPath)
+        {
+            try
+            {
+                RT_ClientServerInterface.IServerDocument server = null;
+                try { server = DXP.GlobalVars.Client.GetDocumentByPath(projectPath); }
+                catch (Exception ex) { LogCatch("SaveProjectFile.GetDocument", ex); }
+                if (server == null && project is EDP.IProject edp)
+                    server = edp.Internal_DM_ServerDocument() as RT_ClientServerInterface.IServerDocument;
+                if (server == null) return "Cannot access the project document to save " + projectPath + ".";
+                server.SetModified(true);
+                if (!server.DoSafeFileSave(GetDocumentKindByPath(projectPath)) || !File.Exists(projectPath))
+                    return "Altium could not save " + projectPath + ".";
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
         }
 
         /// <summary>
@@ -337,21 +398,20 @@ namespace AI.Assistant
                 if (serverDoc == null)
                     return "Error: could not access the focused document.";
 
-                if (!string.IsNullOrWhiteSpace(fullPath))
-                {
-                    string dir = Path.GetDirectoryName(fullPath);
-                    if (!string.IsNullOrEmpty(dir))
-                        Directory.CreateDirectory(dir);
-                }
-
                 string target = string.IsNullOrWhiteSpace(fullPath) ? serverDoc.GetFileName() : fullPath;
                 if (string.IsNullOrWhiteSpace(target))
                     return "Error: the document has no file path; provide fullPath.";
+                target = Path.GetFullPath(Path.IsPathRooted(target) ? target : Path.Combine(DefaultCreateDir(), target));
+                string targetDirectory = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(targetDirectory)) Directory.CreateDirectory(targetDirectory);
+                if (!string.IsNullOrWhiteSpace(fullPath) &&
+                    !string.Equals(serverDoc.GetFileName(), target, StringComparison.OrdinalIgnoreCase) && File.Exists(target))
+                    return "Error: target already exists; refusing to overwrite: " + target;
                 if (!File.Exists(target))
                     serverDoc.SetModified(true);
                 bool saved = !string.IsNullOrWhiteSpace(fullPath) &&
-                    !string.Equals(serverDoc.GetFileName(), fullPath, StringComparison.OrdinalIgnoreCase)
-                    ? serverDoc.DoSafeChangeFileNameAndSave(fullPath, kind)
+                    !string.Equals(serverDoc.GetFileName(), target, StringComparison.OrdinalIgnoreCase)
+                    ? serverDoc.DoSafeChangeFileNameAndSave(target, kind)
                     : serverDoc.DoSafeFileSave(kind);
                 if (!File.Exists(target) && string.Equals(kind, "PCB", StringComparison.OrdinalIgnoreCase))
                     saved = TrySaveNewPcbFile(serverDoc, target);
