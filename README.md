@@ -1,7 +1,10 @@
 ﻿# AI Assistant for Altium Designer
 
-[![CI](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml)
+ [![CI](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+
+<img width="1514" height="837" alt="изображение" src="https://github.com/user-attachments/assets/9abe52d9-3c62-4f31-8ccd-06026be18bd9" />
 
 AI Assistant adds a chat panel and a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server to Altium Designer. Ask an AI agent to inspect and modify a design from the panel, or connect an MCP client to the same set of tools.
 
