@@ -49,6 +49,12 @@ namespace AI.Assistant
                 if (hwnd == IntPtr.Zero)
                     return "Error: no Altium main window found to capture.";
 
+                if (IsIconic(hwnd))
+                {
+                    ShowWindow(hwnd, 9); // SW_RESTORE: minimized windows have unusable bounds.
+                    System.Threading.Thread.Sleep(150);
+                }
+
                 if (!GetWindowRect(hwnd, out NativeRect r))
                     return "Error: failed to read the Altium window bounds.";
                 int w = r.Right - r.Left, h = r.Bottom - r.Top;
@@ -165,16 +171,50 @@ namespace AI.Assistant
             try
             {
                 IntPtr h = System.Diagnostics.Process.GetCurrentProcess().MainWindowHandle;
-                if (h != IntPtr.Zero) return h;
+                // Altium may expose a small/zero-sized helper as Process.MainWindowHandle.
+                IntPtr largest = IntPtr.Zero;
+                long largestArea = 0;
+                uint processId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+                EnumWindows((window, ignored) =>
+                {
+                    GetWindowThreadProcessId(window, out uint owner);
+                    if (owner == processId && IsWindowVisible(window) && GetWindowRect(window, out NativeRect bounds))
+                    {
+                        long area = (long)(bounds.Right - bounds.Left) * (bounds.Bottom - bounds.Top);
+                        if (bounds.Right > bounds.Left && bounds.Bottom > bounds.Top && area > largestArea)
+                        { largestArea = area; largest = window; }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (largest != IntPtr.Zero) return largest;
+                if (HasCaptureBounds(h)) return h;
             }
             catch (Exception ex) { Catch.Log(ex); }
             try
             {
                 var form = Commands.Panel?.PanelForm?.FindForm();
-                if (form != null && form.Handle != IntPtr.Zero) return form.Handle;
+                if (form != null && HasCaptureBounds(form.Handle)) return form.Handle;
             }
             catch (Exception ex) { Catch.Log(ex); }
             return IntPtr.Zero;
         }
+
+        private static bool HasCaptureBounds(IntPtr handle)
+        {
+            return handle != IntPtr.Zero && GetWindowRect(handle, out NativeRect rect) &&
+                rect.Right > rect.Left && rect.Bottom > rect.Top;
+        }
+
+        private delegate bool EnumWindowsCallback(IntPtr window, IntPtr parameter);
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr window, int command);
     }
 }

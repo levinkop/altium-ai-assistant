@@ -20,7 +20,8 @@ tools: sch_lib_get_symbol, pcb_lib_list_footprints, sch_set_footprint, sch_get_c
    units, rotation, standoff, pin-1 orientation and board-side mirroring in Altium's 3D
    view. The current model helper has no explicit transform parameters; do not claim
    that embedding a file has aligned it or performed a collision check.
-6. Save libraries, place a test instance in the authorized design and follow
+6. Save libraries. Only if placement/transfer testing is requested, place a test instance
+   in the authorized design and follow
    schematic-pcb-sync to validate the symbol/model/pad/net chain when transfer is needed.
 
 ## Limits

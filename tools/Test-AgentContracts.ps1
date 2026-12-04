@@ -27,7 +27,20 @@ $deployedSkills = @($scan.Invoke($null, [object[]]@([string](Join-Path $outputPa
 foreach ($id in $skillIds) {
     $deployed = @($deployedSkills | Where-Object { $_.Id -eq $id })
     if ($deployed.Count -ne 1) { $problems.Add("Packaged skill missing or duplicated: $id") }
+    elseif ($deployed[0].Body -cne [IO.File]::ReadAllText(($skillFiles | Where-Object BaseName -eq $id).FullName)) {
+        $problems.Add("Packaged skill differs from source: $id")
+    }
 }
+$dependencies = @{}
+foreach ($file in $skillFiles) {
+    $match = [regex]::Match([IO.File]::ReadAllText($file.FullName), '(?m)^requires:\s*([^\r\n]+)')
+    $dependencies[$file.BaseName] = @($match.Groups[1].Value -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+function Test-SkillDependencyPath([string]$id, [string[]]$trail) {
+    if ($id -in $trail) { throw "Skill dependency cycle: $(($trail + $id) -join ' -> ')" }
+    foreach ($dependency in $dependencies[$id]) { Test-SkillDependencyPath $dependency ($trail + $id) }
+}
+foreach ($id in $skillIds) { Test-SkillDependencyPath $id @() }
 $references = 0
 foreach ($file in $skillFiles) {
     $body = [IO.File]::ReadAllText($file.FullName)
@@ -63,9 +76,24 @@ foreach ($file in $skillFiles) {
     }
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
+# Validate every transitive workflow against the actual deployment reader and result budget.
+$readBundle = [AI.Assistant.AgentSkills].GetMethod('ReadSkillBundle', [Reflection.BindingFlags]'Static,NonPublic')
+$deployedCatalog = $scan.Invoke($null, [object[]]@([string](Join-Path $outputPath 'Skills')))
+foreach ($id in $skillIds) {
+    $bundle = [string]$readBundle.Invoke($null, [object[]]@($deployedCatalog, [string]$id))
+    if ($bundle.StartsWith('Error:') -or $bundle.Length -gt 60000) { throw "Invalid deployed bundle ${id}: $bundle" }
+}
+foreach ($prompt in @(@('system_prompt.md','system_prompt.md'), @('AltiumContext.md','AltiumContext.md'), @('concise_answers.md','concise_answers.md'))) {
+    $source = [IO.File]::ReadAllText((Join-Path $repoRoot "assets\prompts\$($prompt[0])"))
+    $deployed = [IO.File]::ReadAllText((Join-Path $outputPath $prompt[1]))
+    if ($source -cne $deployed) { throw "Packaged prompt differs: $($prompt[0])" }
+}
+Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\ProviderStreamTests.cs') -ReferencedAssemblies @(
+    $pluginAssembly, 'System.Core.dll', 'System.Net.Http.dll')
+$streamChecks = [ProviderStreamTests]::Run()
 Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AgentContractTests.cs') -ReferencedAssemblies @(
     $sdkAssembly, $pluginAssembly, 'System.Core.dll')
-$checks = [AgentContractTests]::Run()
+$checks = [AgentContractTests]::Run() + $streamChecks
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 Add-Type -Path (Join-Path $repoRoot 'tests\AgentContracts\AttachmentContractTests.cs') -ReferencedAssemblies @(
     $pluginAssembly, (Join-Path $outputPath 'Newtonsoft.Json.dll'), 'System.Core.dll',

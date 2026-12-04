@@ -1,7 +1,7 @@
 # PDF graphics, tables and schematic connectivity extraction
 
 description: Analyze original PDF pages for text, wires, junctions, component symbols, tables, pinouts, dimensions and drawings. Use for extracting a whole schematic or structured document content beyond plain PDF text.
-tools: pdf_read, pdf_render_page, datasheet_pin_table, datasheet_pin_parse
+tools: pdf_read, pdf_find_text, pdf_render_page, datasheet_pin_table, datasheet_pin_parse
 
 ## Source and coverage
 1. Establish the exact PDF/revision, page range and requested deliverable: a document

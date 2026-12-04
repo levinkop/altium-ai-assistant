@@ -296,6 +296,8 @@ namespace AI.Assistant
                     int fp = 0;
                     if (lib != null) { try { fp = lib.ComponentCount(); } catch (Exception ex) { Catch.Log(ex); } }
                     content = fp + " footprint(s)";
+                    if (lib != null)
+                        content += "\nCurrent footprint: " + (IPCB_LibraryHelper.GetState_CurrentComponent(lib)?.GetState_Pattern() ?? "(none)");
                 }
                 return "Open library: " + name + " (kind " + kind + ")\n" +
                     "FullPath: " + (saved ? full : "(free document, not saved to disk)") + "\n" +
@@ -315,6 +317,7 @@ namespace AI.Assistant
             try
             {
                 it = ISch_LibHelper.SchLibIterator_Create(lib);
+                it?.AddFilter_ObjectSet(new SDKInterfaces::SCH.TObjectSet(SCH.TObjectId.eSchComponent));
                 ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
                 while (obj != null)
                 {
@@ -345,6 +348,7 @@ namespace AI.Assistant
             try
             {
                 it = ISch_LibHelper.SchLibIterator_Create(lib);
+                it?.AddFilter_ObjectSet(new SDKInterfaces::SCH.TObjectSet(SCH.TObjectId.eSchComponent));
                 ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
                 while (obj != null)
                 {
@@ -706,6 +710,7 @@ namespace AI.Assistant
             try
             {
                 it = ISch_LibHelper.SchLibIterator_Create(lib);
+                it?.AddFilter_ObjectSet(new SDKInterfaces::SCH.TObjectSet(SCH.TObjectId.eSchComponent));
                 ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
                 while (obj != null)
                 {
@@ -842,6 +847,127 @@ namespace AI.Assistant
 
         // ------------------------------------------------------------------ PcbLib
 
+        /// <summary>Opens a named footprint in the PcbLib editor and verifies its selection and pad count.</summary>
+        public static Dictionary<string, object> PcbLibOpenFootprint(string footprintName, string libraryPath = null)
+        {
+            if (string.IsNullOrWhiteSpace(footprintName))
+                return new Dictionary<string, object> { ["error"] = "footprintName is required." };
+            var lib = GetOpenPcbLibrary(libraryPath, out string error);
+            if (lib == null) return new Dictionary<string, object> { ["error"] = error ?? "No PCB library is open." };
+            try { return OpenFootprintInLibrary(lib, footprintName); }
+            catch (Exception ex) { return new Dictionary<string, object> { ["error"] = ex.Message }; }
+        }
+
+        private static Dictionary<string, object> OpenFootprintInLibrary(IPCB_Library lib, string footprintName)
+        {
+            SelectLibraryFootprint(lib, footprintName);
+            lib.RefreshView();
+            if (lib.Internal_GetState_Board() is IPCB_Board board) board.Update_PCBGraphicalView(false, true);
+            string fitError = FitLibraryObjects(lib.Internal_GetState_Board() as IPCB_Board);
+            return new Dictionary<string, object>
+            {
+                ["Name"] = footprintName,
+                ["Selected"] = true,
+                ["PadCount"] = CountLibraryFootprintPads(lib),
+                ["View"] = fitError ?? "Fit All Objects"
+            };
+        }
+
+        private static string FitLibraryObjects(IPCB_Board board = null)
+        {
+            try
+            {
+                RunOnView("PCB:Zoom", "Action=All");
+                if (board != null)
+                {
+                    var iterator = CreateBoardIterator(board);
+                    if (iterator == null) throw new InvalidOperationException("Could not inspect object extents for Fit All Objects.");
+                    long minX = long.MaxValue, minY = long.MaxValue, maxX = long.MinValue, maxY = long.MinValue;
+                    try
+                    {
+                        iterator.SetState_FilterAll();
+                        for (object item = iterator.FirstPCBObject(); item != null; item = iterator.NextPCBObject())
+                        {
+                            var bounds = (item as IPCB_Primitive)?.Internal_BoundingRectangle();
+                            if (bounds == null) continue;
+                            minX = Math.Min(minX, bounds.GetX1()); minY = Math.Min(minY, bounds.GetY1());
+                            maxX = Math.Max(maxX, bounds.GetX2()); maxY = Math.Max(maxY, bounds.GetY2());
+                        }
+                    }
+                    finally { DestroyBoardIterator(board, iterator); }
+                    if (maxX > minX && maxY > minY)
+                    {
+                        long margin = Math.Max(maxX - minX, maxY - minY) / 4;
+                        board.GraphicalView_ZoomOnRect(checked((int)(minX - margin)), checked((int)(minY - margin)),
+                            checked((int)(maxX + margin)), checked((int)(maxY + margin)));
+                        board.GraphicalView_ZoomRedraw();
+                    }
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                LogCatch("FitLibraryObjects", ex);
+                return "Warning: Fit All Objects failed: " + ex.Message;
+            }
+        }
+
+        /// <summary>Reads actual pad geometry and editor origin of a named footprint.</summary>
+        public static Dictionary<string, object> PcbLibGetFootprint(string footprintName, string libraryPath = null)
+        {
+            var lib = GetOpenPcbLibrary(libraryPath, out string error);
+            if (lib == null) return new Dictionary<string, object> { ["error"] = error };
+            try
+            {
+                SelectLibraryFootprint(lib, footprintName);
+                var board = (IPCB_Board)lib.Internal_GetState_Board();
+                var rows = new List<Dictionary<string, object>>();
+                foreach (var pad in LibraryBoardPads(board))
+                    rows.Add(new Dictionary<string, object>
+                    {
+                        ["name"] = pad.GetState_Name(), ["x_mm"] = CoordToMMs(pad.GetState_XLocation() - board.GetState_XOrigin()),
+                        ["y_mm"] = CoordToMMs(pad.GetState_YLocation() - board.GetState_YOrigin()), ["size_x_mm"] = CoordToMMs(pad.GetState_TopXSize()),
+                        ["size_y_mm"] = CoordToMMs(pad.GetState_TopYSize()), ["bounds"] = BBoxMm(pad)
+                    });
+                return new Dictionary<string, object> { ["Name"] = footprintName, ["Pads"] = rows,
+                    ["OriginX_mm"] = CoordToMMs(board.GetState_XOrigin()), ["OriginY_mm"] = CoordToMMs(board.GetState_YOrigin()) };
+            }
+            catch (Exception ex) { return new Dictionary<string, object> { ["error"] = ex.Message }; }
+        }
+
+        /// <summary>
+        /// Creates or opens a PcbLib, builds a named standard footprint, saves it and
+        /// verifies its pad count. packageJson: {"package":"QFP-48","params":{"pitch":0.5,"span":9}}.
+        /// </summary>
+        public static string PcbLibCreateFootprint(string fullPath, string footprintName, string packageJson)
+        {
+            if (string.IsNullOrWhiteSpace(footprintName)) return "Error: footprintName is required.";
+            List<PadSpec> pads;
+            try
+            {
+                var options = Newtonsoft.Json.Linq.JObject.Parse(packageJson ?? "{}");
+                string package = (string)options["package"];
+                var parameters = options["params"]?.ToObject<Dictionary<string, double>>();
+                pads = FootprintGenerator.Generate(package, parameters, out string error);
+                if (pads == null) return "Error: " + error;
+            }
+            catch (Exception ex) { return "Error: invalid packageJson: " + ex.Message; }
+            string path;
+            try { path = ResolveCreatePath(fullPath, "PCBLIB"); }
+            catch (Exception ex) { return "Error: invalid library path: " + ex.Message; }
+            string created = CreatePcbLibrary(path);
+            if (ToolResult.From(created).IsError) return created;
+            string built = PcbLibBuildFootprint(path, footprintName, pads, true);
+            if (ToolResult.From(built).IsError) return built;
+            var entries = PcbLibListFootprints(path);
+            foreach (var entry in entries)
+                if (entry.ContainsKey("error")) return "Error: footprint was created but verification failed: " + entry["error"];
+            var target = entries.Find(e => e.TryGetValue("Name", out object name) && string.Equals(name as string, footprintName, StringComparison.Ordinal));
+            if (target == null || Convert.ToInt32(target["PadCount"]) != pads.Count)
+                return "Error: footprint was created but its saved pad count could not be verified: " + path;
+            return built + " Verified footprint '" + footprintName + "': " + pads.Count + " pads. Library: " + path;
+        }
+
         private static IPCB_Library GetOpenPcbLibrary(string libraryPath, out string error)
         {
             error = null;
@@ -868,12 +994,6 @@ namespace AI.Assistant
                 return null;
             }
 
-            try
-            {
-                if (((IPCB_ServerInterface)srv).Internal_LoadPCBLibraryFromFile(libraryPath) is IPCB_Library lib) return lib;
-            }
-            catch (Exception ex) { LogCatch("GetOpenPcbLibrary.Load", ex); }
-
             string r = OpenDocument(libraryPath);
             if (ToolResult.From(r).IsError) { error = r; return null; }
             try
@@ -897,33 +1017,74 @@ namespace AI.Assistant
                 result.Add(new Dictionary<string, object> { ["error"] = err });
                 return result;
             }
+            return ReadLibraryFootprints(lib);
+        }
+
+        private static List<Dictionary<string, object>> ReadLibraryFootprints(IPCB_Library lib)
+        {
+            var result = new List<Dictionary<string, object>>();
             try
             {
-                int n = lib.ComponentCount();
-                for (int i = 0; i < n; i++)
+                string original = IPCB_LibraryHelper.GetState_CurrentComponent(lib)?.GetState_Pattern();
+                try
                 {
-                    var comp = IPCB_LibraryHelper.GetComponent(lib, i);
-                    if (comp == null) continue;
-                    result.Add(new Dictionary<string, object>
+                    int n = lib.ComponentCount();
+                    for (int i = 0; i < n; i++)
                     {
-                        ["Name"] = SafeStr(() => comp.GetState_Pattern()),
-                        ["PadCount"] = CountComponentPads(comp),
-                        ["Height_mm"] = Math.Round(CoordToMMs(SafeInt(() => comp.GetState_Height())), 3)
-                    });
+                        var comp = IPCB_LibraryHelper.GetComponent(lib, i);
+                        if (comp == null) continue;
+                        string name = comp.GetState_Pattern();
+                        SelectLibraryFootprint(lib, name);
+                        int height = comp.GetState_Height();
+                        result.Add(new Dictionary<string, object>
+                        {
+                            ["Name"] = name,
+                            ["PadCount"] = CountLibraryFootprintPads(lib),
+                            ["Height_mm"] = height == 0 ? 0.0 : Math.Round(CoordToMMs(height), 3)
+                        });
+                    }
+                }
+                finally
+                {
+                    if (!string.IsNullOrEmpty(original)) SelectLibraryFootprint(lib, original);
                 }
             }
-            catch (Exception ex) { LogCatch("PcbLibListFootprints", ex); }
+            catch (Exception ex)
+            {
+                LogCatch("PcbLibListFootprints", ex);
+                result.Add(new Dictionary<string, object> { ["error"] = "Could not inspect library footprints: " + ex.Message });
+            }
             return result;
         }
 
-        /// <summary>Counts the pads owned by one footprint component inside a .PcbLib.</summary>
-        private static int CountComponentPads(IPCB_LibComponent comp)
+        private static void SelectLibraryFootprint(IPCB_Library lib, string name)
         {
+            if (!lib.SetBoardToComponentByName(name))
+                throw new InvalidOperationException("Could not display footprint '" + name + "'.");
+            string current = IPCB_LibraryHelper.GetState_CurrentComponent(lib)?.GetState_Pattern();
+            if (!string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Footprint selection failed: requested '" + name + "', current '" + (current ?? "(none)") + "'.");
+        }
+
+        private static int CountLibraryFootprintPads(IPCB_Library lib)
+        {
+            if (!(lib.Internal_GetState_Board() is IPCB_Board board))
+                throw new InvalidOperationException("Library board is unavailable.");
+            return LibraryBoardPads(board).Count;
+        }
+
+        private static List<IPCB_Pad> LibraryBoardPads(IPCB_Board board)
+        {
+            var pads = new List<IPCB_Pad>();
+            var iterator = CreateBoardIterator(board, PCB.TObjectId.ePadObject)
+                ?? throw new InvalidOperationException("Could not inspect library footprint pads.");
             try
             {
-                return ComponentPads(comp).Count;
+                for (object item = iterator.FirstPCBObject(); item != null; item = iterator.NextPCBObject())
+                    if (item is IPCB_Pad pad) pads.Add(pad);
             }
-            catch { return 0; }
+            finally { DestroyBoardIterator(board, iterator); }
+            return pads;
         }
 
         /// <summary>
@@ -934,28 +1095,54 @@ namespace AI.Assistant
         public static string PcbLibAddPads([Optional] string libraryPath, string footprintName, string pads, bool autoGraphics = true)
         {
             if (string.IsNullOrWhiteSpace(footprintName)) return "Error: footprintName is required.";
-            List<object> padList;
-            try { padList = Newtonsoft.Json.JsonConvert.DeserializeObject<List<object>>(pads ?? "[]"); }
-            catch (Exception ex) { return "Error: pads JSON parse failed: " + ex.Message; }
-            if (padList == null || padList.Count == 0) return "Error: pads array is empty.";
-
-            var specs = new List<PadSpec>();
-            foreach (object o in padList)
-            {
-                var pd = o as Dictionary<string, object> ?? Newtonsoft.Json.Linq.JObject.FromObject(o).ToObject<Dictionary<string, object>>();
-                specs.Add(new PadSpec
-                {
-                    Name = DesignJson.Str(pd, "name", (specs.Count + 1).ToString()),
-                    X = DesignJson.Num(pd, "x"),
-                    Y = DesignJson.Num(pd, "y"),
-                    SizeX = DesignJson.Num(pd, "size_x", 1.0),
-                    SizeY = DesignJson.Num(pd, "size_y", 1.0),
-                    Hole = DesignJson.Num(pd, "hole", 0),
-                    Shape = DesignJson.Str(pd, "shape", "rect"),
-                    Layer = DesignJson.Str(pd, "layer", "top")
-                });
-            }
+            List<PadSpec> specs;
+            try { specs = ParseLibraryPads(pads); }
+            catch (Exception ex) { return "Error: pads JSON invalid: " + ex.Message; }
             return PcbLibBuildFootprint(libraryPath, footprintName, specs, autoGraphics);
+        }
+
+        private static List<PadSpec> ParseLibraryPads(string json)
+        {
+            var value = Newtonsoft.Json.Linq.JToken.Parse(json ?? "[]");
+            var rows = value as Newtonsoft.Json.Linq.JArray;
+            bool compact = false;
+            if (rows == null)
+            {
+                rows = value["rows"] as Newtonsoft.Json.Linq.JArray;
+                compact = true;
+            }
+            if (rows == null || rows.Count == 0) throw new ArgumentException("Supply a pad array or an object with nonempty rows.");
+            var specs = new List<PadSpec>();
+            foreach (var row in rows)
+            {
+                var pd = row.ToObject<Dictionary<string, object>>();
+                double countValue = compact ? DesignJson.Num(pd, "count", 0) : 1;
+                if (double.IsNaN(countValue) || countValue < 1 || countValue > 4096 || countValue != Math.Truncate(countValue))
+                    throw new ArgumentException("Row count must be an integer from 1 to 4096.");
+                int count = (int)countValue;
+                double first = DesignJson.Num(pd, "first", specs.Count + 1);
+                double step = DesignJson.Num(pd, "step", 1);
+                if (compact && (first != Math.Truncate(first) || step != Math.Truncate(step) || first < 1 || step == 0))
+                    throw new ArgumentException("first and step must be integer pad numbering values; first must be positive and step nonzero.");
+                if (specs.Count + count > 4096) throw new ArgumentException("A footprint may contain at most 4096 pads per call.");
+                for (int i = 0; i < count; i++)
+                {
+                    var spec = new PadSpec
+                    {
+                        Name = compact ? (first + i * step).ToString(System.Globalization.CultureInfo.InvariantCulture) : DesignJson.Str(pd, "name", (specs.Count + 1).ToString()),
+                        X = DesignJson.Num(pd, "x") + (compact ? i * DesignJson.Num(pd, "dx") : 0),
+                        Y = DesignJson.Num(pd, "y") + (compact ? i * DesignJson.Num(pd, "dy") : 0),
+                        SizeX = DesignJson.Num(pd, "size_x", 1), SizeY = DesignJson.Num(pd, "size_y", 1),
+                        Hole = DesignJson.Num(pd, "hole", 0), Shape = DesignJson.Str(pd, "shape", "rect"),
+                        Layer = DesignJson.Str(pd, "layer", "top")
+                    };
+                    foreach (double number in new[] { spec.X, spec.Y, spec.SizeX, spec.SizeY, spec.Hole })
+                        if (double.IsNaN(number) || double.IsInfinity(number)) throw new ArgumentException("Pad geometry must be finite.");
+                    if (spec.SizeX <= 0 || spec.SizeY <= 0 || spec.Hole < 0) throw new ArgumentException("Pad sizes must be positive and hole nonnegative.");
+                    specs.Add(spec);
+                }
+            }
+            return specs;
         }
 
         /// <summary>
@@ -1010,11 +1197,16 @@ namespace AI.Assistant
             try
             {
                 var existing = IPCB_LibraryHelper.GetComponentByName(lib, footprintName);
-                if (existing != null) return "Error: footprint '" + footprintName + "' already exists in the library.";
+                if (existing != null)
+                {
+                    OpenFootprintInLibrary(lib, footprintName);
+                    if (!IsEmptyLibraryFootprint(lib, existing))
+                        return "Error: footprint '" + footprintName + "' already contains geometry and is now selected. Inspect it before deciding whether to repair it; no geometry was overwritten.";
+                }
 
-                var comp = CreateFootprintComponent(lib, footprintName);
+                var comp = existing ?? CreateFootprintComponent(lib, footprintName);
                 if (comp == null) return "Error: could not create the footprint component.";
-                IPCB_LibraryHelper.SetState_CurrentComponent(lib, comp);
+                SelectLibraryFootprint(lib, footprintName);
 
                 if (!(lib.Internal_GetState_Board() is IPCB_Board board)) return "Error: library board is unavailable.";
 
@@ -1033,12 +1225,7 @@ namespace AI.Assistant
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 try
                 {
-                    foreach (PadSpec spec in specs)
-                        AddLibraryPad(comp, spec);
-                    int actualCount = CountComponentPads(comp);
-                    if (actualCount != specs.Count)
-                        throw new InvalidOperationException("Footprint contains " + actualCount + " of " + specs.Count + " expected pads; inspect the library before retrying.");
-                    if (autoGraphics) AddGeneratedFootprintGraphics(lib, board, comp);
+                    PopulateFootprintBoard(lib, board, specs, autoGraphics);
                 }
                 finally
                 {
@@ -1046,12 +1233,21 @@ namespace AI.Assistant
                     try { ((IPCB_ServerInterface)srv)?.PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
                 }
 
+                // The selected library footprint owns the editor board. Switching or
+                // transferring a detached component here can discard the new geometry.
+                int displayedCount = CountLibraryFootprintPads(lib);
+                if (displayedCount != specs.Count)
+                    return "Error: footprint '" + footprintName + "' displays " + displayedCount + " of "
+                        + specs.Count + " expected pads; the library was not saved.";
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 try { board.Update_PCBGraphicalView(false, true); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SaveDocument(null);
                 if (ToolResult.From(save).IsError) return "Error: footprint was created but could not be saved: " + save;
+                var saved = OpenFootprintInLibrary(lib, footprintName);
+                if (Convert.ToInt32(saved["PadCount"]) != specs.Count)
+                    return "Error: footprint '" + footprintName + "' lost pads after saving/selecting; inspect the library before retrying.";
                 return "Added footprint '" + footprintName + "' (" + specs.Count + " pads) to "
-                    + libLabel + ". " + save;
+                    + libLabel + ". " + save + ". Current footprint: " + footprintName;
             }
             catch (Exception ex)
             {
@@ -1066,6 +1262,8 @@ namespace AI.Assistant
         /// </summary>
         private static IPCB_LibComponent CreateFootprintComponent(IPCB_Library lib, string footprintName)
         {
+            var placeholder = ReuseEmptyDefaultFootprint(lib, footprintName);
+            if (placeholder != null) return placeholder;
             IPCB_LibComponent comp = null;
             try { comp = IPCB_LibraryHelper.CreateNewComponent(lib); } catch (Exception ex) { LogCatch("CreateFootprintComponent.Create", ex); }
             if (comp == null)
@@ -1095,7 +1293,74 @@ namespace AI.Assistant
             return comp;
         }
 
-        private static void AddLibraryPad(IPCB_LibComponent comp, PadSpec spec)
+        private static IPCB_LibComponent ReuseEmptyDefaultFootprint(IPCB_Library lib, string footprintName)
+        {
+            if (lib.ComponentCount() != 1) return null;
+            var comp = IPCB_LibraryHelper.GetComponent(lib, 0);
+            if (comp == null || !string.Equals(comp.GetState_Pattern(), "PCBComponent_1", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            SelectLibraryFootprint(lib, comp.GetState_Pattern());
+            if (!(lib.Internal_GetState_Board() is IPCB_Board board))
+                throw new InvalidOperationException("Library board is unavailable.");
+            // Check every primitive, including graphics; zero pads alone does not mean empty.
+            var iterator = CreateBoardIterator(board)
+                ?? throw new InvalidOperationException("Could not inspect the default footprint.");
+            try
+            {
+                iterator.SetState_FilterAll();
+                if (iterator.FirstPCBObject() != null) return null;
+            }
+            finally { DestroyBoardIterator(board, iterator); }
+
+            comp.SetState_Pattern(footprintName);
+            comp.SetState_Description(footprintName);
+            return comp;
+        }
+
+        private static bool IsEmptyLibraryFootprint(IPCB_Library lib, IPCB_LibComponent comp)
+        {
+            SelectLibraryFootprint(lib, comp.GetState_Pattern());
+            if (!(lib.Internal_GetState_Board() is IPCB_Board board))
+                throw new InvalidOperationException("Library board is unavailable; the existing footprint was not changed.");
+            var boardIterator = CreateBoardIterator(board)
+                ?? throw new InvalidOperationException("Could not inspect existing footprint geometry; no changes made.");
+            try
+            {
+                boardIterator.SetState_FilterAll();
+                if (boardIterator.FirstPCBObject() != null) return false;
+            }
+            finally { DestroyBoardIterator(board, boardIterator); }
+
+            object componentIterator = null;
+            try
+            {
+                componentIterator = comp.Internal_GroupIterator_Create()
+                    ?? throw new InvalidOperationException("Could not inspect stored footprint geometry; no changes made.");
+                var iterator = (IPCB_GroupIterator)componentIterator;
+                iterator.SetState_FilterAll();
+                return iterator.Internal_FirstPCBObject() == null;
+            }
+            finally
+            {
+                if (componentIterator != null) comp.GroupIterator_Destroy(ref componentIterator);
+            }
+        }
+
+        private static void PopulateFootprintBoard(IPCB_Library lib, IPCB_Board board, List<PadSpec> specs,
+            bool autoGraphics, Func<PadSpec, IPCB_Pad> createPad = null)
+        {
+            if (createPad == null) createPad = CreateLibraryPad;
+            foreach (PadSpec spec in specs)
+                board.AddPCBObject(createPad(spec));
+            int actualCount = CountLibraryFootprintPads(lib);
+            if (actualCount != specs.Count)
+                throw new InvalidOperationException("Footprint displays " + actualCount + " of " + specs.Count
+                    + " expected pads after adding them to the editor board; the library was not saved.");
+            if (autoGraphics) AddGeneratedFootprintGraphics(board, LibraryBoardPads(board));
+        }
+
+        private static IPCB_Pad CreateLibraryPad(PadSpec spec)
         {
             var pad = (IPCB_Pad)PcbCreate(PCB.TObjectId.ePadObject);
             pad.SetState_Name(spec.Name ?? "");
@@ -1126,7 +1391,7 @@ namespace AI.Assistant
                 pad.SetState_HoleSize(0);
                 pad.SetState_Layer((int)TV6_Layer.eV6_TopLayer);
             }
-            comp.AddPCBObject(pad);
+            return pad;
         }
 
         /// <summary>Library inventory: detects library type and lists content counts.</summary>

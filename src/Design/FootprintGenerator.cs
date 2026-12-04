@@ -139,8 +139,15 @@ namespace AI.Assistant
         private static int? ParseCount(string pkg)
         {
             int dash = pkg.IndexOf('-');
-            if (dash < 0) return null;
-            return int.TryParse(pkg.Substring(dash + 1), out int v) ? (int?)v : null;
+            int start = dash + 1;
+            if (dash < 0)
+            {
+                if (pkg.StartsWith("SOT23", StringComparison.Ordinal)) return null;
+                start = pkg.Length;
+                while (start > 0 && char.IsDigit(pkg[start - 1])) start--;
+                if (start == pkg.Length) return null;
+            }
+            return int.TryParse(pkg.Substring(start), out int v) ? (int?)v : null;
         }
 
         private static double Get(Dictionary<string, double> p, string key, double def)

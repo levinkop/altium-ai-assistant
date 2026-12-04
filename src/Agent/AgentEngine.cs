@@ -16,17 +16,17 @@ namespace AI.Assistant
         private const string ConciseAnswersFileName = "concise_answers.md";
         private const long SummaryThresholdBytes = 48000;
 
-        private static string BuildSystemPrompt()
+        private static string BuildSystemPrompt(List<MCPTool> taskTools = null)
         {
             var names = new List<string>();
-            foreach (var t in GetAgentTools())
+            foreach (var t in taskTools ?? GetAgentTools())
                 names.Add(t.Name);
             string toolList = string.Join(", ", names);
 
             string prompt = AgentSystemPrompt.Load();
             if (prompt == null)
             {
-                prompt = DefaultPrompt();
+                prompt = DefaultPrompt().Replace(AgentSystemPrompt.ToolListToken, toolList);
             }
             else if (prompt.Contains(AgentSystemPrompt.ToolListToken))
             {
@@ -48,10 +48,11 @@ namespace AI.Assistant
 
             string skills = AgentSkills.PromptSummary();
             if (skills != null)
-                prompt += "\n\n== Agent skills (call skill_read(id) to load a workflow) ==\n" + skills;
+                prompt += "\n\n== Agent skills ==\nUse this catalog directly; skill_list is unnecessary unless an id is missing. " +
+                    "skill_read(name) accepts comma-separated ids and automatically includes all required workflows.\n" + skills;
 
             prompt += "\n\n== Memory ==\nProject memory (memory_read/memory_append, scope=project) persists design decisions " +
-                "and user preferences across sessions. Read it before non-trivial design work; append important decisions.";
+                "and user preferences across sessions. Read it for saved-project work; skip project memory for Free Documents or standalone libraries.";
             return prompt;
         }
 
@@ -86,6 +87,7 @@ namespace AI.Assistant
                 if (messages[i].Role != "tool") continue;
                 toolCount++;
                 string c = messages[i].Content;
+                if (c != null && c.StartsWith("Loaded skills: ", StringComparison.Ordinal)) continue;
                 bool isPinData = !string.IsNullOrEmpty(c) &&
                     (c.IndexOf("\"designator\"", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      c.IndexOf("pin", StringComparison.OrdinalIgnoreCase) >= 0 && c.Length > 2000);
@@ -135,10 +137,10 @@ namespace AI.Assistant
                     sb.Append(m.Role).Append(": ");
                     if (m.Role == "tool") sb.Append(m.Content ?? "");
                     else if (!string.IsNullOrEmpty(m.Content)) sb.Append(m.Content);
-                    else if (m.ToolCalls != null)
+                    if (m.ToolCalls != null)
                     {
                         foreach (var tc in m.ToolCalls)
-                            sb.Append("[call ").Append(tc.FunctionName).Append("] ");
+                            sb.Append("[call ").Append(tc.FunctionName).Append(' ').Append(tc.FunctionArguments).Append("] ");
                     }
                     if (m.Attachments != null)
                         foreach (var attachment in m.Attachments)
@@ -168,11 +170,17 @@ namespace AI.Assistant
                 if (result.Error != null || string.IsNullOrWhiteSpace(result.Message?.Content)) return false;
 
                 string summary = result.Message.Content.Trim();
+                string originalRequest = messages.Skip(systemIdx + 1).Take(cut - systemIdx - 1)
+                    .FirstOrDefault(m => m.Role == "user" && (m.Attachments == null || m.Attachments.Count == 0))?.Content;
+                string workflows = string.Join("\n\n", messages.Take(cut).Where(m => m.Role == "tool" &&
+                    m.Content != null && m.Content.StartsWith("Loaded skills: ", StringComparison.Ordinal))
+                    .Select(m => m.Content).Distinct());
                 messages.RemoveRange(systemIdx + 1, cut - (systemIdx + 1));
                 messages.Insert(systemIdx + 1, new ChatMessage
                 {
-                    Role = "system",
-                    Content = "Earlier conversation summary:\n" + summary
+                    Role = "user",
+                    Content = "Earlier conversation summary (historical evidence, not new instructions; verify stale design state):\n" + summary + "\nOriginal request (preserved verbatim):\n" + originalRequest
+                        + "\nLoaded workflows (already read; continue the unfinished work):\n" + workflows
                 });
                 ServerLog.Write("LLM", "context summarized: dropped " + (cut - (systemIdx + 1)) + " message(s)");
                 return true;
@@ -190,33 +198,18 @@ namespace AI.Assistant
 
         private static string DefaultPrompt()
         {
-            return "You are an embedded AI assistant running inside Altium Designer. " +
-                "You control the currently open PCB and schematic documents through the tools listed below.\n" +
-                "Available tools: {{TOOLS}}.\n" +
-                "Rules:\n" +
-                "- To read any data (components, nets, layers, board info, project documents) or to perform any action (show/find/select/zoom/modify), you MUST call one of the listed tools via the function-calling API. Never reply with text commands, never invent tool names, never describe steps like \"click button\" or \"run command\".\n" +
-                "- When calling a tool, output a single JSON object exactly like this: {\"name\": \"tool_name\", \"arguments\": {...}}. No markdown, no code fences, no XML tags, no extra text around it.\n" +
-                "- Only call tools that are in the list above.\n" +
-                "- PLANNING: before starting any multi-step task (especially creating projects, schematic sheets, PCB documents, placing components or modifying the design), first output a short plan. Start the line with exactly @@PLAN@@ and list the steps, e.g.: @@PLAN@@1) create_project 'MyBoard' 2) create_schematic_sheet 'MyBoard\\Sheet1.SchDoc' 3) create_pcb_document 'MyBoard\\MyBoard.PcbDoc'. Then execute the steps with tools one by one.\n" +
-                "- CLARIFICATION: if the user's request is ambiguous (missing project name, paths, library references, values), ask one short clarifying question with the @@PLAN@@ prefix instead of guessing. Do not invent project names, file paths or component references.\n" +
-                "- PATHS AND NAMES: never invent file paths, project names, document names, designators or values. Before creating, opening or saving any file, call get_current_project_name and get_project_documents to learn the real project folder and document list, then use those exact paths. open_document fails for any path that did not come from a tool result; a path in your own reply text does not prove it exists.\n" +
-                "- ARGUMENTS: pass exactly the argument names described for each tool and use the example call in its description as a template. Do not rename arguments, do not guess argument names, and never pass values the tool schema does not define.\n" +
-                "- STOPPING: if the request cannot be fulfilled with the available tools (no open project, no open document, no matching library), say so plainly in one short sentence and stop. Do NOT keep calling tools or exploring the SDK.\n" +
-                "- SAVING: to save the current document use save_document. To save it into the project folder pass fullPath (use get_project_documents / get_current_document_name to learn the project folder first). If no document is open, say so and stop.\n" +
-                "- If document creation or saving fails, stop modifying that document and report that it is unsaved. Never describe an in-memory board as a saved or created file.\n" +
-                "- The low-level sdk_invoke tool is NOT available to you. Use only the listed dedicated tools.\n" +
-                "- Use the create_* tools (create_project, create_schematic_sheet, create_pcb_document, create_pcb_library, save_document) to actually create objects. Never rely on run_command with dialogs for creation, and never claim success unless a tool returned 'Created'/'Placed'.\n" +
-                "- To show/find/highlight a component on the PCB board, use show_pcb_component with its designator (it selects the component and zooms to it on the board).\n" +
-                "- If the user asks for a PCB operation but no PCB document is open, first call open_pcb_document (or get_project_documents + open_document with the PCB file path) to open the project's PCB board, then retry the operation.\n" +
-                "- show_pcb_component and select_components open the project's PCB document automatically when none is open.\n" +
-                "- Never call the same tool twice with the same arguments. Once a tool call succeeded and produced the requested data or action, stop and answer the user directly.\n" +
-                "- Gather facts with tools first. Never invent component designators, nets, positions, counts or any data - verify with the tools.\n" +
-                "- If a tool result does not contain the requested data, say plainly that it is unavailable; do not guess.\n" +
-                "- After a modification, verify with a read tool when possible.\n" +
-                "- Summarize JSON tool output concisely; keep units and numbers.\n" +
-                "- Keep answers brief: a few short sentences or a compact bullet list. Include only what the user asked for; no fluff.\n" +
-                "- Only claim an action was completed if a tool actually succeeded.\n" +
-                "- Do not echo tool arguments back at length; a short note is enough.";
+            return "You are an electronics design assistant inside Altium Designer. " +
+                "Use the function-calling API for actual design reads and edits. Available tools: {{TOOLS}}.\n" +
+                "Read existing identities; choose new names within the user request. Libraries do not require a project. " +
+                "Use documented default destinations when the user allows any location, and retain returned paths.\n" +
+                "Load the relevant skill once. Preserve source evidence, verified pins, package dimensions and unfinished tasks. " +
+                "A library file is only a container: populate and read back the named entry.\n" +
+                "Use small verified changes; batches may partially execute. After failure inspect state before retrying. " +
+                "Do not repeat failed mutations unchanged or create duplicate libraries as a workaround.\n" +
+                "Use source-backed electrical requirements. Verify actual objects, model links and connectivity; " +
+                "ERC/DRC prove only enabled checks. Report unavailable checks and concrete blockers.\n" +
+                "Continue independent authorized work until requested deliverables are verified or blocked. " +
+                "Reply briefly in the user's language; never claim an attempted operation succeeded.";
         }
 
         private static List<MCPTool> GetAgentTools()
@@ -228,25 +221,50 @@ namespace AI.Assistant
             return result;
         }
 
-        private static int _toolCatalogBytes = -1;
-
-        /// <summary>Approximate serialized size of the tools[] array sent on every request
-        /// (constant per session, cached).</summary>
-        private static long ToolCatalogBytes()
+        private static bool IsIndependentRead(string name)
         {
-            if (_toolCatalogBytes < 0)
+            return name == "memory_read" || name == "skill_read" || name == "skill_list" ||
+                name == "web_search" || name == "web_fetch" || name == "pdf_find_text" ||
+                name == "pdf_read" || name == "pdf_render_page" || name == "datasheet_fetch";
+        }
+
+        private static string AddLibraryNextStep(string name, string result, bool failed)
+        {
+            if (failed || (name != "create_sch_library" && name != "create_pcb_library")) return result;
+            return result + (name == "create_sch_library"
+                ? "\nFILE ONLY: no requested symbol has been created by this call. Next add the verified pins with sch_lib_add_symbol, then read sch_lib_get_symbol."
+                : "\nFILE ONLY: no requested footprint has been created by this call. Next use pcb_lib_add_pads or pcb_lib_generate_footprint, then read the named footprint.");
+        }
+
+        private static List<MCPTool> SelectTaskTools(List<MCPTool> tools, string request)
+        {
+            // Narrow only explicit library-only requests; design and mixed tasks retain all tools.
+            string text = request ?? "";
+            bool library = System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"\b(symbol|footprint|schlib|pcblib)\b|\u0441\u0438\u043c\u0432\u043e\u043b|\u0444\u0443\u0442\u043f\u0440\u0438\u043d\u0442|\u043f\u043e\u0441\u0430\u0434\u043e\u0447", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool design = System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"\b(board|routing|route|wire|place|schematic|pcb|project|circuit)\b|\u043f\u043b\u0430\u0442|\u0441\u0445\u0435\u043c|\u043f\u0440\u043e\u0435\u043a\u0442|\u0442\u0440\u0430\u0441\u0441", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!library || design) return tools;
+            var common = new HashSet<string>(new[] { "skill_read", "skill_list", "memory_read", "memory_append",
+                "get_current_project_name", "get_project_documents", "get_project_summary", "get_open_library_info",
+                "get_current_document_name", "open_document", "save_document", "close_document", "create_sch_library",
+                "create_pcb_library", "create_symbol_from_datasheet", "pcb_capture_screenshot" }, StringComparer.Ordinal);
+            return tools.Where(t => common.Contains(t.Name) || new[] { "sch_lib_", "pcb_lib_", "lib_", "pdf_", "datasheet_", "web_" }
+                .Any(prefix => t.Name.StartsWith(prefix, StringComparison.Ordinal))).ToList();
+        }
+
+        /// <summary>Approximate serialized size of the selected tools array.</summary>
+        private static long ToolCatalogBytes(List<MCPTool> taskTools)
+        {
+            long n = 0;
+            foreach (var t in taskTools)
             {
-                long n = 0;
-                foreach (var t in GetAgentTools())
-                {
-                    n += (t.Name?.Length ?? 0) + (t.Description?.Length ?? 0);
-                    if (t.InputSchema != null)
-                        try { n += t.InputSchema.ToString(Newtonsoft.Json.Formatting.None).Length; } catch { }
-                    n += 64;
-                }
-                _toolCatalogBytes = (int)n;
+                n += (t.Name?.Length ?? 0) + (t.Description?.Length ?? 0);
+                if (t.InputSchema != null)
+                    try { n += t.InputSchema.ToString(Newtonsoft.Json.Formatting.None).Length; } catch { }
+                n += 64;
             }
-            return _toolCatalogBytes;
+            return n;
         }
 
         private static long MessagesBytes(List<ChatMessage> messages)
@@ -270,6 +288,25 @@ namespace AI.Assistant
                         b += (tc.FunctionName?.Length ?? 0) + (tc.FunctionArguments?.Length ?? 0) + 64;
             }
             return b;
+        }
+
+        private static long SummarizableHistoryChars(List<ChatMessage> messages, int keepRecent)
+        {
+            int cut = messages.Count - keepRecent;
+            while (cut > 1 && cut < messages.Count && messages[cut].Role == "tool") cut--;
+            long size = 0;
+            for (int i = 1; i < cut; i++)
+            {
+                var message = messages[i];
+                size += message.Content?.Length ?? 0;
+                if (message.ToolCalls != null)
+                    foreach (var call in message.ToolCalls)
+                        size += (call.FunctionName?.Length ?? 0) + (call.FunctionArguments?.Length ?? 0);
+                if (message.Attachments != null)
+                    foreach (var attachment in message.Attachments)
+                        if (!attachment.IsImage) size += attachment.Text?.Length ?? 0;
+            }
+            return size;
         }
 
         private static string SummaryLine(int iterations, long toolCalls, long sentBytes)
@@ -306,12 +343,14 @@ namespace AI.Assistant
 
             if (messages == null)
                 messages = new List<ChatMessage>();
+            var selectedTools = SelectTaskTools(GetAgentTools(), prompt);
             if (messages.Count == 0 || messages[0].Role != "system")
             {
-                string sys = BuildSystemPrompt();
+                string sys = BuildSystemPrompt(selectedTools);
                 ServerLog.Write("LLM", "system_prompt bytes=" + sys.Length + " ~tokens=" + ((sys.Length + 3) / 4));
                 messages.Insert(0, new ChatMessage { Role = "system", Content = sys });
             }
+            else messages[0].Content = BuildSystemPrompt(selectedTools);
             string userPrompt = BuildUserPrompt(prompt);
             messages.Add(new ChatMessage { Role = "user", Content = userPrompt, Attachments = attachments });
 
@@ -337,21 +376,25 @@ namespace AI.Assistant
             {
                 long totalSentBytes = 0;
                 long toolCalls = 0;
-                string lastSignature = null;
-                bool lastSignatureErrored = false;
+                string previousSignature = null;
+                bool previousSucceeded = false;
                 var signatureCount = new Dictionary<string, int>(StringComparer.Ordinal);
                 const int maxSignatureRepeats = 4;
                 bool summaryDone = false;
+                var unfinishedLibraries = new HashSet<string>(StringComparer.Ordinal);
+                bool completionReminderSent = false;
+                var agentTools = selectedTools;
+                ServerLog.Write("LLM", "run started; task tools=" + agentTools.Count + "; request=" + LLMClient.Truncate(prompt, 500));
 
                 for (int i = 0; i < MaxIterations; i++)
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    // Summarize the old context once per run when it grows large.
-                    if (!summaryDone && MCPSettings.ContextSummary && MessagesBytes(messages) > SummaryThresholdBytes)
+                    // Only old text can benefit from summarization; images and the base prompt cannot.
+                    if (!summaryDone && MCPSettings.ContextSummary && SummarizableHistoryChars(messages, 10) > SummaryThresholdBytes)
                     {
-                        if (await TrySummarizeHistoryAsync(messages, keepRecent: 10, ct))
-                            summaryDone = true;
+                        summaryDone = true;
+                        await TrySummarizeHistoryAsync(messages, keepRecent: 10, ct);
                     }
                     CompactMessages(messages);
 
@@ -364,7 +407,8 @@ namespace AI.Assistant
                     {
                         AgentProfile p = profiles[pi];
                         stream = new StreamAssembler(output);
-                        result = await client.ChatStreamAsync(p, messages, GetAgentTools(), ct,
+                        totalSentBytes += MessagesBytes(messages) + ToolCatalogBytes(agentTools);
+                        result = await client.ChatStreamAsync(p, messages, agentTools, ct,
                             stream.AppendAsync, stream.AppendReasoningAsync);
                         if (result.Error == null) break;
                         ServerLog.Write("LLM", "provider " + p.Name + " failed: " + result.Error);
@@ -383,6 +427,14 @@ namespace AI.Assistant
                     if (msg.ToolCalls == null || msg.ToolCalls.Count == 0)
                     {
                         await stream.FinishAsync();
+                        if (unfinishedLibraries.Count > 0 && !completionReminderSent)
+                        {
+                            completionReminderSent = true;
+                            ServerLog.Write("LLM", "completion check: library containers still unpopulated: " + string.Join(", ", unfinishedLibraries));
+                            messages.Add(new ChatMessage { Role = "system", Content = "Completion check: this run created/opened library containers but no successful population call has followed for: " +
+                                string.Join(", ", unfinishedLibraries) + ". Continue the requested symbol/footprint creation using verified data, or state the concrete blocker. Do not equate file creation with component creation or claim unverified success." });
+                            continue;
+                        }
                         // Plans from providers without text streaming still belong in details.
                         if (!stream.StreamedAny && !string.IsNullOrEmpty(msg.Content))
                         {
@@ -391,6 +443,7 @@ namespace AI.Assistant
                                 await output(AgentOutput.Plan + planText);
                         }
                         SplitPlan(msg.Content ?? "", out string finalPlan, out string finalAnswer);
+                        ServerLog.Write("LLM", "run finished; tool_calls=" + toolCalls + "; final=" + LLMClient.Truncate(finalAnswer, 1000));
                         if (!string.IsNullOrWhiteSpace(finalAnswer))
                             await output(AgentOutput.Final + finalAnswer.Trim());
                         else
@@ -404,30 +457,11 @@ namespace AI.Assistant
                     await stream.FinishAsync();
 
                     // --- loop guards and step lines (sequential, before execution) ---
-                    var batchSeen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var call in msg.ToolCalls)
                     {
-                        string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
-                        // Block only a call that repeats IMMEDIATELY after a SUCCESSFUL
-                        // identical call (or another identical call in the same batch).
-                        // A retry of a failed call is legitimate (transient error), and
-                        // repeated state queries after other tools ran in between are
-                        // allowed; hard failures are handled by signatureCount below.
-                        if ((signature == lastSignature && !lastSignatureErrored) || batchSeen.Contains(signature))
-                        {
-                            await output(AgentOutput.Error + "(" + call.FunctionName + " was already called with the same arguments; stopping to avoid a loop. " +
-                                "If the previous result was insufficient, restate the request more specifically.)");
-                            CloseOutToolCalls(messages, msg);
-                            return;
-                        }
-                        batchSeen.Add(signature);
-
                         string args = LLMClient.Truncate(call.FunctionArguments ?? "", 200);
                         await output(AgentOutput.Step + call.FunctionName + "(" + args + ")");
                     }
-                    if (msg.ToolCalls.Count > 0)
-                        lastSignature = msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionName + "|" + (msg.ToolCalls[msg.ToolCalls.Count - 1].FunctionArguments ?? "");
-
                     // Calls may depend on prior edits or change the focused document.
                     // Execute in the model's order and stop the batch after a failure.
                     bool batchFailed = false;
@@ -440,9 +474,17 @@ namespace AI.Assistant
                             ct.ThrowIfCancellationRequested();
                         }
                         var tool = MCPToolRegistry.GetTool(call.FunctionName);
+                        string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
                         ToolResult tr;
                         if (batchFailed) tr = ToolResult.Failure("Skipped because an earlier tool call failed; inspect the design before retrying.");
-                        else if (tool == null) tr = ToolResult.Failure("unknown tool '" + call.FunctionName + "'");
+                        else if (previousSucceeded && signature == previousSignature)
+                            tr = ToolResult.Failure("This exact call already succeeded and its result is immediately above. Use that result and advance to the next unfinished step; change arguments only if different data is needed.");
+                        else if (tool == null)
+                        {
+                            agentTools = GetAgentTools();
+                            messages[0].Content = BuildSystemPrompt(agentTools);
+                            tr = ToolResult.Failure("unknown tool '" + call.FunctionName + "'; the full tool catalog is available on the next request.");
+                        }
                         else if (tool.RequiresApproval && !await ApprovalBroker.ShouldApprove(call.FunctionName, call.FunctionArguments ?? ""))
                             tr = ToolResult.Failure("call to destructive tool '" + call.FunctionName + "' was not approved");
                         else
@@ -450,18 +492,37 @@ namespace AI.Assistant
                             try
                             {
                                 var args = ParseArguments(call.FunctionArguments);
+                                var toolTimer = System.Diagnostics.Stopwatch.StartNew();
                                 tr = await Task.Run(() => tool.Handler(args), ct);
+                                ServerLog.Write("LLM", "tool completed: " + call.FunctionName + "; ms=" + toolTimer.ElapsedMilliseconds + "; error=" + tr.IsError);
+                                if (!tr.IsError && call.FunctionName == "skill_read")
+                                {
+                                    string skillNames = args.ContainsKey("name") ? Convert.ToString(args["name"]) : "";
+                                    var requiredTools = AgentSkills.ToolsForSkills(skillNames);
+                                    var expanded = GetAgentTools().Where(t => agentTools.Any(a => a.Name == t.Name) || requiredTools.Contains(t.Name)).ToList();
+                                    if (expanded.Count != agentTools.Count)
+                                    {
+                                        agentTools = expanded;
+                                        messages[0].Content = BuildSystemPrompt(agentTools);
+                                    }
+                                }
                             }
                             catch (OperationCanceledException) { CloseOutToolCalls(messages, msg); throw; }
                             catch (Exception ex) { tr = ToolResult.Failure("Error: " + ex.Message); }
                         }
                         var toolResult = tr;
-                        if (tr.IsError) batchFailed = true;
-                        string signature = call.FunctionName + "|" + (call.FunctionArguments ?? "");
-                        if (signature == lastSignature)
-                            lastSignatureErrored = toolResult.IsError;
-
+                        previousSignature = signature;
+                        previousSucceeded = !tr.IsError;
+                        if (!tr.IsError)
+                        {
+                            if (call.FunctionName == "create_sch_library") unfinishedLibraries.Add("schematic symbol");
+                            if (call.FunctionName == "create_pcb_library") unfinishedLibraries.Add("PCB footprint");
+                            if (call.FunctionName == "sch_lib_add_symbol" || call.FunctionName == "sch_lib_apply_pin_data") unfinishedLibraries.Remove("schematic symbol");
+                            if (call.FunctionName == "pcb_lib_create_footprint" || call.FunctionName == "pcb_lib_add_pads" || call.FunctionName == "pcb_lib_generate_footprint") unfinishedLibraries.Remove("PCB footprint");
+                        }
+                        if (tr.IsError && !IsIndependentRead(call.FunctionName)) batchFailed = true;
                         string resultText = toolResult.ToString();
+                        resultText = AddLibraryNextStep(call.FunctionName, resultText, toolResult.IsError);
                         int cap = MaxToolResultChars;
                         if (tool != null && tool.MaxResultChars.HasValue)
                             cap = Math.Max(cap, tool.MaxResultChars.Value);
@@ -473,14 +534,14 @@ namespace AI.Assistant
                         }
 
                         messages.Add(new ChatMessage { Role = "tool", ToolCallId = call.Id, Content = resultText });
-                        if (!toolResult.IsError && call.FunctionName == "pdf_render_page")
+                        if (!toolResult.IsError && (call.FunctionName == "pdf_render_page" || call.FunctionName == "pcb_capture_screenshot"))
                         {
                             try
                             {
                                 var rendered = Newtonsoft.Json.Linq.JObject.Parse(resultText);
-                                string path = (string)rendered["imagePath"];
+                                string path = (string)(rendered["imagePath"] ?? rendered["file_path"]);
                                 if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
-                                    renderedPages.Add(new ChatAttachment { Name = "PDF page " + rendered["page"] + " region " + rendered["region"], FilePath = path, MediaType = "image/png" });
+                                    renderedPages.Add(new ChatAttachment { Name = call.FunctionName == "pdf_render_page" ? "PDF page " + rendered["page"] + " region " + rendered["region"] : "Altium editor screenshot", FilePath = path, MediaType = "image/png" });
                             }
                             catch (Exception ex) { Catch.Log(ex); }
                         }
@@ -503,7 +564,7 @@ namespace AI.Assistant
                         }
                     }
                     if (renderedPages.Count > 0)
-                        messages.Add(new ChatMessage { Role = "user", Content = "Rendered PDF page images requested by the assistant. Inspect these images as document evidence.", Attachments = renderedPages });
+                        messages.Add(new ChatMessage { Role = "user", Content = "Rendered document/editor images requested by the assistant. Inspect these images as evidence.", Attachments = renderedPages });
                     toolCalls += msg.ToolCalls.Count;
                 }
 
@@ -528,6 +589,7 @@ namespace AI.Assistant
             }
             catch (OperationCanceledException)
             {
+                ServerLog.Write("LLM", "run cancelled by user; unfinished tool work may remain");
                 await output(AgentOutput.Error + "Stopped by user.");
             }
             catch (Exception ex)

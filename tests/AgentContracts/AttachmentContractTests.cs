@@ -201,6 +201,15 @@ public static class AttachmentContractTests
             var anthropic = (JArray)typeof(LLMClient).GetMethod("BuildAnthropicMessages", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, args);
             Check((string)anthropic[0]["content"][2]["source"]["media_type"] == "image/png" &&
                 (string)anthropic[1]["role"] == "assistant", "Anthropic image content or assistant history role was lost.");
+            object[] batchArgs = { new List<ChatMessage> {
+                new ChatMessage { Role = "assistant", ToolCalls = new List<ToolCallInfo> {
+                    new ToolCallInfo { Id = "a", FunctionName = "one", FunctionArguments = "{}" },
+                    new ToolCallInfo { Id = "b", FunctionName = "two", FunctionArguments = "{}" } } },
+                new ChatMessage { Role = "tool", ToolCallId = "a", Content = "first" },
+                new ChatMessage { Role = "tool", ToolCallId = "b", Content = "second" } }, null };
+            var batchPayload = (JArray)typeof(LLMClient).GetMethod("BuildAnthropicMessages", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, batchArgs);
+            Check(batchPayload.Count == 2 && ((JArray)batchPayload[1]["content"]).Count == 2 &&
+                (string)batchPayload[1]["content"][1]["tool_use_id"] == "b", "Anthropic batch results must share one user turn with both call IDs.");
             string serialized = JsonConvert.SerializeObject(message);
             var restored = JsonConvert.DeserializeObject<ChatMessage>(serialized);
             Check(restored.Attachments.Count == 2 && restored.Attachments[0].Text.Contains("10 kohm") && !serialized.Contains("base64"),

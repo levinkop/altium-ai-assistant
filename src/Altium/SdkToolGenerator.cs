@@ -56,7 +56,7 @@ namespace AI.Assistant
                         ["CreateProject"] = "Create and focus a saved PCB project. projectName is a file name; directory is its actual containing directory (empty uses Documents\\AI Projects). Prefer a dedicated directory per project. Returns the full path; verify with get_project_summary.",
                         ["CreateSchematicSheet"] = "Create or open a schematic in the selected saved project, register it in that same project and save project membership. Relative fullPath is relative to the project folder; empty uses Sheet1.SchDoc. Existing files are never overwritten. Verify exact path and disk status with get_project_documents.",
                         ["CreatePcbDocument"] = "Create or open a PCB in the selected saved project, register it in that same project and save project membership. Relative fullPath is relative to the project folder; empty uses PCB1.PcbDoc. Existing files are never overwritten. Verify exact path and disk status with get_project_documents.",
-                        ["CreatePcbLibrary"] = "Create a new PCB library (.PcbLib) and open it. fullPath may be a full path, a bare file name, or empty - when no project is open the file is placed in Documents\\AI Projects. If the file already exists it is opened (never overwritten). Example: {\"fullPath\": \"C:\\\\Projects\\\\MyBoard\\\\MyFootprints.PcbLib\"} or {\"fullPath\": \"MyFootprints.PcbLib\"} or {}.",
+                        ["CreatePcbLibrary"] = "Create/open a PCB library FILE (.PcbLib). This does not create a named footprint; a new file initially displays the empty PCBComponent_1 placeholder. Use pcb_lib_create_footprint for a named standard footprint, or pcb_lib_add_pads for custom geometry. If the file already exists it is opened without modification; use pcb_lib_open_footprint to select an existing target. fullPath may be a full path, bare file name or empty; without a project the default directory is Documents\\AI Projects.",
                         ["SaveDocument"] = "Save the currently focused document. Optional fullPath saves it (as) to that exact path, e.g. inside the project folder. Example: {\"fullPath\": \"C:\\\\MyProj\\\\Sheet1.SchDoc\"} or {} to just save."
                     };
                     AddToolHints(_hints);
@@ -70,7 +70,10 @@ namespace AI.Assistant
         /// <summary>Tools whose results routinely exceed the engine's 4000-char cap; raise the agent budget.</summary>
         private static readonly Dictionary<string, int> LargeResultTools = new Dictionary<string, int>(StringComparer.Ordinal)
         {
+            ["SkillRead"] = 64000,
+            ["PcbLibGetFootprint"] = 64000,
             ["PdfRead"] = 20000,
+            ["PdfFindText"] = 24000,
             ["DatasheetFetch"] = 20000,
             ["DatasheetPinTable"] = 16000,
             ["DatasheetPinParse"] = 16000,
@@ -140,6 +143,7 @@ namespace AI.Assistant
             ["Datasheet"] = "Datasheets",
             ["Pdf"] = "Datasheets",
             ["PdfRead"] = "Documents",
+            ["PdfFindText"] = "Documents",
             ["Memory"] = "Agent",
             ["Skill"] = "Agent",
             ["Project"] = "Project",

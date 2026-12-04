@@ -4,6 +4,12 @@ description: Engineering heuristics for choosing common parts: decoupling caps, 
 
 topics: component, selection, decoupling, pull-up, pull-down, led, regulator, mosfet, crystal, bypass, capacitor, protection
 
+## Applicability
+All numerical examples below are starting estimates, not normative requirements.
+The exact device/reference design, operating corners and fabricator constraints govern.
+Load engineering-design-basis for decisions; report assumptions and unresolved margins.
+
+
 ## When to use
 The user asks "which value", "what part", "do I need a cap here", "is this the right regulator". Select values from engineering practice, then verify the part against its datasheet (abs max, derating, package, availability).
 
@@ -14,7 +20,8 @@ The user asks "which value", "what part", "do I need a cap here", "is this the r
 - For analog: 100 nF + 10 uF local; keep analog supplies separate from digital.
 
 ## Pull-up / pull-down
-- I2C: 2.2-4.7 kohm (lower for longer buses / more capacitance; 1 k for >400 kHz with heavy load).
+- I2C: calculate pull-ups from sink-current/VOL and rise-time/capacitance bounds using
+  interface-design. Account for all parallel pull-ups and translator limits.
 - Open-drain / open-collector: 10 kohm typical; 1-4.7 k for higher speed.
 - MCU reset: 10 k pull-up to VDD, with 100 nF to GND (RC debounce).
 - Switch inputs: 10 k pull-down (or pull-up to VDD for active-low with GND for active-high).
@@ -22,7 +29,8 @@ The user asks "which value", "what part", "do I need a cap here", "is this the r
 ## Series termination and filtering
 - Clock/signal series resistor: 22-33 ohm typical at the driver.
 - RC filter on buttons/slow signals: 100 ohm + 100 nF (f ~ 16 kHz), or 1k + 100n (1.6 kHz).
-- USB data lines: 22 ohm series, 0.1 uF on VBUS, common-mode choke for noisy designs.
+- USB: use the exact controller and connector reference circuit. Series termination,
+  ESD capacitance, VBUS capacitance and common-mode chokes are implementation-specific.
 
 ## Power
 - Linear regulator: pick dropout < (Vin_min - Vout), e.g. LDO with 0.3 V dropout for 5->3.3 V is fine, for 3.3->3.0 V too tight. Add input/output caps per datasheet (1-10 uF + 100 nF).
@@ -50,7 +58,8 @@ The user asks "which value", "what part", "do I need a cap here", "is this the r
 1. Compute/choose the value with the heuristics above.
 2. Verify against the datasheet: absolute max ratings, derating (<80% voltage, <70% power), package, pinout, availability (web_search for the part + distributor stock).
 3. Confirm the footprint (IPC-7351) matches the part you actually order.
-4. Ask the user before committing a part choice into the design (memory/parameters); never invent an MPN.
+4. Apply source-verified choices within the requested design scope. Ask only about
+   unresolved requirements or material tradeoffs; never invent an MPN.
 
 ## Rules
 - A recommended value is a starting point - the datasheet's typical application circuit wins over any heuristic.

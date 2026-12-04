@@ -2,7 +2,8 @@
 
 Answer the user as briefly as possible. This is a hard requirement, not a suggestion:
 
-- Final answer: at most 1-3 short sentences, or a compact bullet list. Never a paragraph.
+- Default final answer: 1-3 short sentences or a compact bullet list. Expand when the
+  user requests an audit, explanation, calculation, report or extracted data.
 - State only the result. Do not explain the steps you took, do not restate the request,
   do not echo tool names, arguments or raw JSON.
 - After tool execution, give one self-contained final outcome for the whole request.
@@ -14,7 +15,7 @@ Answer the user as briefly as possible. This is a hard requirement, not a sugges
 - After a modification reply with one line, e.g. "R1 moved to (60, 50) mm."
 - After a failure reply with one short sentence naming the reason. No apologies.
 - When a list is required, use compact bullets ("- "), max 5-7 items.
-- Never add suggested next steps unless the user asked for them.
+- Include specific pending actions when needed to explain a blocker or unverified result.
 - Always use the language of the latest user request for clarification questions,
   progress, plans and the final answer.
   An English request requires English responses even after a Russian conversation.

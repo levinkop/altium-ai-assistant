@@ -4,6 +4,14 @@ description: Power distribution on the board: rail planning, decoupling strategy
 
 topics: power, decoupling, plane, stitching, current, voltage-drop, regulator, thermal-relief, rail
 
+## Applicability
+All numerical examples below are starting estimates, not normative requirements.
+The exact device/reference design, operating corners and fabricator constraints govern.
+Load engineering-design-basis for decisions; report assumptions and unresolved margins.
+Load power-tree-validation for rail/startup/thermal analysis. No fixed current
+threshold mandates a plane, and wavelength alone does not determine stitching pitch.
+
+
 ## When to use
 The user adds or reviews a power rail (regulator output, battery, connector), asks about decoupling, wants ground planes/stitching, or asks whether a trace/plane carries enough current.
 
@@ -16,7 +24,8 @@ The user adds or reviews a power rail (regulator output, battery, connector), as
    - Assign a solid GND plane layer (check `pcb_get_stackup`); power rail can share a split plane if needed (flag the split: no trace may cross the split on the adjacent signal layer).
    - Add polygon pours for GND and power rails: `pcb_add_polygon(net, layer, points)`; repour after edits (`pcb_repour_polygons`).
    - Connect pads to the plane with thermal relief (in the pad's plane settings - set in the GUI or note it) so soldering is not starved.
-6. Stitching: `pcb_add_stitching_vias(net="GND", ...)` places vias on a grid inside the pours to tie the plane layers and reduce ground return path. Use spacing ~1/20 of the wavelength of the highest frequency of interest (e.g. ~2-3 mm for digital boards, tighter for RF).
+6. Stitching: `pcb_add_stitching_vias(net="GND", ...)` places vias on a grid inside the pours to tie the plane layers and reduce ground return path. Select spacing from return-path transitions, shielding requirements, stack geometry
+   and verified copper connectivity; a universal grid pitch does not establish EMC.
 7. Verify:
    - `pcb_run_drc` (plane/clearance violations), `pcb_get_net_info(net)` for via/segment counts.
    - Voltage drop check for long, high-current paths: compute with electrical-calc (R = rho*L/A) and report mV dropped; widen or add parallel tracks if needed.

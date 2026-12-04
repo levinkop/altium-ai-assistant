@@ -12,12 +12,16 @@ The user wants the design checked AND the issues fixed (not just reported). Comb
 ## Steps
 1. Baseline first: `design_health_report`, then `checkpoint_create` (a rollback point before any change).
 2. Run the review (design-review skill) to get the prioritized findings list. Do NOT fix as you go - collect everything first.
-3. Show the user the findings grouped: Critical / Important / Cosmetic, each with the object and a concrete fix. Ask which groups to fix (default: Critical + Important, cosmetic only on request).
+3. Group findings by severity with concrete fixes. Apply repairs already authorized by
+   the request; ask only about material ambiguity or unrelated destructive replacements.
+   Cosmetic changes require a relevant requested scope.
 4. Fix one finding at a time, smallest slice:
    - Apply the specific fix (sch_set_comment, sch_set_parameter, pcb_rule_create_*, pcb_add_*, pcb_delete_primitives, sch_apply_script/pcb_apply_eco for batches).
    - Destructive operations (deletes, repours, rule changes) go through the approval gate - wait for the user.
    - Re-verify with the check that caught the issue (edit-verify-loop): the specific check plus `pcb_run_drc`/`project_compile` as appropriate.
-   - If re-verification fails, revert via `checkpoint_restore` and try the smallest alternative - do not stack more edits.
+   - If verification fails, inspect partial state and fix the bounded change. Restore a
+     checkpoint only after checking its file scope and unsaved editor state; whole-project
+     restoration can discard unrelated work and is not an automatic retry strategy.
 5. After the loop: run `design_health_report` again and report the before/after deltas (issue counts). Note what remains and why.
 6. Leave the checkpoint as-is until the user confirms the fixes are good; offer `checkpoint_delete` to clean up or keep the last one as a rollback point.
 

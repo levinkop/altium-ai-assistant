@@ -15,13 +15,16 @@ the verification that would catch a broken change passes again.
    - library edits: `sch_lib_get_symbol` / `sch_lib_list_symbols` /
      `pcb_lib_list_footprints` before/after;
    - BOM edits: `bom_validate`.
+   Use targeted object readback for library and parameter edits, local geometry checks
+   for placement, and relevant ERC/DRC at circuit/routing milestones. Reuse unchanged
+   baselines rather than rerun every check after every operation.
    Record existing findings separately; fix only those within the authorized task.
    For risky edits, save the affected files and create a rollback point first with
    `checkpoint_create`. Confirm the checkpoint includes every affected document/library:
    disk snapshots do not capture unsaved editor state. Restore requires reopening the
    restored documents without overwriting them with stale in-memory contents.
-2. **One smallest slice at a time.** One component, one net, one rule, one library
-   symbol. Never batch several independent edits and verify at the end — if something
+2. **Use a bounded, verifiable change.** One component/net/rule, or a small group of
+   fully specified independent operations with individual readback. Avoid opaque batches — if something
    breaks you cannot tell which edit did it.
 3. **Make the change.**
 4. **Re-verify with the same checks.** The change is done only when:

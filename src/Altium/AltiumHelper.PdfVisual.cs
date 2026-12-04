@@ -7,12 +7,13 @@ namespace AI.Assistant
 {
     public static partial class AltiumHelper
     {
-        /// <summary>Render a local PDF page or crop. Region is JSON [x,y,width,height] in normalized top-left coordinates; empty means whole page. Returns an image path and dimensions.</summary>
+        /// <summary>Render a local or HTTP PDF page or crop. Region is JSON [x,y,width,height] in normalized top-left coordinates; empty means whole page. Returns an image path and dimensions.</summary>
         public static string PdfRenderPage(string path, int page, string region = null)
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return "Error: PDF file not found.";
+                if (!EnsurePdfAvailable(path, out string localPath, out string error)) return error;
+                path = localPath;
                 if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)) return "Error: path must be a PDF.";
                 if (new FileInfo(path).Length > ChatAttachment.MaxFileBytes) return "Error: PDF exceeds 10 MB.";
                 double[] crop = { 0, 0, 1, 1 };

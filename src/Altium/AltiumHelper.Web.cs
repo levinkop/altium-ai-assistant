@@ -133,6 +133,7 @@ namespace AI.Assistant
             if (pageTexts == null) return pdfErr;
 
             var pinPages = new List<string>();
+            var pageNumbers = new List<int>();
             for (int i = 0; i < pageTexts.Count; i++)
             {
                 string t = pageTexts[i];
@@ -141,8 +142,11 @@ namespace AI.Assistant
                 foreach (string kw in new[] { "pin description", "pin configuration", "pinout", "pin assignment", "terminal description", "pin function", "pin name", "pad description" })
                     if (t.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0) score += 3;
                 if (Regex.IsMatch(t, @"\bpin\s*(no\.?|number|#)\b", RegexOptions.IgnoreCase)) score += 2;
-                if (score >= 2) pinPages.Add("=== PAGE " + (i + 1) + " ===\n" + t);
-                if (pinPages.Count >= maxPages) break;
+                if (score >= 2)
+                {
+                    pageNumbers.Add(i + 1);
+                    if (pinPages.Count < Math.Max(1, maxPages)) pinPages.Add("=== PAGE " + (i + 1) + " ===\n" + t);
+                }
             }
 
             if (pinPages.Count == 0)
@@ -150,7 +154,8 @@ namespace AI.Assistant
 
             string joined = string.Join("\n\n", pinPages);
             if (joined.Length > 16000) joined = joined.Substring(0, 16000) + "\n... (truncated)";
-            return "PIN TABLE PAGES of " + Path.GetFileName(path) + ":\n\n" + joined
+            return "PIN TABLE PAGES of " + Path.GetFileName(path) + ":\nPhysical PDF pages: "
+                + string.Join(", ", pageNumbers) + ". Use pdf_find_text for the exact package variant, then pdf_read/pdf_render_page on those pages.\n\n" + joined
                 + "\n\nExtract the pins as JSON [{\"designator\":\"1\",\"name\":\"VCC\",\"electrical\":\"power|input|output|io|passive\",\"side\":\"left|right\"}] and pass them to sch_lib_add_symbol.";
         }
 
@@ -353,6 +358,48 @@ namespace AI.Assistant
                 result = result.Substring(0, maxChars)
                     + "\n... (truncated; read the rest with pdf_read using a narrower fromPage/toPage range)";
             return result;
+        }
+
+        /// <summary>Finds PDF pages containing any literal query term separated by |, with context and actual PDF page numbers.</summary>
+        public static string PdfFindText(string urlOrPath, string query, int maxMatches = 12)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return "Error: query is required.";
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string error)) return error;
+            var pages = PdfExtractPages(path, out error);
+            if (pages == null) return error;
+            return FindPdfText(pages, query, maxMatches);
+        }
+
+        private static string FindPdfText(List<string> pages, string query, int maxMatches)
+        {
+            var terms = (query ?? "").Split('|').Select(t => t.Trim()).Where(t => t.Length > 0).ToArray();
+            if (terms.Length == 0) return "Error: query must contain a search term.";
+            maxMatches = Math.Max(1, Math.Min(maxMatches, 30));
+            var result = new StringBuilder("PDF search (1-based physical PDF pages; printed page labels may differ; contents/index pages omitted):\n");
+            int matches = 0;
+            for (int i = 0; i < pages.Count; i++)
+            {
+                string text = pages[i] ?? "";
+                if (IsTocPage(text)) continue;
+                int first = int.MaxValue;
+                foreach (string term in terms)
+                {
+                    int position = text.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+                    if (position >= 0) first = Math.Min(first, position);
+                }
+                if (first == int.MaxValue) continue;
+                int start = Math.Max(0, first - 120);
+                result.Append("=== PAGE ").Append(i + 1).Append(" ===\n")
+                    .Append(text.Substring(start, Math.Min(650, text.Length - start))).Append("\n\n");
+                if (++matches >= maxMatches)
+                {
+                    result.Append("Match limit reached; narrow the query if needed.\n");
+                    break;
+                }
+            }
+            if (matches == 0) result.Append("No text matches. Scanned pages require visual inspection.\n");
+            result.Append("Use pdf_read or pdf_render_page on the matching physical pages; search excerpts do not verify table alignment.");
+            return result.ToString();
         }
 
         private static int ParseInt(string s)

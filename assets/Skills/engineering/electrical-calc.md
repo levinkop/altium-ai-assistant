@@ -4,6 +4,12 @@ description: Formulas for common board-design calculations: trace resistance and
 
 topics: calc, formulas, electrical, impedance, rc-filter, voltage-divider, led, resistance, microstrip, stripline, trace
 
+## Applicability
+All numerical examples below are starting estimates, not normative requirements.
+The exact device/reference design, operating corners and fabricator constraints govern.
+Load engineering-design-basis for decisions; report assumptions and unresolved margins.
+
+
 ## When to use
 The user asks "compute", "how big", "what value", "does this drop too much" for resistors, capacitors, traces, vias, impedances. Do the math in the answer, show the numbers, and verify component values against E-series / datasheet limits.
 

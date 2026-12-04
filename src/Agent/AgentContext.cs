@@ -11,7 +11,7 @@ namespace AI.Assistant
     public static class AgentContext
     {
         public const string ResourceUri = "altium://context";
-        public const string FileName = "altium_context.md";
+        public const string FileName = "AltiumContext.md";
         public const string ResourceName = "Altium Designer Context";
         public const string ResourceMime = "text/markdown";
 
@@ -24,7 +24,8 @@ namespace AI.Assistant
 
         public static string FindPath()
         {
-            return AgentFileLocator.Find(FileName);
+            // Preserve explicit overrides from older installations, then use the packaged name.
+            return AgentFileLocator.Find("altium_context.md") ?? AgentFileLocator.Find(FileName);
         }
     }
 }

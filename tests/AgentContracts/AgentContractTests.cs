@@ -14,6 +14,294 @@ using IMessage = System.Runtime.Remoting.Messaging.IMessage;
 // Host-free contract tests. These proxies model SDK contracts, not Altium editor behavior.
 public static class AgentContractTests
 {
+    private sealed class CallbackSdkProxy : RealProxy
+    {
+        private readonly Func<IMethodCallMessage, object> _handler;
+        public CallbackSdkProxy(Type type, Func<IMethodCallMessage, object> handler) : base(type) { _handler = handler; }
+        public override IMessage Invoke(IMessage message)
+        {
+            var call = (IMethodCallMessage)message;
+            try
+            {
+                object result = _handler(call);
+                var returnType = ((MethodInfo)call.MethodBase).ReturnType;
+                if (result == null && returnType.IsValueType && returnType != typeof(void)) result = Activator.CreateInstance(returnType);
+                return new ReturnMessage(result, call.Args, call.ArgCount, call.LogicalCallContext, call);
+            }
+            catch (Exception ex) { return new ReturnMessage(ex, call); }
+        }
+    }
+
+    private static int TestFootprintReadback()
+    {
+        var placeholder = new CallbackSdkProxy(typeof(PCB.IPCB_LibComponent), c =>
+            c.MethodName == "GetState_Pattern" ? "PCBComponent_1" : null).GetTransparentProxy();
+        var target = new CallbackSdkProxy(typeof(PCB.IPCB_LibComponent), c =>
+            c.MethodName == "GetState_Pattern" ? "STM32H743VI_LQFP100" : null).GetTransparentProxy();
+        var pad = new CallbackSdkProxy(typeof(PCB.IPCB_Pad), c => null).GetTransparentProxy();
+        string selected = "STM32H743VI_LQFP100";
+        int position = 0;
+        bool brokenIterator = false;
+        bool ignoreSelection = false;
+        int destroyed = 0;
+        var sdkCalls = new List<string>();
+        var iterator = new CallbackSdkProxy(typeof(PCB.IPCB_BoardIterator), c =>
+        {
+            sdkCalls.Add("iterator." + c.MethodName);
+            if (c.MethodName == "FirstPCBObject" || c.MethodName == "Internal_FirstPCBObject") position = 0;
+            else if (c.MethodName == "NextPCBObject" || c.MethodName == "Internal_NextPCBObject") position++;
+            else return null;
+            return selected == "STM32H743VI_LQFP100" && position < 100 ? pad : null;
+        }).GetTransparentProxy();
+        var board = new CallbackSdkProxy(typeof(PCB.IPCB_Board), c =>
+        {
+            sdkCalls.Add("board." + c.MethodName);
+            if (c.MethodName == "BoardIterator_Create" || c.MethodName == "Internal_BoardIterator_Create") return brokenIterator ? null : iterator;
+            if (c.MethodName == "BoardIterator_Destroy") destroyed++;
+            return null;
+        }).GetTransparentProxy();
+        var library = new CallbackSdkProxy(typeof(PCB.IPCB_Library), c =>
+        {
+            switch (c.MethodName)
+            {
+                case "Internal_GetState_CurrentComponent": return selected == "PCBComponent_1" ? placeholder : target;
+                case "ComponentCount": return 2;
+                case "Internal_GetComponent": return (int)c.Args[0] == 0 ? placeholder : target;
+                case "SetBoardToComponentByName": if (!ignoreSelection) selected = (string)c.Args[0]; return true;
+                case "Internal_GetState_Board": return board;
+                default: return null;
+            }
+        }).GetTransparentProxy();
+        var rows = (List<Dictionary<string, object>>)Invoke("ReadLibraryFootprints", library);
+        Assert(rows.Count == 2 && (int)rows[0]["PadCount"] == 0 && (int)rows[1]["PadCount"] == 100,
+            "Footprint readback must count the selected library board, not empty component metadata: " + string.Join(", ", sdkCalls));
+        Assert(selected == "STM32H743VI_LQFP100" && destroyed == 2, "Library inventory changed selection or leaked iterators.");
+        brokenIterator = true;
+        rows = (List<Dictionary<string, object>>)Invoke("ReadLibraryFootprints", library);
+        Assert(rows.Exists(r => r.ContainsKey("error")) && !rows.Exists(r => r.ContainsKey("PadCount")),
+            "Failed pad inspection was reported as zero pads.");
+        Assert(selected == "STM32H743VI_LQFP100", "Failed library inspection did not restore the selected footprint.");
+        brokenIterator = false;
+        selected = "PCBComponent_1";
+        var opened = (Dictionary<string, object>)Invoke("OpenFootprintInLibrary", library, "STM32H743VI_LQFP100");
+        Assert(selected == "STM32H743VI_LQFP100" && (bool)opened["Selected"] && (int)opened["PadCount"] == 100,
+            "Opening an existing footprint left the default placeholder selected.");
+        selected = "PCBComponent_1";
+        ignoreSelection = true;
+        bool rejected = false;
+        try { Invoke("OpenFootprintInLibrary", library, "STM32H743VI_LQFP100"); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is InvalidOperationException; }
+        Assert(rejected, "An SDK success flag was accepted despite the wrong current footprint.");
+        return 6;
+    }
+
+    private static int TestDefaultFootprintReuse()
+    {
+        string name = "PCBCOMPONENT_1";
+        int components = 1;
+        bool hasGeometry = false;
+        bool inspectFailed = false;
+        int destroyed = 0;
+        var graphic = new CallbackSdkProxy(typeof(PCB.IPCB_Track), c => null).GetTransparentProxy();
+        var iterator = new CallbackSdkProxy(typeof(PCB.IPCB_BoardIterator), c =>
+            c.MethodName == "Internal_FirstPCBObject" && hasGeometry ? graphic : null).GetTransparentProxy();
+        var board = new CallbackSdkProxy(typeof(PCB.IPCB_Board), c =>
+        {
+            if (c.MethodName == "Internal_BoardIterator_Create") return inspectFailed ? null : iterator;
+            if (c.MethodName == "BoardIterator_Destroy") destroyed++;
+            return null;
+        }).GetTransparentProxy();
+        var component = new CallbackSdkProxy(typeof(PCB.IPCB_LibComponent), c =>
+        {
+            if (c.MethodName == "GetState_Pattern") return name;
+            if (c.MethodName == "SetState_Pattern") name = (string)c.Args[0];
+            return null;
+        }).GetTransparentProxy();
+        var library = new CallbackSdkProxy(typeof(PCB.IPCB_Library), c =>
+        {
+            switch (c.MethodName)
+            {
+                case "ComponentCount": return components;
+                case "Internal_GetComponent": return component;
+                case "Internal_GetState_CurrentComponent": return component;
+                case "SetBoardToComponentByName": return (string)c.Args[0] == name;
+                case "Internal_GetState_Board": return board;
+                default: throw new InvalidOperationException("Unexpected library mutation: " + c.MethodName);
+            }
+        }).GetTransparentProxy();
+        Assert(Invoke("ReuseEmptyDefaultFootprint", library, "STM32_LQFP48") != null && name == "STM32_LQFP48" && destroyed == 1,
+            "The empty default footprint must be renamed in place without adding or removing components.");
+        name = "PCBCOMPONENT_1";
+        hasGeometry = true;
+        Assert(Invoke("ReuseEmptyDefaultFootprint", library, "NEW") == null && name == "PCBCOMPONENT_1",
+            "A default-named footprint containing graphics was overwritten.");
+        hasGeometry = false;
+        name = "USER_PART";
+        Assert(Invoke("ReuseEmptyDefaultFootprint", library, "NEW") == null && name == "USER_PART",
+            "A user footprint was renamed.");
+        name = "PCBCOMPONENT_1";
+        components = 2;
+        Assert(Invoke("ReuseEmptyDefaultFootprint", library, "NEW") == null, "A populated library was treated as a fresh library.");
+        components = 1;
+        inspectFailed = true;
+        bool rejected = false;
+        try { Invoke("ReuseEmptyDefaultFootprint", library, "NEW"); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is InvalidOperationException; }
+        Assert(rejected && name == "PCBCOMPONENT_1", "Failed geometry inspection allowed renaming.");
+        return 5;
+    }
+
+    private static int TestEmptyNamedFootprintRecovery()
+    {
+        bool boardGeometry = false, storedGeometry = false, brokenBoard = false, brokenComponent = false;
+        int destroyedBoard = 0, destroyedComponent = 0;
+        var graphic = new CallbackSdkProxy(typeof(PCB.IPCB_Track), c => null).GetTransparentProxy();
+        var boardIterator = new CallbackSdkProxy(typeof(PCB.IPCB_BoardIterator), c =>
+            c.MethodName == "Internal_FirstPCBObject" && boardGeometry ? graphic : null).GetTransparentProxy();
+        var groupIterator = new CallbackSdkProxy(typeof(PCB.IPCB_GroupIterator), c =>
+            c.MethodName == "Internal_FirstPCBObject" && storedGeometry ? graphic : null).GetTransparentProxy();
+        var component = new CallbackSdkProxy(typeof(PCB.IPCB_LibComponent), c =>
+        {
+            switch (c.MethodName)
+            {
+                case "GetState_Pattern": return "STM32F103C8T6_LQFP48";
+                case "Internal_GroupIterator_Create": return brokenComponent ? null : groupIterator;
+                case "GroupIterator_Destroy": destroyedComponent++; return null;
+                default: throw new InvalidOperationException("Unexpected component mutation: " + c.MethodName);
+            }
+        }).GetTransparentProxy();
+        var board = new CallbackSdkProxy(typeof(PCB.IPCB_Board), c =>
+        {
+            if (c.MethodName == "Internal_BoardIterator_Create") return brokenBoard ? null : boardIterator;
+            if (c.MethodName == "BoardIterator_Destroy") { destroyedBoard++; return null; }
+            throw new InvalidOperationException("Unexpected board mutation: " + c.MethodName);
+        }).GetTransparentProxy();
+        var library = new CallbackSdkProxy(typeof(PCB.IPCB_Library), c =>
+        {
+            switch (c.MethodName)
+            {
+                case "SetBoardToComponentByName": return (string)c.Args[0] == "STM32F103C8T6_LQFP48";
+                case "Internal_GetState_CurrentComponent": return component;
+                case "Internal_GetState_Board": return board;
+                default: throw new InvalidOperationException("Unexpected library mutation: " + c.MethodName);
+            }
+        }).GetTransparentProxy();
+        Assert((bool)Invoke("IsEmptyLibraryFootprint", library, component), "An empty named target cannot be resumed.");
+        Assert(destroyedBoard == 1 && destroyedComponent == 1, "Footprint inspection leaked iterators.");
+        boardGeometry = true;
+        Assert(!(bool)Invoke("IsEmptyLibraryFootprint", library, component), "A footprint with board graphics was considered empty.");
+        boardGeometry = false; storedGeometry = true;
+        Assert(!(bool)Invoke("IsEmptyLibraryFootprint", library, component), "Stored component graphics were ignored.");
+        storedGeometry = false; brokenBoard = true;
+        bool rejected = false;
+        try { Invoke("IsEmptyLibraryFootprint", library, component); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is InvalidOperationException; }
+        Assert(rejected, "A failed board inspection allowed regeneration.");
+        brokenBoard = false; brokenComponent = true;
+        rejected = false;
+        try { Invoke("IsEmptyLibraryFootprint", library, component); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is InvalidOperationException; }
+        Assert(rejected, "A failed stored-geometry inspection allowed regeneration.");
+        return 6;
+    }
+
+    private static int TestFootprintBoardCreation()
+    {
+        var editorPads = new List<PCB.IPCB_Pad>();
+        int position = 0, destroyed = 0;
+        bool dropLastPad = false;
+        var iterator = new CallbackSdkProxy(typeof(PCB.IPCB_BoardIterator), c =>
+        {
+            if (c.MethodName == "Internal_FirstPCBObject") position = 0;
+            else if (c.MethodName == "Internal_NextPCBObject") position++;
+            else return null;
+            return position < editorPads.Count ? editorPads[position] : null;
+        }).GetTransparentProxy();
+        var board = new CallbackSdkProxy(typeof(PCB.IPCB_Board), c =>
+        {
+            switch (c.MethodName)
+            {
+                case "AddPCBObject":
+                    if (!dropLastPad || editorPads.Count < 47) editorPads.Add((PCB.IPCB_Pad)c.Args[0]);
+                    return null;
+                case "Internal_BoardIterator_Create": return iterator;
+                case "BoardIterator_Destroy": destroyed++; return null;
+                default: throw new InvalidOperationException("Unexpected board operation: " + c.MethodName);
+            }
+        }).GetTransparentProxy();
+        var library = new CallbackSdkProxy(typeof(PCB.IPCB_Library), c =>
+        {
+            if (c.MethodName == "Internal_GetState_Board") return board;
+            throw new InvalidOperationException("Creation must not switch components or transfer detached primitives: " + c.MethodName);
+        }).GetTransparentProxy();
+        string error;
+        var specs = FootprintGenerator.Generate("LQFP48", new Dictionary<string, double> { { "pitch", 0.5 }, { "span", 9 } }, out error);
+        Func<PadSpec, PCB.IPCB_Pad> create = spec => (PCB.IPCB_Pad)new CallbackSdkProxy(typeof(PCB.IPCB_Pad), c =>
+            c.MethodName == "GetState_Name" ? spec.Name : null).GetTransparentProxy();
+        Invoke("PopulateFootprintBoard", library, board, specs, false, create);
+        Assert(editorPads.Count == 48 && editorPads[0].GetState_Name() == "1" && editorPads[47].GetState_Name() == "48",
+            "Generated pads must be attached to the selected library editor board with their numbering intact.");
+        Assert((int)Invoke("CountLibraryFootprintPads", library) == 48 && destroyed == 2,
+            "Creation and readback disagree about the editor board or leak iterators.");
+        editorPads.Clear(); dropLastPad = true;
+        bool rejected = false;
+        try { Invoke("PopulateFootprintBoard", library, board, specs, false, create); }
+        catch (TargetInvocationException ex) { rejected = ex.InnerException is InvalidOperationException && ex.InnerException.Message.Contains("47 of 48"); }
+        Assert(rejected, "Incomplete board registration must prevent successful creation and saving.");
+        return 3;
+    }
+
+    private static int TestAgentTaskTools()
+    {
+        var select = typeof(AgentEngine).GetMethod("SelectTaskTools", BindingFlags.NonPublic | BindingFlags.Static);
+        var all = MCPToolRegistry.GetAllTools().ToList();
+        var selected = (List<MCPTool>)select.Invoke(null, new object[] { all, "create me anywhere symbol and footprint stm32f103c8t6 fast" });
+        Assert(selected.Count < all.Count / 2 && selected.Any(t => t.Name == "sch_lib_add_symbol") &&
+            selected.Any(t => t.Name == "pcb_lib_add_pads") && selected.Any(t => t.Name == "pdf_render_page"),
+            "Library tasks must keep creation/evidence tools without sending the entire design catalog.");
+        Assert(!selected.Any(t => t.Name == "pcb_route_net" || t.Name == "sch_place_component"),
+            "Standalone library selection leaked unrelated design tools.");
+        var mixed = (List<MCPTool>)select.Invoke(null, new object[] { all, "Create a symbol and place it on the board" });
+        Assert(mixed.Count == all.Count, "Mixed library/design tasks lost required tools.");
+        var independent = typeof(AgentEngine).GetMethod("IsIndependentRead", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert((bool)independent.Invoke(null, new object[] { "memory_read" }) &&
+            !(bool)independent.Invoke(null, new object[] { "sch_lib_add_symbol" }),
+            "An optional memory read must not cancel subsequent calls; failed mutations must stop dependent edits.");
+        var hint = typeof(AgentEngine).GetMethod("AddLibraryNextStep", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert(((string)hint.Invoke(null, new object[] { "create_sch_library", "Created file", false })).Contains("sch_lib_add_symbol"),
+            "File creation must identify the unfinished component population step.");
+        Assert((string)hint.Invoke(null, new object[] { "create_sch_library", "Error: failed", true }) == "Error: failed",
+            "A failed library creation was presented as a populated container.");
+        return 6;
+    }
+
+    private static int TestCompactFootprintRows()
+    {
+        string json = "{\"rows\":[{\"first\":1,\"count\":12,\"x\":-4.25,\"y\":2.75,\"dy\":-0.5,\"size_x\":1.2,\"size_y\":0.3}," +
+            "{\"first\":13,\"count\":12,\"x\":-2.75,\"y\":-4.25,\"dx\":0.5,\"size_x\":0.3,\"size_y\":1.2}," +
+            "{\"first\":25,\"count\":12,\"x\":4.25,\"y\":-2.75,\"dy\":0.5,\"size_x\":1.2,\"size_y\":0.3}," +
+            "{\"first\":37,\"count\":12,\"x\":2.75,\"y\":4.25,\"dx\":-0.5,\"size_x\":0.3,\"size_y\":1.2}]}";
+        var pads = (List<PadSpec>)Invoke("ParseLibraryPads", json);
+        Assert(pads.Count == 48 && pads.Select(p => p.Name).Distinct().Count() == 48, "Compact rows lost pin numbers.");
+        Assert(pads[0].X == -4.25 && pads[0].Y == 2.75 && pads[11].Y == -2.75 &&
+            pads[12].X == -2.75 && pads[23].X == 2.75 && pads[24].Y == -2.75 &&
+            pads[35].Y == 2.75 && pads[36].X == 2.75 && pads[47].X == -2.75,
+            "Compact expansion changed QFP top-view numbering or row direction.");
+        Assert(pads[12].SizeX == 0.3 && pads[12].SizeY == 1.2 && pads[0].SizeX == 1.2,
+            "Compact expansion changed pad orientation.");
+        var raw = (List<PadSpec>)Invoke("ParseLibraryPads", "[{\"name\":\"A1\",\"x\":1,\"y\":2,\"size_x\":0.5,\"size_y\":0.6}]");
+        Assert(raw.Count == 1 && raw[0].Name == "A1" && raw[0].X == 1, "Legacy raw pad arrays broke.");
+        foreach (string invalid in new[] { "[]", "{\"rows\":[{\"count\":1.5}]}", "{\"rows\":[{\"count\":5000}]}",
+            "{\"rows\":[{\"count\":1,\"size_x\":-1}]}" })
+        {
+            bool rejected = false;
+            try { Invoke("ParseLibraryPads", invalid); }
+            catch (TargetInvocationException ex) { rejected = ex.InnerException is ArgumentException; }
+            Assert(rejected, "Invalid compact geometry was accepted before mutation.");
+        }
+        return 8;
+    }
+
     private sealed class SdkProxy : RealProxy
     {
         public readonly List<Tuple<string, object[]>> Calls = new List<Tuple<string, object[]>>();
@@ -117,7 +405,7 @@ public static class AgentContractTests
         {
             File.WriteAllText(Path.Combine(directory, "capture.md"), "# Old flat copy\ndescription: obsolete");
             File.WriteAllText(Path.Combine(directory, "schematic", "capture.md"),
-                "# Capture\ndescription: capture a circuit\ntopics: capture-alias\nrequires: legacy");
+                "# Capture\ndescription: capture a circuit\ntopics: capture-alias\nrequires: legacy\ntools: sch_get_component");
             File.WriteAllText(Path.Combine(directory, "pcb", "routing", "route.md"), "# Route\ndescription: route a net");
             File.WriteAllText(Path.Combine(directory, "legacy.md"), "# Legacy\ndescription: legacy flat skill");
             var scan = typeof(AgentSkills).GetMethod("ScanDirectory", BindingFlags.NonPublic | BindingFlags.Static);
@@ -129,13 +417,74 @@ public static class AgentContractTests
                 "Categorized skill did not override its stale flat deployment copy.");
             Assert(((List<string>)field(capture, "Topics")).Contains("capture-alias") &&
                 ((List<string>)field(capture, "Requires")).Contains("legacy"), "Nested skill metadata was lost.");
+            Assert(((List<string>)field(capture, "Tools")).Contains("sch_get_component"),
+                "Tool requirements after dependency metadata were not parsed.");
             Assert((string)field(skills.Single(s => (string)field(s, "Id") == "route"), "Category") == "pcb/routing",
                 "Nested category path was not normalized.");
             Assert((string)field(skills.Single(s => (string)field(s, "Id") == "legacy"), "Category") == "",
                 "Legacy flat skills are no longer supported.");
-            return 5;
+            var readBundle = typeof(AgentSkills).GetMethod("ReadSkillBundle", BindingFlags.NonPublic | BindingFlags.Static);
+            Func<string, string> read = names => (string)readBundle.Invoke(null, new object[] { scan.Invoke(null, new object[] { directory }), names });
+            string bundle = read("capture, legacy");
+            Assert(bundle.Contains("# Capture") && bundle.Contains("# Legacy") &&
+                bundle.IndexOf("=== Skill: legacy ===") == bundle.LastIndexOf("=== Skill: legacy ==="),
+                "Skill dependencies were omitted or duplicated.");
+            File.AppendAllText(Path.Combine(directory, "legacy.md"), "\nrequires: capture");
+            Assert(read("capture").Contains("# Legacy"), "A dependency cycle prevented bundle loading.");
+            Assert(read("missing").StartsWith("Error:"), "An unknown skill was accepted.");
+            File.AppendAllText(Path.Combine(directory, "legacy.md"), ", missing");
+            Assert(read("capture").StartsWith("Error:"), "Missing dependency returned a partial workflow as success.");
+            File.WriteAllText(Path.Combine(directory, "large.md"), "# Large\ndescription: large\n" + new string('x', 61000));
+            Assert(read("large").StartsWith("Error:"), "Oversized bundles must not silently truncate workflow instructions.");
+            Assert(AgentContext.FindPath() != null, "Packaged Altium context cannot be located.");
+            return 12;
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    private static int TestPdfPageSearch()
+    {
+        string fixture = Path.Combine(Path.GetTempPath(), "AI.PdfOrder-" + Guid.NewGuid().ToString("N") + ".pdf");
+        try
+        {
+            File.WriteAllText(fixture, "%PDF-1.4\n" +
+                "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n" +
+                "2 0 obj << /Type /Pages /Kids [5 0 R 3 0 R] /Count 2 >> endobj\n" +
+                "3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n" +
+                "4 0 obj << /Length 34 >> stream\nBT (SECOND_PHYSICAL_PAGE) Tj ET\nendstream endobj\n" +
+                "5 0 obj << /Type /Page /Parent 2 0 R /Contents 6 0 R >> endobj\n" +
+                "6 0 obj << /Length 33 >> stream\nBT (FIRST_PHYSICAL_PAGE) Tj ET\nendstream endobj\n%%EOF");
+            var extractor = typeof(AltiumHelper).Assembly.GetType("AI.Assistant.PdfTextExtractor");
+            object[] args = { fixture, null, null };
+            bool ok = (bool)extractor.GetMethod("TryExtract").Invoke(null, args);
+            var extracted = args[1] as List<string>;
+            Assert(ok && extracted.Count == 2 && extracted[0].Contains("FIRST_PHYSICAL_PAGE") &&
+                extracted[1].Contains("SECOND_PHYSICAL_PAGE"), "PDF text must follow the page tree, not file object order: " + args[2]);
+        }
+        finally { File.Delete(fixture); }
+        var pages = new List<string> {
+            "Contents: Pin definitions ........ 25",
+            null,
+            "Printed page 25: LQFP48 pinout with package-specific numbering",
+            "Printed page 99: LQFP48 mechanical drawing",
+            "An unrelated BGA package"
+        };
+        string found = (string)Invoke("FindPdfText", pages, "lqfp48|not present", 12);
+        Assert(found.Contains("=== PAGE 3 ===") && found.Contains("=== PAGE 4 ===") &&
+            !found.Contains("=== PAGE 1 ===") && !found.Contains("=== PAGE 5 ==="),
+            "PDF search must locate the selected package using physical pages and case-insensitive literal alternatives.");
+        string capped = (string)Invoke("FindPdfText", pages, "LQFP48", 1);
+        Assert(capped.Contains("=== PAGE 3 ===") && !capped.Contains("=== PAGE 4 ===") && capped.Contains("limit"),
+            "PDF search did not honor the requested result limit.");
+        Assert(((string)Invoke("FindPdfText", pages, "LQFP48", 0)).Contains("=== PAGE 3 ==="),
+            "PDF search must clamp a nonpositive limit.");
+        Assert(((string)Invoke("FindPdfText", pages, "missing", 12)).Contains("No text matches"),
+            "PDF search must distinguish missing text from verified absence of a graphical pinout.");
+        Assert(((string)Invoke("FindPdfText", pages, " | ", 12)).StartsWith("Error:"),
+            "PDF search accepted empty alternatives.");
+        Assert(MCPToolRegistry.GetTool("pdf_find_text").MaxResultChars >= 20000,
+            "PDF search results would be truncated by the generic agent result cap.");
+        return 7;
     }
 
     private static int TestChatResults()
@@ -251,6 +600,33 @@ public static class AgentContractTests
     public static int Run()
     {
         int checks = 0;
+        var historySize = typeof(AgentEngine).GetMethod("SummarizableHistoryChars", BindingFlags.NonPublic | BindingFlags.Static);
+        var history = new List<ChatMessage> { new ChatMessage { Role = "system", Content = new string('s', 100000) } };
+        history.Add(new ChatMessage { Role = "user", Content = "Inspect PDF", Attachments = new List<ChatAttachment> {
+            new ChatAttachment { Name = "page", FilePath = "missing-image.png", MediaType = "image/png" } } });
+        for (int i = 0; i < 10; i++) history.Add(new ChatMessage { Role = "user", Content = new string('r', 5000) });
+        Assert((long)historySize.Invoke(null, new object[] { history, 10 }) == "Inspect PDF".Length,
+            "Base prompt, recent turns or image payload triggered history summarization.");
+        history[1].Content = new string('o', 60000);
+        Assert((long)historySize.Invoke(null, new object[] { history, 10 }) == 60000,
+            "Large old text was excluded from history summarization.");
+        checks += 2;
+        foreach (var example in new Dictionary<string, int> {
+            { "LQFP100", 100 }, { "LQFP48", 48 }, { "QFP-48", 48 }, { "TQFP64", 64 },
+            { "SOIC8", 8 }, { "SOT23", 3 }, { "SOT23-5", 5 }, { "DIP16", 16 } })
+        {
+            string error;
+            var pads = FootprintGenerator.Generate(example.Key, null, out error);
+            Assert(error == null && pads != null && pads.Count == example.Value,
+                "Package pin count was parsed incorrectly: " + example.Key);
+            Assert(pads.Select(p => p.Name).Distinct().Count() == example.Value, "Package pad numbers are not unique.");
+            checks++;
+        }
+        checks += TestFootprintReadback();
+        checks += TestDefaultFootprintReuse();
+        checks += TestEmptyNamedFootprintRecovery();
+        checks += TestFootprintBoardCreation();
+        checks += TestAgentTaskTools();
         var buildUserPrompt = typeof(AgentEngine).GetMethod("BuildUserPrompt", BindingFlags.NonPublic | BindingFlags.Static);
         foreach (string request in new[] {
             "create me any symbol and footprint for stm32f103c8t6",
@@ -342,9 +718,11 @@ public static class AgentContractTests
         checks += 2;
         checks += TestSessions();
         checks += TestSkillDiscovery();
+        checks += TestCompactFootprintRows();
         checks += TestSymbolLayout();
         checks += TestProjectPaths();
         checks += TestChatResults();
+        checks += TestPdfPageSearch();
         foreach (string name in new[] { ".", "..", @"..\outside", @"folder\child", @"C:\outside", "file:stream" })
         {
             var resolved = typeof(DesignCheckpoint).GetMethod("ResolveCheckpointDir", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { name });

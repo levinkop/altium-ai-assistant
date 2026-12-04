@@ -1,6 +1,6 @@
 # Grill the design intent
 
-description: Relentlessly interview the user about design intent before acting. Use when the task is vague ("make this board", "add USB", "fix my design") or the user asks to be grilled / stress-tested.
+description: Resolve missing design requirements with a short focused interview. Use when the task is vague ("make this board", "add USB", "fix my design") or the user asks to be grilled / stress-tested.
 
 ## When to use
 The user gives a task that implies real design decisions but did not state constraints:
@@ -23,9 +23,10 @@ DFM constraints, or priorities. Skipping this is how the agent builds the wrong 
    (a part's footprint, a net class rule, a library name), look it up with tools
    (`get_open_library_info`, `pcb_list_rules`, `cmp_db_query`, `datasheet_fetch`) —
    never ask the user for something you can read yourself.
-5. The decisions are the user's. Do not act until the frontier is empty: every branch
-   visited, nothing left silently assumed. Confirm the shared understanding in one
-   short summary before making changes.
+5. Ask only questions that block the next correct design decision. Reuse settled
+   requirements, distinguish requirements from routine implementation choices, and
+   continue independent authorized work. Do not delay a clear bounded task for a
+   whole-board interview. Record unresolved constraints without claiming signoff.
 
 ## Rules
 - One round = one full frontier. Do not advance while earlier questions are open.

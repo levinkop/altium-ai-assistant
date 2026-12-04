@@ -3,6 +3,12 @@
 description: Create, locate, register, save and reopen Altium project documents and libraries without losing project context. Use when creating a project, adding files, organizing project folders or diagnosing missing documents.
 tools: get_project_summary, get_project_documents, get_current_project_name, create_project, create_schematic_sheet, create_pcb_document, create_sch_library, create_pcb_library, project_add_document, open_document, save_document, save_all_documents
 
+## Standalone library fast path
+For library-only work read the focused library once if it may be the target. Otherwise
+create at the user path or documented default and retain the returned absolute path.
+Populate and verify named entries immediately. Skip project inventory, membership checks
+and project memory when no saved project is involved. A file is not a component.
+
 ## Establish the target
 1. Read the active project summary and document inventory. Record the full ProjectPath,
    ProjectDirectory and exact paths, document kinds, open state and disk existence.

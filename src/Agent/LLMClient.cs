@@ -217,6 +217,9 @@ namespace AI.Assistant
                 var contentSb = new StringBuilder();
                 var reasoningSb = new StringBuilder();
                 var toolCalls = new Dictionary<int, ToolCallInfo>();
+                bool completed = false;
+                string finishReason = null;
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
 
                 using (var req = new HttpRequestMessage(HttpMethod.Post, url))
                 {
@@ -242,18 +245,24 @@ namespace AI.Assistant
                             // Aborting the underlying stream breaks the pending read, which
                             // turns a cancellation into a fast OperationCanceledException.
                             string line;
-                            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                            while ((line = await ReadStreamLineAsync(reader, stream, ct).ConfigureAwait(false)) != null)
                             {
                                 if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
                                 string data = line.Substring(5).Trim();
-                                if (data == "[DONE]") break;
+                                if (data == "[DONE]") { completed = true; break; }
 
                                 JObject chunk;
                                 try { chunk = JObject.Parse(data); }
-                                catch (Exception ex) { Catch.Log("ChatStream.Parse", ex); continue; }
+                                catch (Exception ex) { throw new InvalidDataException("Invalid provider stream JSON; partial response was discarded.", ex); }
+                                if (chunk["error"] != null) throw new InvalidDataException("Provider stream error: " + Truncate(chunk["error"].ToString(), 400));
 
                                 var choice = chunk["choices"] is JArray choices && choices.Count > 0 ? choices[0] : null;
                                 if (choice == null) continue;
+                                if (choice["finish_reason"]?.Type == JTokenType.String)
+                                {
+                                    finishReason = (string)choice["finish_reason"];
+                                    completed = true;
+                                }
                                 var delta = choice["delta"];
                                 if (delta == null) continue;
 
@@ -307,10 +316,12 @@ namespace AI.Assistant
 
                 if (ct.IsCancellationRequested)
                     ct.ThrowIfCancellationRequested();
+                Log("stream completed in " + elapsed.ElapsedMilliseconds + " ms; finish=" + (finishReason ?? "[DONE]/EOF") +
+                    "; content_chars=" + contentSb.Length + "; reasoning_chars=" + reasoningSb.Length + "; tool_calls=" + toolCalls.Count);
+                string streamError = ValidateStreamCompletion(completed, finishReason);
+                if (streamError != null) return new LLMChatResult { Error = streamError };
 
                 string assistantContent = contentSb.ToString();
-                if (string.IsNullOrWhiteSpace(assistantContent) && reasoningSb.Length > 0)
-                    assistantContent = reasoningSb.ToString();
 
                 var result = new ChatMessage { Role = "assistant", Content = assistantContent };
                 if (toolCalls.Count > 0)
@@ -329,11 +340,12 @@ namespace AI.Assistant
                 {
                     Log("response empty (no content, no tool_calls)");
                 }
-                return new LLMChatResult { Message = result };
+                return CompleteResponse(result);
             }
             catch (OperationCanceledException)
             {
-                throw;
+                if (ct.IsCancellationRequested) throw;
+                return new LLMChatResult { Error = "Provider request timed out; the user did not cancel the run." };
             }
             catch (Exception ex)
             {
@@ -341,6 +353,48 @@ namespace AI.Assistant
                     throw new OperationCanceledException(ct);
                 Log("stream error " + ex.Message);
                 return new LLMChatResult { Error = ex.Message };
+            }
+        }
+
+        private static string ValidateStreamCompletion(bool completed, string finishReason)
+        {
+            if (!completed) return "Provider stream ended without a completion marker; partial response was discarded.";
+            if (finishReason == "length" || finishReason == "max_tokens") return "Provider output limit reached; partial tool arguments were not executed. Reduce the requested batch size.";
+            if (finishReason == "content_filter" || finishReason == "refusal") return "Provider declined the response; no tool calls were executed.";
+            return null;
+        }
+
+        private static LLMChatResult CompleteResponse(ChatMessage message)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var call in message.ToolCalls ?? new List<ToolCallInfo>())
+            {
+                if (string.IsNullOrWhiteSpace(call.FunctionName) || string.IsNullOrWhiteSpace(call.Id) || !ids.Add(call.Id))
+                    return new LLMChatResult { Error = "Provider returned an invalid tool name or duplicate/missing call ID; no calls were executed." };
+                try { JObject.Parse(string.IsNullOrWhiteSpace(call.FunctionArguments) ? "{}" : call.FunctionArguments); }
+                catch (Exception ex)
+                {
+                    return new LLMChatResult { Error = "Provider returned invalid JSON tool arguments; the entire call batch was discarded: " + ex.Message };
+                }
+            }
+            return new LLMChatResult { Message = message };
+        }
+
+        private static async Task<string> ReadStreamLineAsync(StreamReader reader, Stream stream, CancellationToken ct)
+        {
+            using (var idle = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                Task<string> read = reader.ReadLineAsync();
+                Task delay = Task.Delay(TimeSpan.FromSeconds(90), idle.Token);
+                if (await Task.WhenAny(read, delay).ConfigureAwait(false) == read)
+                {
+                    idle.Cancel();
+                    return await read.ConfigureAwait(false);
+                }
+                stream.Dispose();
+                try { await read.ConfigureAwait(false); } catch { }
+                ct.ThrowIfCancellationRequested();
+                throw new TimeoutException("Provider stream was idle for 90 seconds; partial response was discarded.");
             }
         }
 
@@ -417,18 +471,14 @@ namespace AI.Assistant
                 var choice = json["choices"] is JArray choices && choices.Count > 0 ? choices[0] : null;
                 if (choice == null)
                     return new LLMChatResult { Error = "No choices in LLM response" };
+                string completionError = ValidateStreamCompletion(true, (string)choice["finish_reason"]);
+                if (completionError != null) return new LLMChatResult { Error = completionError };
 
                 var message = choice["message"];
                 if (message == null)
                     return new LLMChatResult { Error = "No message in LLM response" };
 
                 string content = message["content"]?.Value<string>() ?? "";
-                if (string.IsNullOrWhiteSpace(content))
-                {
-                    string reasoning = message["reasoning_content"]?.Value<string>() ?? "";
-                    if (!string.IsNullOrWhiteSpace(reasoning))
-                        content = reasoning;
-                }
 
                 var result = new ChatMessage
                 {
@@ -481,11 +531,12 @@ namespace AI.Assistant
                     }
                 }
 
-                return new LLMChatResult { Message = result };
+                return CompleteResponse(result);
             }
             catch (OperationCanceledException)
             {
-                throw;
+                if (ct.IsCancellationRequested) throw;
+                return new LLMChatResult { Error = "Provider request timed out; the user did not cancel the run." };
             }
             catch (Exception ex)
             {
@@ -506,7 +557,7 @@ namespace AI.Assistant
                 var body = new JObject
                 {
                     ["model"] = profile.Model,
-                    ["max_tokens"] = 4096,
+                    ["max_tokens"] = 8192,
                     ["stream"] = true,
                     ["messages"] = msgs
                 };
@@ -537,6 +588,8 @@ namespace AI.Assistant
 
                 var contentSb = new StringBuilder();
                 var toolCalls = new Dictionary<int, ToolCallInfo>();
+                bool completed = false;
+                string finishReason = null;
 
                 using (var req = new HttpRequestMessage(HttpMethod.Post, url))
                 {
@@ -560,12 +613,19 @@ namespace AI.Assistant
                             string eventType = null;
                             var dataSb = new StringBuilder();
                             string line;
-                            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                            while ((line = await ReadStreamLineAsync(reader, stream, ct).ConfigureAwait(false)) != null)
                             {
                                 if (line.Length == 0)
                                 {
                                     if (eventType != null && dataSb.Length > 0)
+                                    {
+                                        var ev = JObject.Parse(dataSb.ToString());
+                                        if (eventType == "error") throw new InvalidDataException("Provider stream error: " + Truncate(dataSb.ToString(), 400));
+                                        if (eventType == "message_delta") finishReason = (string)ev["delta"]?["stop_reason"];
+                                        if (eventType == "message_stop") completed = true;
                                         await ProcessAnthropicEventAsync(eventType, dataSb.ToString(), contentSb, toolCalls, onText);
+                                    }
+                                    if (completed) break;
                                     eventType = null;
                                     dataSb.Clear();
                                     continue;
@@ -583,6 +643,8 @@ namespace AI.Assistant
                     ct.ThrowIfCancellationRequested();
 
                 var result = new ChatMessage { Role = "assistant", Content = contentSb.ToString() };
+                string streamError = ValidateStreamCompletion(completed, finishReason);
+                if (streamError != null) return new LLMChatResult { Error = streamError };
                 if (toolCalls.Count > 0)
                 {
                     result.ToolCalls = new List<ToolCallInfo>();
@@ -595,11 +657,12 @@ namespace AI.Assistant
                         Log("tool_call(anthropic) " + tc.FunctionName + "(" + Truncate(tc.FunctionArguments, 300) + ")");
                     }
                 }
-                return new LLMChatResult { Message = result };
+                return CompleteResponse(result);
             }
             catch (OperationCanceledException)
             {
-                throw;
+                if (ct.IsCancellationRequested) throw;
+                return new LLMChatResult { Error = "Provider request timed out; the user did not cancel the run." };
             }
             catch (Exception ex)
             {
@@ -682,19 +745,19 @@ namespace AI.Assistant
                 }
                 if (m.Role == "tool")
                 {
-                    msgs.Add(new JObject
+                    var block = new JObject
                     {
-                        ["role"] = "user",
-                        ["content"] = new JArray
-                        {
-                            new JObject
-                            {
-                                ["type"] = "tool_result",
-                                ["tool_use_id"] = m.ToolCallId,
-                                ["content"] = m.Content ?? ""
-                            }
-                        }
-                    });
+                        ["type"] = "tool_result",
+                        ["tool_use_id"] = m.ToolCallId,
+                        ["content"] = m.Content ?? ""
+                    };
+                    // All results for one assistant batch belong in the same user turn.
+                    var previous = msgs.Last as JObject;
+                    var blocks = previous?["content"] as JArray;
+                    if ((string)previous?["role"] == "user" && blocks != null &&
+                        blocks.Count > 0 && (string)blocks[0]["type"] == "tool_result")
+                        blocks.Add(block);
+                    else msgs.Add(new JObject { ["role"] = "user", ["content"] = new JArray(block) });
                     continue;
                 }
                 if (m.Role == "assistant" && m.ToolCalls != null && m.ToolCalls.Count > 0)
@@ -732,7 +795,7 @@ namespace AI.Assistant
                 var body = new JObject
                 {
                     ["model"] = profile.Model,
-                    ["max_tokens"] = 4096,
+                    ["max_tokens"] = 8192,
                     ["messages"] = msgs
                 };
                 if (system != null)
@@ -774,6 +837,8 @@ namespace AI.Assistant
                     return new LLMChatResult { Error = call.Error };
 
                 var json = JObject.Parse(call.Raw);
+                string completionError = ValidateStreamCompletion(true, (string)json["stop_reason"]);
+                if (completionError != null) return new LLMChatResult { Error = completionError };
                 var result = new ChatMessage { Role = "assistant", Content = "" };
                 if (json["content"] is JArray blocks2)
                 {
@@ -796,11 +861,12 @@ namespace AI.Assistant
                     if (tcs.Count > 0)
                         result.ToolCalls = tcs;
                 }
-                return new LLMChatResult { Message = result };
+                return CompleteResponse(result);
             }
             catch (OperationCanceledException)
             {
-                throw;
+                if (ct.IsCancellationRequested) throw;
+                return new LLMChatResult { Error = "Provider request timed out; the user did not cancel the run." };
             }
             catch (Exception ex)
             {

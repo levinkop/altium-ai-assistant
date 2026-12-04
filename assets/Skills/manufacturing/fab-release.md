@@ -5,8 +5,9 @@ tools: pcb_run_drc, pcb_export_outputs, pcb_export_step, outjob_list_outputs, de
 
 ## Steps
 
-1. Finish the design: `pcb_update_from_schematic`, then `pcb_list_unrouted` / `pcb_unrouted_summary`
-   and route or waive every connection.
+1. Check saved source/board alignment. Transfer only required and authorized changes;
+   inspect the ECO. Check unrouted connections and report opens. Never waive a connection
+   just to enable release; do not silently change the design during output generation.
 2. Run `pcb_run_drc` and `pcb_list_violations`; fix all errors. Run `design_health_report`
    for a combined view (outline, stackup, DRC, BOM alignment, unrouted).
 3. Verify the stackup with `pcb_get_layer_stack` (copper weights, dielectric thickness).

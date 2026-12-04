@@ -45,11 +45,14 @@ namespace AI.Assistant
 
                 if (objects.Count == 0) { error = "Error: no PDF objects found (not a valid PDF)."; return false; }
 
-                List<PdfObject> pages = objects.Values
-                    .OrderBy(o => o.Offset)
-                    .Where(o => (o.Value as Dictionary<string, object>) is Dictionary<string, object> && IsName((Dictionary<string, object>)o.Value, "Type", "Page"))
-                    .Take(MaxPages)
-                    .ToList();
+                var pages = new List<PdfObject>();
+                foreach (PdfObject o in objects.Values.OrderBy(x => x.Offset))
+                {
+                    if (!(o.Value is Dictionary<string, object> catalog) || !IsName(catalog, "Type", "Catalog")) continue;
+                    var root = catalog.TryGetValue("/Pages", out object reference) ? ResolveDict(objects, reference) : null;
+                    if (root is Dictionary<string, object> tree) CollectPages(objects, tree, pages, MaxPages);
+                    if (pages.Count > 0) break;
+                }
 
                 if (pages.Count == 0)
                 {
@@ -60,6 +63,10 @@ namespace AI.Assistant
                         if (pages.Count > 0) break;
                     }
                 }
+                if (pages.Count == 0)
+                    pages = objects.Values.OrderBy(o => o.Offset)
+                        .Where(o => o.Value is Dictionary<string, object> d && IsName(d, "Type", "Page"))
+                        .Take(MaxPages).ToList();
                 if (pages.Count == 0) { error = "Error: no pages found in the PDF."; return false; }
 
                 var result = new List<string>(pages.Count);
@@ -436,8 +443,11 @@ namespace AI.Assistant
             return d.TryGetValue("/" + key, out object v) && v is string s && s.Equals("/" + name, StringComparison.Ordinal);
         }
 
-        private static void CollectPages(Dictionary<int, PdfObject> objects, Dictionary<string, object> pagesDict, List<PdfObject> acc, int limit)
+        private static void CollectPages(Dictionary<int, PdfObject> objects, Dictionary<string, object> pagesDict, List<PdfObject> acc, int limit,
+            HashSet<Dictionary<string, object>> visited = null)
         {
+            if (visited == null) visited = new HashSet<Dictionary<string, object>>();
+            if (!visited.Add(pagesDict)) return;
             if (acc.Count >= limit || !pagesDict.TryGetValue("/Kids", out object kids)) return;
             if (!(kids is List<object> kidsArr)) return;
             foreach (object kid in kidsArr)
@@ -447,7 +457,7 @@ namespace AI.Assistant
                 var kd = ko != null ? ko.Value as Dictionary<string, object> : null;
                 if (kd == null) continue;
                 if (IsName(kd, "Type", "Page")) acc.Add(ko);
-                else if (IsName(kd, "Type", "Pages")) CollectPages(objects, kd, acc, limit);
+                else if (IsName(kd, "Type", "Pages")) CollectPages(objects, kd, acc, limit, visited);
             }
         }
 

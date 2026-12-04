@@ -208,7 +208,10 @@ namespace AI.Assistant
                 if (added != null)
                     return "Error: document saved at " + resolved + " but could not be added to the current project: " + added;
                 return "Created '" + kind + "' document: " + resolved +
-                    (string.IsNullOrEmpty(projectPath) ? " (standalone)" : " in project " + projectPath);
+                    (string.IsNullOrEmpty(projectPath) ? " (standalone)" : " in project " + projectPath) +
+                    (kind == "SCHLIB" ? ". Empty library container; no requested symbol has been created. Next: sch_lib_add_symbol with verified pins."
+                    : kind == "PCBLIB" ? ". Empty library container; no requested footprint has been created. Next: pcb_lib_add_pads or pcb_lib_generate_footprint."
+                    : "");
             }
             catch (Exception ex)
             {

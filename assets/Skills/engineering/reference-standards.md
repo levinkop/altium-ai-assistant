@@ -4,6 +4,12 @@ description: Reference data for board fabrication and standards: trace current, 
 
 topics: standards, ipc, ipc-2221, ipc-7351, e-series, clearances, copper, trace-current, via, board-thickness, manufacturing, dfm
 
+## Applicability
+All numerical examples below are starting estimates, not normative requirements.
+The exact device/reference design, operating corners and fabricator constraints govern.
+Load engineering-design-basis for decisions; report assumptions and unresolved margins.
+
+
 ## When to use
 The user asks for a number or rule: "how much current can a 0.5 mm trace carry?", "what clearance?", "standard resistor values", "which board thickness?". Or before running a DFM/manufacturing review. Never guess these numbers - read this skill or the datasheet.
 

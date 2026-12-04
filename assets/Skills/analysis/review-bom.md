@@ -9,7 +9,8 @@ The user asks to check/review/export the BOM, prepare purchasing data.
 1. `bom_validate` — collects components from all sheets and lists issues
    (missing footprint, missing comment/value, duplicate designators).
 2. `bom_extract(grouped=true)` — grouped BOM with quantities and designator lists.
-3. Fix issues one by one:
+3. For review/export report findings without design edits. If repair is requested,
+   fix issues one by one within that scope:
    - missing value: `sch_set_comment(designator, value)` (ask the user when the value is not derivable);
    - missing footprint: `sch_set_footprint(designator, footprintName, libraryPath, sheet)`
      after confirming the package; verify the current PCBLIB model in `sch_get_component`;

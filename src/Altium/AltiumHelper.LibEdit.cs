@@ -67,21 +67,12 @@ namespace AI.Assistant
                 string save = SaveDocument(null);
                 return save + " (library has no file path yet - use save_document with fullPath).";
             }
-            object saverObj = null;
-            try
-            {
-                saverObj = lib.Internal_LibraryLoaderSaver_Create();
-                bool ok = saverObj is IPCB_LibraryLoaderSaver saver && saver.SaveToFile(lib, path);
-                return ok ? "Saved " + Path.GetFileName(path) : "Warning: could not save " + path + " - use save_document.";
-            }
-            catch (Exception ex) { return "Warning: could not save " + path + ": " + ex.Message; }
-            finally
-            {
-                if (saverObj != null)
-                {
-                    try { lib.LibraryLoaderSaver_Destroy(ref saverObj); } catch (Exception ex) { Catch.Log(ex); }
-                }
-            }
+            // Save through the editor so its current board is committed to the library.
+            string focused = OpenDocument(path);
+            if (ToolResult.From(focused).IsError) return focused;
+            string result = SaveDocument(null);
+            if (!ToolResult.From(result).IsError) FitLibraryObjects(lib.Internal_GetState_Board() as IPCB_Board);
+            return result;
         }
 
         private static IPCB_LibComponent FindLibComponent(IPCB_Library lib, string footprintName)
@@ -115,7 +106,7 @@ namespace AI.Assistant
             return pads;
         }
 
-        private static bool TryPadBounds(List<IPCB_Pad> pads, out double minX, out double minY, out double maxX, out double maxY)
+        private static bool TryPadBounds(IPCB_Board board, List<IPCB_Pad> pads, out double minX, out double minY, out double maxX, out double maxY)
         {
             minX = minY = double.MaxValue;
             maxX = maxY = double.MinValue;
@@ -124,8 +115,8 @@ namespace AI.Assistant
             {
                 try
                 {
-                    double cx = CoordToMMs(pad.GetState_XLocation());
-                    double cy = CoordToMMs(pad.GetState_YLocation());
+                    double cx = CoordToMMs(pad.GetState_XLocation() - board.GetState_XOrigin());
+                    double cy = CoordToMMs(pad.GetState_YLocation() - board.GetState_YOrigin());
                     double sx = CoordToMMs(pad.GetState_TopXSize());
                     double sy = CoordToMMs(pad.GetState_TopYSize());
                     minX = Math.Min(minX, cx - sx / 2); maxX = Math.Max(maxX, cx + sx / 2);
@@ -137,13 +128,23 @@ namespace AI.Assistant
             return any;
         }
 
+        private static int LibraryX(IPCB_Board board, double localMm)
+        {
+            return checked(board.GetState_XOrigin() + MMsToCoord(localMm));
+        }
+
+        private static int LibraryY(IPCB_Board board, double localMm)
+        {
+            return checked(board.GetState_YOrigin() + MMsToCoord(localMm));
+        }
+
         private static void AddLibTrack(IPCB_Board board, int layer, double x1, double y1, double x2, double y2, double widthMm)
         {
             var track = (IPCB_Track)PcbCreate(PCB.TObjectId.eTrackObject);
-            track.SetState_X1(MMsToCoord(x1));
-            track.SetState_Y1(MMsToCoord(y1));
-            track.SetState_X2(MMsToCoord(x2));
-            track.SetState_Y2(MMsToCoord(y2));
+            track.SetState_X1(LibraryX(board, x1));
+            track.SetState_Y1(LibraryY(board, y1));
+            track.SetState_X2(LibraryX(board, x2));
+            track.SetState_Y2(LibraryY(board, y2));
             track.SetState_Width(MMsToCoord(widthMm));
             track.SetState_Layer(layer);
             board.AddPCBObject(track);
@@ -160,8 +161,8 @@ namespace AI.Assistant
         private static void AddLibArc(IPCB_Board board, int layer, double cx, double cy, double radius, double start, double end, double widthMm)
         {
             var arc = (IPCB_Arc)PcbCreate(PCB.TObjectId.eArcObject);
-            arc.SetState_CenterX(MMsToCoord(cx));
-            arc.SetState_CenterY(MMsToCoord(cy));
+            arc.SetState_CenterX(LibraryX(board, cx));
+            arc.SetState_CenterY(LibraryY(board, cy));
             arc.SetState_Radius(MMsToCoord(radius));
             arc.SetState_StartAngle(start);
             arc.SetState_EndAngle(end);
@@ -174,8 +175,8 @@ namespace AI.Assistant
         {
             var txt = (IPCB_Text)PcbCreate(PCB.TObjectId.eTextObject);
             txt.SetState_Text(text ?? "");
-            txt.SetState_XLocation(MMsToCoord(x));
-            txt.SetState_YLocation(MMsToCoord(y));
+            txt.SetState_XLocation(LibraryX(board, x));
+            txt.SetState_YLocation(LibraryY(board, y));
             txt.SetState_Size(MMsToCoord(heightMm));
             txt.SetState_Layer(layer);
             try { txt.SetState_Rotation(rotation); } catch (Exception ex) { Catch.Log(ex); }
@@ -195,10 +196,11 @@ namespace AI.Assistant
             {
                 IPCB_LibComponent comp = FindLibComponent(lib, footprintName);
                 if (comp == null) return "Error: footprint '" + footprintName + "' not found in the library.";
-                List<IPCB_Pad> pads = ComponentPads(comp);
+                SelectLibraryFootprint(lib, footprintName);
+                List<IPCB_Pad> pads = LibraryBoardPads(board);
                 if (pads.Count == 0) return "Error: footprint '" + footprintName + "' has no pads - add pads first.";
 
-                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: could not read pad bounds.";
+                if (!TryPadBounds(board, pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: could not read pad bounds.";
 
                 bool bottom = pads.Any(p => SafeStr(() => LayerNameOf(p)).IndexOf("bottom", StringComparison.OrdinalIgnoreCase) >= 0);
                 int overlay = (int)(bottom ? TV6_Layer.eV6_BottomOverlay : TV6_Layer.eV6_TopOverlay);
@@ -209,8 +211,7 @@ namespace AI.Assistant
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 try
                 {
-                    lib.SetState_CurrentComponent(comp);
-                    lib.SetCurrentComponentReference(0, 0);
+                    SelectLibraryFootprint(lib, footprintName);
 
                     AddLibRect(board, overlay, minX - margin_mm, minY - margin_mm, maxX + margin_mm, maxY + margin_mm, 0.15);
                     AddLibRect(board, courtyard, minX - margin_mm - courtyard_mm, minY - margin_mm - courtyard_mm,
@@ -224,6 +225,7 @@ namespace AI.Assistant
                 }
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SavePcbLibrary(lib);
+                if (ToolResult.From(save).IsError) return save;
                 return "Added silkscreen, courtyard and RefDes to '" + footprintName + "'. " + save;
             });
         }
@@ -256,7 +258,7 @@ namespace AI.Assistant
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 try
                 {
-                    lib.SetState_CurrentComponent(comp);
+                    SelectLibraryFootprint(lib, footprintName);
                     foreach (object raw in items)
                     {
                         var g = raw as Dictionary<string, object>
@@ -289,8 +291,8 @@ namespace AI.Assistant
                                 break;
                             case "fill":
                                 var fill = (IPCB_Fill)PcbCreate(PCB.TObjectId.eFillObject);
-                                fill.SetState_LocationX(MMsToCoord(Math.Min(DesignJson.Num(g, "x1"), DesignJson.Num(g, "x2"))));
-                                fill.SetState_LocationY(MMsToCoord(Math.Min(DesignJson.Num(g, "y1"), DesignJson.Num(g, "y2"))));
+                                fill.SetState_LocationX(LibraryX(board, Math.Min(DesignJson.Num(g, "x1"), DesignJson.Num(g, "x2"))));
+                                fill.SetState_LocationY(LibraryY(board, Math.Min(DesignJson.Num(g, "y1"), DesignJson.Num(g, "y2"))));
                                 fill.SetState_Width(MMsToCoord(Math.Abs(DesignJson.Num(g, "x2") - DesignJson.Num(g, "x1"))));
                                 fill.SetState_Length(MMsToCoord(Math.Abs(DesignJson.Num(g, "y2") - DesignJson.Num(g, "y1"))));
                                 fill.SetState_Layer(layer);
@@ -312,6 +314,7 @@ namespace AI.Assistant
                 }
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SavePcbLibrary(lib);
+                if (ToolResult.From(save).IsError) return save;
                 return "Added " + added + " graphic object(s) to '" + footprintName + "'. " + save;
             });
         }
@@ -329,7 +332,7 @@ namespace AI.Assistant
                 IPCB_LibComponent comp = FindLibComponent(lib, footprintName);
                 if (comp == null) return "Error: footprint '" + footprintName + "' not found in the library.";
                 List<IPCB_Pad> pads = ComponentPads(comp);
-                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: footprint has no pads; pass explicit length_mm/width_mm.";
+                if (!TryPadBounds(board, pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: footprint has no pads; pass explicit length_mm/width_mm.";
                 if (length_mm > 0 && width_mm > 0)
                 {
                     double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -342,15 +345,15 @@ namespace AI.Assistant
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 try
                 {
-                    lib.SetState_CurrentComponent(comp);
+                    SelectLibraryFootprint(lib, footprintName);
                     var body = (IPCB_ComponentBody)PcbCreate(PCB.TObjectId.eComponentBodyObject);
                     body.SetState_Layer((int)TV6_Layer.eV6_TopLayer);
 
                     var contour = (IPCB_Contour)((IPCB_ServerInterface)srv).Internal_PCBContourFactory();
-                    contour.AddPoint(MMsToCoord(minX), MMsToCoord(minY));
-                    contour.AddPoint(MMsToCoord(maxX), MMsToCoord(minY));
-                    contour.AddPoint(MMsToCoord(maxX), MMsToCoord(maxY));
-                    contour.AddPoint(MMsToCoord(minX), MMsToCoord(maxY));
+                    contour.AddPoint(LibraryX(board, minX), LibraryY(board, minY));
+                    contour.AddPoint(LibraryX(board, maxX), LibraryY(board, minY));
+                    contour.AddPoint(LibraryX(board, maxX), LibraryY(board, maxY));
+                    contour.AddPoint(LibraryX(board, minX), LibraryY(board, maxY));
                     body.SetOutlineContour(contour);
 
                     object model = body.Internal_ModelFactory_CreateExtruded(0, MMsToCoord(height_mm), 0xFF808080);
@@ -368,6 +371,7 @@ namespace AI.Assistant
                 }
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SavePcbLibrary(lib);
+                if (ToolResult.From(save).IsError) return save;
                 return "Added extruded 3D body (" + height_mm + " mm) to '" + footprintName + "'. " + save;
             });
         }
@@ -391,7 +395,7 @@ namespace AI.Assistant
                 try { board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
                 try
                 {
-                    lib.SetState_CurrentComponent(comp);
+                    SelectLibraryFootprint(lib, footprintName);
                     var body = (IPCB_ComponentBody)PcbCreate(PCB.TObjectId.eComponentBodyObject);
                     body.SetState_Layer((int)TV6_Layer.eV6_TopLayer);
                     object model = body.Internal_ModelFactory_FromFilename(modelPath, false);
@@ -407,6 +411,7 @@ namespace AI.Assistant
                 }
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SavePcbLibrary(lib);
+                if (ToolResult.From(save).IsError) return save;
                 return "Embedded 3D model " + Path.GetFileName(modelPath) + " into '" + footprintName + "'. " + save;
             });
         }
@@ -424,6 +429,7 @@ namespace AI.Assistant
                 try { IPCB_LibraryHelper.RemoveComponent(lib, ref toRemove); } catch (Exception ex) { Catch.Log(ex); }
                 try { lib.RefreshView(); } catch (Exception ex) { Catch.Log(ex); }
                 string save = SavePcbLibrary(lib);
+                if (ToolResult.From(save).IsError) return save;
                 return "Deleted footprint '" + footprintName + "'. " + save;
             });
         }
@@ -577,18 +583,16 @@ namespace AI.Assistant
         /// Adds silk/courtyard/RefDes to a footprint that was just built by the generator.
         /// Runs inside the existing PreProcess/undo bracket of the caller.
         /// </summary>
-        private static void AddGeneratedFootprintGraphics(IPCB_Library lib, IPCB_Board board, IPCB_LibComponent comp)
+        private static void AddGeneratedFootprintGraphics(IPCB_Board board, List<IPCB_Pad> pads)
         {
             try
             {
-                List<IPCB_Pad> pads = ComponentPads(comp);
-                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return;
+                if (!TryPadBounds(board, pads, out double minX, out double minY, out double maxX, out double maxY)) return;
 
                 bool bottom = pads.Any(p => SafeStr(() => LayerNameOf(p)).IndexOf("bottom", StringComparison.OrdinalIgnoreCase) >= 0);
                 int overlay = (int)(bottom ? TV6_Layer.eV6_BottomOverlay : TV6_Layer.eV6_TopOverlay);
                 int courtyard = (int)TV6_Layer.eV6_Mechanical15;
 
-                lib.SetState_CurrentComponent(comp);
                 AddLibRect(board, overlay, minX - 0.15, minY - 0.15, maxX + 0.15, maxY + 0.15, 0.15);
                 AddLibRect(board, courtyard, minX - 0.40, minY - 0.40, maxX + 0.40, maxY + 0.40, 0.05);
                 AddLibText(board, overlay, ".Designator", minX - 0.15, maxY + 0.45, 1.0, 0, bottom);
