@@ -19,8 +19,9 @@ namespace AI.Assistant
         private const string XamlResource = "AI.Assistant.Agent.AgentSettingsForm.xaml";
 
         private readonly List<AgentProfile> _profiles;
-        private ListBox _agentList;
-        private Button _apiKeysButton;
+        private ComboBox _agentList;
+        private ComboBox _providerBox;
+        private Button _addButton;
         private Button _deleteButton;
         private Button _saveButton;
         private TextBox _nameBox;
@@ -30,6 +31,7 @@ namespace AI.Assistant
         private TextBox _keyBox;
         private TextBlock _configPathLabel;
         private bool _loading;
+        private AgentProfile _selectedProfile;
         private int _modelRequest;
         private Button _refreshModelsButton;
         private TextBlock _modelStatus;
@@ -59,7 +61,7 @@ public static void Open()
 
         private void BuildUi()
         {
-            Title = "AI Assistant - Agent Settings";
+            Title = "AI Assistant - Models";
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Width = 560;
@@ -79,8 +81,9 @@ public static void Open()
                     Resources = root.Resources;
                     Content = root;
 
-                    _agentList = (ListBox)root.FindName("_agentList");
-                    _apiKeysButton = (Button)root.FindName("_apiKeysButton");
+                    _agentList = (ComboBox)root.FindName("_agentList");
+                    _providerBox = (ComboBox)root.FindName("_providerBox");
+                    _addButton = (Button)root.FindName("_addButton");
                     _deleteButton = (Button)root.FindName("_deleteButton");
                     _saveButton = (Button)root.FindName("_saveButton");
                     _nameBox = (TextBox)root.FindName("_nameBox");
@@ -99,7 +102,7 @@ public static void Open()
 
                     _agentList.SelectionChanged += (s, e) => LoadSelected();
                     _typeBox.SelectionChanged += (s, e) => OnTypeChanged();
-                    _apiKeysButton.Click += (s, e) => { if (ApiKeysForm.ShowDialogForKeys()) { _profiles.Clear(); _profiles.AddRange(App.Agents.GetProfiles()); LoadList(); } };
+                    _addButton.Click += (s, e) => AddProvider();
                     _deleteButton.Click += (s, e) => DeleteAgent();
                     _saveButton.Click += (s, e) => Save();
                 }
@@ -109,6 +112,8 @@ public static void Open()
             _typeBox.Items.Add("Anthropic (Claude)");
             _typeBox.Items.Add("Local (Ollama/LM Studio)");
             _typeBox.Items.Add("OpenCode (Zen/Go)");
+            foreach (var provider in KnownProviders.All) _providerBox.Items.Add(provider.Name);
+            _providerBox.SelectedIndex = 0;
             _configPathLabel.Text = "Config: " + App.Agents.ConfigPath +
                 "\nNote: API keys are stored in this file as plain text.";
         }
@@ -128,6 +133,8 @@ public static void Open()
 
         private void LoadList()
         {
+            StoreSelected();
+            _selectedProfile = null;
             _agentList.Items.Clear();
             foreach (var p in _profiles)
                 _agentList.Items.Add(p.Name + "  [" + DisplayType(p) + "]");
@@ -138,11 +145,26 @@ public static void Open()
             }
         }
 
+        private void AddProvider()
+        {
+            int index = _providerBox.SelectedIndex;
+            if (index < 0 || index >= KnownProviders.All.Count) return;
+            var provider = KnownProviders.All[index];
+            int existing = _profiles.FindIndex(p => p.Id == provider.Id);
+            if (existing >= 0) { _agentList.SelectedIndex = existing; return; }
+            _profiles.Add(new AgentProfile { Id = provider.Id, Name = provider.Name, Type = provider.Type,
+                Base = provider.Base, Model = provider.Model, Key = "" });
+            LoadList();
+            _agentList.SelectedIndex = _profiles.Count - 1;
+        }
+
         private void LoadSelected()
         {
+            StoreSelected();
             int idx = _agentList.SelectedIndex;
-            if (idx < 0 || idx >= _profiles.Count) { _modelRequest++; return; }
+            if (idx < 0 || idx >= _profiles.Count) { _selectedProfile = null; _modelRequest++; return; }
             var p = _profiles[idx];
+            _selectedProfile = p;
             _loading = true;
             _nameBox.Text = p.Name;
             _typeBox.SelectedIndex = TypeIndex(p);
@@ -230,8 +252,14 @@ public static void Open()
         {
             int idx = _agentList.SelectedIndex;
             if (idx < 0 || idx >= _profiles.Count) return;
+            _selectedProfile = null;
             _profiles.RemoveAt(idx);
             LoadList();
+            if (_profiles.Count == 0)
+            {
+                _nameBox.Clear(); _baseBox.Clear(); _modelBox.Text = ""; _keyBox.Clear();
+                _modelStatus.Text = "";
+            }
         }
 
         private void Save()
@@ -239,20 +267,27 @@ public static void Open()
             int idx = _agentList.SelectedIndex;
             if (idx < 0 || idx >= _profiles.Count)
             {
-                MessageBox.Show(this, "Select an agent to edit first.", "Agent Settings",
-                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                App.Agents.SaveProfiles(_profiles);
+                DialogResult = true;
+                Close();
                 return;
             }
-            var p = _profiles[idx];
+            StoreSelected();
+            App.Agents.SaveProfiles(_profiles);
+            DialogResult = true;
+            Close();
+        }
+
+        private void StoreSelected()
+        {
+            var p = _selectedProfile;
+            if (p == null) return;
             p.Name = _nameBox.Text.Trim();
             if (p.Name.Length == 0) p.Name = "Unnamed";
             p.Type = TypeName(_typeBox.SelectedIndex);
             p.Base = _baseBox.Text.Trim();
             p.Model = _modelBox.Text.Trim();
             p.Key = _keyBox.Text.Trim();
-            App.Agents.SaveProfiles(_profiles);
-            DialogResult = true;
-            Close();
         }
 
         private static string TypeName(int typeIndex)

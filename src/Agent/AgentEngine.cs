@@ -284,7 +284,7 @@ namespace AI.Assistant
             var profile = App.Agents?.Active;
             if (profile == null)
             {
-                await output(AgentOutput.Error + "No model connected. Use the model button in the panel and choose 'Connect API keys...' (or Settings) to add one, then send the request again.");
+                await output(AgentOutput.Error + "No model connected. Open Settings from the model menu to add one, then send the request again.");
                 return;
             }
 

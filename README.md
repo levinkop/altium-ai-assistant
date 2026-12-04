@@ -8,6 +8,15 @@
 
 AI Assistant adds a chat panel and a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server to Altium Designer. Ask an AI agent to inspect and modify a design from the panel, or connect an MCP client to the same set of tools.
 
+## Install
+
+Start each target Altium installation once, then close all Altium instances. Choose one of these installation methods:
+
+- Run `AI.Assistant.Setup.<version>.exe`, accept the administrator prompt, and select the Altium versions to install.
+- Build `AI.Assistant.sln` in Visual Studio or with `dotnet build AI.Assistant.sln -c Release`, then run `Install.bat` from the repository root and accept the administrator prompt. The script also builds against each detected installation's SDK.
+
+Restart Altium Designer and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**. See the installation details below for requirements and removal.
+
 ## What it can do
 
 - Inspect and edit schematics, PCBs, components, libraries, nets, and design rules.
@@ -22,7 +31,7 @@ AI Assistant adds a chat panel and a local [Model Context Protocol (MCP)](https:
 - Altium SDK assemblies from a local Altium installation. These proprietary files are not included in the repository.
 - A configured model provider for the built-in agent. MCP clients can use the server independently.
 
-## Install
+## Installation details
 
 ### Standalone installer
 
@@ -34,10 +43,10 @@ The installer packages one plugin build. A build against signed `Altium.Dxp.*` a
 
 1. Install the build requirements above and clone this repository.
 2. Start each target Altium installation at least once, then close all Altium instances.
-3. Run `InstallToAltium.bat` from the repository root and accept the administrator prompt. It builds the solution against each detected installation's SDK before installing the plugin.
+3. Run `Install.bat` from the repository root and accept the administrator prompt. It builds the solution against each detected installation's SDK before installing the plugin.
 4. Restart Altium and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**.
 
-`InstallToAltium.bat -ListOnly` displays detected installations. `InstallToAltium.bat -BuildOnly` checks the per-installation builds without installing. The local installation command does not use PowerShell.
+`Install.bat -ListOnly` displays detected installations. `Install.bat -BuildOnly` checks the per-installation builds without installing. The local installation command does not use PowerShell.
 
 ### Removal and user data
 

@@ -122,7 +122,7 @@
           <ControlTemplate TargetType="{x:Type prim:ToggleButton}">
             <Border x:Name="Bd" Background="Transparent">
               <Path x:Name="Arrow" Data="M0,0 L4,4 L8,0 Z" Fill="{StaticResource DimBrush}"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" />
             </Border>
           </ControlTemplate>
         </Setter.Value>
@@ -148,6 +148,10 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
+                  <prim:ToggleButton Grid.ColumnSpan="2" x:Name="toggleButton"
+                                Focusable="False" ClickMode="Press"
+                                IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                Style="{StaticResource ComboBoxToggleStyle}" />
                   <ContentPresenter Grid.Column="0" x:Name="ContentSite"
                                     Content="{TemplateBinding SelectionBoxItem}"
                                     ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
@@ -160,10 +164,6 @@
                            beh:ReadOnlyText.CaretBrush="{StaticResource TextBrush}"
                            Margin="6,0,4,0" VerticalContentAlignment="Center"
                            VerticalAlignment="Center" Visibility="Collapsed" />
-                  <prim:ToggleButton Grid.Column="1" x:Name="toggleButton" Width="24"
-                                Focusable="False" ClickMode="Press"
-                                IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                Style="{StaticResource ComboBoxToggleStyle}" />
                 </Grid>
               </Border>
               <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
@@ -173,7 +173,7 @@
                         BorderBrush="{StaticResource InputBorderBrush}" BorderThickness="1"
                         CornerRadius="4" MinWidth="{TemplateBinding ActualWidth}"
                         MaxHeight="240" Margin="0,2,0,0">
-                  <s:ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <s:ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
                   </s:ScrollViewer>
                 </Border>
@@ -259,13 +259,17 @@
     </Grid.RowDefinitions>
 
     <!-- Agent list -->
-    <s:ListBox Grid.Row="0" x:Name="_agentList" Height="190" />
+    <Grid Grid.Row="0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <s:ComboBox x:Name="_agentList" ToolTip="Connected profiles" />
+      <s:ComboBox Grid.Column="1" x:Name="_providerBox" Margin="8,0,0,0" ToolTip="Provider to connect" />
+      <s:Button Grid.Column="2" x:Name="_addButton" Content="Add" Margin="8,0,0,0" />
+    </Grid>
 
     <!-- Buttons -->
     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right"
                 Margin="0,10,0,0">
-      <s:Button x:Name="_apiKeysButton" Content="API Keys..." />
-      <s:Button x:Name="_deleteButton" Content="Delete" Margin="8,0,0,0" />
+      <s:Button x:Name="_deleteButton" Content="Delete" />
       <s:Button x:Name="_saveButton" Content="Save" Margin="8,0,0,0" />
     </StackPanel>
 
@@ -315,9 +319,6 @@
 
     <!-- Hint + config path -->
     <StackPanel Grid.Row="3" VerticalAlignment="Bottom" Margin="0,14,0,0">
-      <s:TextBlock Text="Tip: use 'API Keys...' to connect the known providers (OpenCode, OpenAI, Claude, DeepSeek, Gemini, Groq, Mistral, Together, local Ollama/LM Studio/llama.cpp) in one go.&#x0a;OpenCode (Zen): base https://opencode.ai/zen/v1 (e.g. big-pickle).&#x0a;OpenCode Go: base https://opencode.ai/zen/go/v1 (deepseek-v4-flash, kimi, glm...). API key from opencode.ai/auth.&#x0a;Local model: choose 'Local (Ollama/LM Studio)' - API key not required.&#x0a;llama.cpp: http://localhost:8080/v1     Ollama: http://localhost:11434/v1     LM Studio: http://localhost:1234/v1"
-                 Foreground="{StaticResource DimBrush}" FontFamily="Segoe UI" FontSize="11"
-                 TextWrapping="Wrap" LineHeight="16" />
       <s:TextBlock x:Name="_modelStatus" Foreground="{StaticResource DimBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
       <s:TextBlock x:Name="_configPathLabel" Foreground="{StaticResource DimBrush}"
                  FontFamily="Segoe UI" FontSize="11" Margin="0,8,0,0"

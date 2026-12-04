@@ -264,7 +264,7 @@ namespace AI.Assistant.Controls.ViewModels
 
             if (!HasConnectedModel())
             {
-                session.AddInfo("No model connected. Use the model menu -> 'Connect API keys...' (or Settings) to add one, then send the request again.");
+                session.AddInfo("No model connected. Open Settings from the model menu to add one, then send the request again.");
                 return;
             }
 
