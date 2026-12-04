@@ -150,8 +150,7 @@ namespace AI.Assistant
             var rules = new List<Dictionary<string, object>>();
             ForEachPcbObject(board, PCB.TObjectId.eRuleObject, "PcbRuleCoverage.Rules", prim =>
             {
-                var rule = prim as IPCB_Rule;
-                if (rule == null) return true;
+                if (!(prim is IPCB_Rule rule)) return true;
                 rules.Add(new Dictionary<string, object>
                 {
                     ["Name"] = SafeStr(() => rule.GetState_Name()),
@@ -166,8 +165,7 @@ namespace AI.Assistant
             var allMembers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ForEachPcbObject(board, PCB.TObjectId.eClassObject, "PcbRuleCoverage.Classes", prim =>
             {
-                var cls = prim as IPCB_ObjectClass;
-                if (cls == null) return true;
+                if (!(prim is IPCB_ObjectClass cls)) return true;
                 // Only members of net classes count for net-rule coverage; component and
                 // layer class members are not nets and must not inflate allMembers.
                 int memberKind = 0;
@@ -206,8 +204,7 @@ namespace AI.Assistant
             int totalNets = 0;
             ForEachPcbObject(board, PCB.TObjectId.eNetObject, "PcbRuleCoverage.Nets", prim =>
             {
-                var net = prim as IPCB_Net;
-                if (net == null) return true;
+                if (!(prim is IPCB_Net net)) return true;
                 totalNets++;
                 string n = SafeStr(() => net.GetState_Name());
                 if (string.IsNullOrEmpty(n)) return true;
@@ -272,8 +269,7 @@ namespace AI.Assistant
             ForEachPcbObject(board, PCB.TObjectId.eTrackObject, "PcbNetLengthTarget.Tracks", prim =>
             {
                 if (!string.Equals(NetNameOf(prim), netName, StringComparison.OrdinalIgnoreCase)) return true;
-                var t = prim as IPCB_Track;
-                if (t == null) return true;
+                if (!(prim is IPCB_Track t)) return true;
                 double dx = CoordToMMs(t.GetState_X2()) - CoordToMMs(t.GetState_X1());
                 double dy = CoordToMMs(t.GetState_Y2()) - CoordToMMs(t.GetState_Y1());
                 routed += Math.Sqrt(dx * dx + dy * dy);
@@ -287,8 +283,7 @@ namespace AI.Assistant
             });
             ForEachPcbObject(board, PCB.TObjectId.eFromToObject, "PcbNetLengthTarget.FromTo", prim =>
             {
-                var ft = prim as IPCB_FromTo;
-                if (ft == null) return true;
+                if (!(prim is IPCB_FromTo ft)) return true;
                 try
                 {
                     if (string.Equals(IPCB_FromToHelper.GetNet(ft)?.GetState_Name(), netName, StringComparison.OrdinalIgnoreCase))
@@ -372,7 +367,7 @@ namespace AI.Assistant
             sb.AppendLine();
             try
             {
-                JToken t = value is JToken ? (JToken)value : JToken.FromObject(value);
+                JToken t = value is JToken token ? token : JToken.FromObject(value);
                 sb.AppendLine("```json");
                 sb.AppendLine(t.ToString(Newtonsoft.Json.Formatting.Indented));
                 sb.AppendLine("```");

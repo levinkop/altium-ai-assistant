@@ -21,8 +21,7 @@ namespace AI.Assistant
                 IDXPProject dxp = GetCurrentProject();
                 if (dxp is IProject edp) return edp;
 
-                var ws = DXP.GlobalVars.DXPWorkSpace as IWorkspace;
-                if (ws == null) return null;
+                if (!(DXP.GlobalVars.DXPWorkSpace is IWorkspace ws)) return null;
                 return IWorkspaceHelper.DM_FocusedProject(ws);
             }
             catch (Exception ex) { LogCatch("GetEdpProject", ex); return null; }

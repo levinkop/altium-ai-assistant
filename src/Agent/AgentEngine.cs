@@ -388,13 +388,11 @@ namespace AI.Assistant
                         // Plans from providers without text streaming still belong in details.
                         if (!stream.StreamedAny && !string.IsNullOrEmpty(msg.Content))
                         {
-                            string planText, answerText;
-                            SplitPlan(msg.Content, out planText, out answerText);
+                            SplitPlan(msg.Content, out string planText, out string answerText);
                             if (!string.IsNullOrEmpty(planText))
                                 await output(AgentOutput.Plan + planText);
                         }
-                        string finalPlan, finalAnswer;
-                        SplitPlan(msg.Content ?? "", out finalPlan, out finalAnswer);
+                        SplitPlan(msg.Content ?? "", out string finalPlan, out string finalAnswer);
                         if (!string.IsNullOrWhiteSpace(finalAnswer))
                             await output(AgentOutput.Final + finalAnswer.Trim());
                         else
@@ -493,15 +491,14 @@ namespace AI.Assistant
                         // model interleaves other calls between retries.
                         if (toolResult.IsError)
                         {
-                            int n = 0;
-                            signatureCount.TryGetValue(signature, out n);
+                            signatureCount.TryGetValue(signature, out int n);
                             n++;
                             signatureCount[signature] = n;
                             if (n >= maxSignatureRepeats)
                             {
                                 await output(AgentOutput.Error + "Tool '" + call.FunctionName + "' failed " + n +
                                     " times with the same arguments (" + LLMClient.Truncate(call.FunctionArguments ?? "", 150) +
-                                    "). Stopping to avoid burning iterations. The last error was: " + LLMClient.Truncate(oneLineOf(resultText), 400));
+                                    "). Stopping to avoid burning iterations. The last error was: " + LLMClient.Truncate(OneLineOf(resultText), 400));
                                 CloseOutToolCalls(messages, msg);
                                 return;
                             }
@@ -522,8 +519,7 @@ namespace AI.Assistant
                 if (finalResult?.Error == null && !string.IsNullOrWhiteSpace(finalResult?.Message?.Content))
                 {
                     messages.Add(finalResult.Message);
-                    string finalPlan, finalAnswer;
-                    SplitPlan(finalResult.Message.Content ?? "", out finalPlan, out finalAnswer);
+                    SplitPlan(finalResult.Message.Content ?? "", out string finalPlan, out string finalAnswer);
                     if (!string.IsNullOrWhiteSpace(finalAnswer))
                         await output(AgentOutput.Final + finalAnswer.Trim());
                     else
@@ -613,7 +609,7 @@ namespace AI.Assistant
             return false;
         }
 
-        private static string oneLineOf(string text)
+        private static string OneLineOf(string text)
         {
             if (string.IsNullOrEmpty(text)) return "";
             return text.Replace("\r\n", " ").Replace("\n", " ");

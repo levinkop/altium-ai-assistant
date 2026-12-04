@@ -51,6 +51,7 @@ namespace AI.Assistant
         public AIAssistantServerModule(RT_ClientServerInterface.IClient argClient, string argModuleName)
             : base(argModuleName)
         {
+            _ = argClient; // Required by Altium's plugin factory contract.
             try
             {
                 App.Initialize();

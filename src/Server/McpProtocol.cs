@@ -88,11 +88,10 @@ namespace AI.Assistant
         /// <summary>Lexicographic compare of two <c>yyyy-MM-dd</c> protocol revisions.</summary>
         public static int CompareVersion(string a, string b)
         {
-            DateTime da, db;
             bool oka = DateTime.TryParseExact((a ?? "").Trim(), "yyyy-MM-dd",
-                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out da);
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTime da);
             bool okb = DateTime.TryParseExact((b ?? "").Trim(), "yyyy-MM-dd",
-                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out db);
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTime db);
             if (!oka) da = DateTime.MinValue;
             if (!okb) db = DateTime.MinValue;
             return DateTime.Compare(da, db);

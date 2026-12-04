@@ -30,9 +30,7 @@ namespace AI.Assistant
             if (string.IsNullOrWhiteSpace(symbolName)) return "Error: symbolName is required.";
             if (string.IsNullOrWhiteSpace(urlOrPath)) return "Error: urlOrPath is required.";
 
-            string path;
-            string err;
-            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string err)) return err;
 
             var pageTexts = PdfExtractPages(path, out string pdfErr);
             if (pageTexts == null) return pdfErr;

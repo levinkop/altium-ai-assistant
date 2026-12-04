@@ -49,8 +49,7 @@ namespace AI.Assistant
                 if (hwnd == IntPtr.Zero)
                     return "Error: no Altium main window found to capture.";
 
-                NativeRect r;
-                if (!GetWindowRect(hwnd, out r))
+                if (!GetWindowRect(hwnd, out NativeRect r))
                     return "Error: failed to read the Altium window bounds.";
                 int w = r.Right - r.Left, h = r.Bottom - r.Top;
                 if (w <= 0 || h <= 0)

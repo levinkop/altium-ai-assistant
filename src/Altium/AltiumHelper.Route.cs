@@ -28,8 +28,7 @@ namespace AI.Assistant
             int tracks = 0, vias = 0;
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "PcbNetTopology.Pads", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null || !string.Equals(NetNameOf(pad), netName, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!(prim is IPCB_Pad pad) || !string.Equals(NetNameOf(pad), netName, StringComparison.OrdinalIgnoreCase)) return true;
                 pads.Add(new Dictionary<string, object>
                 {
                     ["Pad"] = DescribePad(pad),
@@ -178,8 +177,7 @@ namespace AI.Assistant
             var targets = new List<IPCB_Pad>();
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "RouteFanout.Collect", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
+                if (!(prim is IPCB_Pad pad)) return true;
                 bool isOurs;
                 try
                 {
@@ -256,8 +254,7 @@ namespace AI.Assistant
             ForEachPcbObject(board, PCB.TObjectId.eTrackObject, "PcbLengthReport.Tracks", prim =>
             {
                 if (!string.Equals(NetNameOf(prim), netName, StringComparison.OrdinalIgnoreCase)) return true;
-                var t = prim as IPCB_Track;
-                if (t == null) return true;
+                if (!(prim is IPCB_Track t)) return true;
                 double dx = CoordToMMs(t.GetState_X2()) - CoordToMMs(t.GetState_X1());
                 double dy = CoordToMMs(t.GetState_Y2()) - CoordToMMs(t.GetState_Y1());
                 routed += Math.Sqrt(dx * dx + dy * dy);
@@ -271,8 +268,7 @@ namespace AI.Assistant
             });
             ForEachPcbObject(board, PCB.TObjectId.eFromToObject, "PcbLengthReport.FromTo", prim =>
             {
-                var ft = prim as IPCB_FromTo;
-                if (ft == null) return true;
+                if (!(prim is IPCB_FromTo ft)) return true;
                 try
                 {
                     if (string.Equals(IPCB_FromToHelper.GetNet(ft)?.GetState_Name(), netName, StringComparison.OrdinalIgnoreCase))
@@ -315,8 +311,7 @@ namespace AI.Assistant
             IPCB_DifferentialPair pair = null;
             ForEachPcbObject(board, PCB.TObjectId.eDifferentialPairObject, "RouteDiffPair.Find", prim =>
             {
-                var dp = prim as IPCB_DifferentialPair;
-                if (dp != null && string.Equals(SafeStr(() => dp.GetState_Name()), pairName, StringComparison.OrdinalIgnoreCase))
+                if (prim is IPCB_DifferentialPair dp && string.Equals(SafeStr(() => dp.GetState_Name()), pairName, StringComparison.OrdinalIgnoreCase))
                 {
                     pair = dp;
                     return false;
@@ -365,8 +360,7 @@ namespace AI.Assistant
             var seen = new HashSet<string>(StringComparer.Ordinal);
             ForEachPcbObject(board, PCB.TObjectId.eTrackObject, "RouteCleanup", prim =>
             {
-                var t = prim as IPCB_Track;
-                if (t == null) return true;
+                if (!(prim is IPCB_Track t)) return true;
                 if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(t), net, StringComparison.OrdinalIgnoreCase)) return true;
                 int x1 = t.GetState_X1(), y1 = t.GetState_Y1(), x2 = t.GetState_X2(), y2 = t.GetState_Y2();
                 if (x1 == x2 && y1 == y2) { victims.Add(t); return true; }

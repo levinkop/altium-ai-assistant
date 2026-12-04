@@ -124,10 +124,8 @@ namespace AI.Assistant
 
         private static object PcbCreate(PCB.TObjectId id)
         {
-            object srv = GetPcbServerObject();
-            if (srv == null) throw new InvalidOperationException("PCB server is not running.");
-            object o = ((IPCB_ServerInterface)srv).Internal_PCBObjectFactory((int)id, 0, 0);
-            if (o == null) throw new InvalidOperationException("PCBObjectFactory returned null for " + id);
+            object srv = GetPcbServerObject() ?? throw new InvalidOperationException("PCB server is not running.");
+            object o = ((IPCB_ServerInterface)srv).Internal_PCBObjectFactory((int)id, 0, 0) ?? throw new InvalidOperationException("PCBObjectFactory returned null for " + id);
             return o;
         }
 
@@ -145,8 +143,7 @@ namespace AI.Assistant
             IPCB_Net found = null;
             ForEachPcbObject(board, PCB.TObjectId.eNetObject, "FindNet", prim =>
             {
-                var net = prim as IPCB_Net;
-                if (net != null && string.Equals(SafeStr(() => net.GetState_Name()), netName, StringComparison.OrdinalIgnoreCase))
+                if (prim is IPCB_Net net && string.Equals(SafeStr(() => net.GetState_Name()), netName, StringComparison.OrdinalIgnoreCase))
                 {
                     found = net;
                     return false;
@@ -316,7 +313,7 @@ namespace AI.Assistant
             string netName = DesignJson.Str(a, "net");
             string fromLayer = DesignJson.Str(a, "from_layer");
             string toLayer = DesignJson.Str(a, "to_layer");
-            if (!TryPointCoordinate(x, out double validX) || !TryPointCoordinate(y, out double validY) ||
+            if (!TryPointCoordinate(x, out _) || !TryPointCoordinate(y, out _) ||
                 double.IsNaN(size) || double.IsInfinity(size) || double.IsNaN(hole) || double.IsInfinity(hole) ||
                 hole <= 0 || size <= hole)
                 return ToolResult.Failure("via coordinates must be finite and size_mm must exceed a positive hole_mm.");
@@ -354,12 +351,10 @@ namespace AI.Assistant
         {
             try
             {
-                TV6_Layer resolved;
-                if (!TryResolveLayer(layerName, out resolved)) return null;
-                var stack = board.Internal_GetState_LayerStack() as IPCB_LayerStack;
-                if (stack == null) return null;
+                if (!TryResolveLayer(layerName, out TV6_Layer resolved)) return null;
+                if (!(board.Internal_GetState_LayerStack() is IPCB_LayerStack stack)) return null;
                 IPCB_LayerObject layer = stack.LayerObject(resolved);
-                return layer == null ? null : layer.Internal_V7_LayerID();
+                return layer?.Internal_V7_LayerID();
             }
             catch (Exception ex) { LogCatch("PcbV7Layer", ex); return null; }
         }
@@ -382,8 +377,7 @@ namespace AI.Assistant
             try
             {
                 object srv = GetPcbServerObject();
-                var utils = ((IPCB_ServerInterface)srv).Internal_LayerUtils() as IPCB_LayerUtils;
-                if (utils == null) return;
+                if (!(((IPCB_ServerInterface)srv).Internal_LayerUtils() is IPCB_LayerUtils utils)) return;
                 IV7_Layer top = utils.Internal_FromString("Top Layer");
                 IV7_Layer bottom = utils.Internal_FromString("Bottom Layer");
                 if (top != null) via.SetState_LowLayer(top);
@@ -423,12 +417,14 @@ namespace AI.Assistant
             poly.SetState_PointCount(pts.Count);
             for (int i = 0; i < pts.Count; i++)
             {
-                var seg = new PolySegment();
-                seg.Data = new SPolySegment
+                var seg = new PolySegment
                 {
-                    Kind = TPolySegmentType.ePolySegmentLine,
-                    Vx = MMsToCoord(pts[i][0]),
-                    Vy = MMsToCoord(pts[i][1])
+                    Data = new SPolySegment
+                    {
+                        Kind = TPolySegmentType.ePolySegmentLine,
+                        Vx = MMsToCoord(pts[i][0]),
+                        Vy = MMsToCoord(pts[i][1])
+                    }
                 };
                 IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
             }
@@ -453,8 +449,7 @@ namespace AI.Assistant
                 int failed = 0;
                 ForEachPcbObject(board, PCB.TObjectId.ePolyObject, "PcbRepourPolygons", prim =>
                 {
-                    var poly = prim as IPCB_Polygon;
-                    if (poly == null) return true;
+                    if (!(prim is IPCB_Polygon poly)) return true;
                     if (!string.IsNullOrWhiteSpace(net) && !string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
                     try { poly.Rebuild(); poly.CopperPourValidate(); repoured++; }
                     catch (Exception ex) { failed++; Catch.Log(ex); }
@@ -500,8 +495,7 @@ namespace AI.Assistant
                 object primObj = it.FirstPCBObject();
                 while (primObj != null)
                 {
-                    var prim = primObj as IPCB_Primitive;
-                    if (prim != null)
+                    if (primObj is IPCB_Primitive prim)
                     {
                         bool ok = (string.IsNullOrWhiteSpace(net) || string.Equals(NetNameOf(prim), net, StringComparison.OrdinalIgnoreCase))
                                && (string.IsNullOrWhiteSpace(layer) || LayerNameOf(prim).IndexOf(layer, StringComparison.OrdinalIgnoreCase) >= 0);
@@ -544,8 +538,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.ePolyObject, "PcbAddStitchingVias.Collect", prim =>
             {
-                var poly = prim as IPCB_Polygon;
-                if (poly == null) return true;
+                if (!(prim is IPCB_Polygon poly)) return true;
                 if (!string.Equals(NetNameOf(poly), net, StringComparison.OrdinalIgnoreCase)) return true;
 
                 var verts = ReadPolygonVerticesMm(poly);

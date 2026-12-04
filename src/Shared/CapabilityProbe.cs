@@ -52,8 +52,7 @@ namespace AI.Assistant
         public static bool Has(string name)
         {
             Probe();
-            object v;
-            return _caps.TryGetValue(name, out v) && v is bool && (bool)v;
+            return _caps.TryGetValue(name, out object v) && v is bool enabled && enabled;
         }
 
         /// <summary>Detected Altium major version string (e.g. "21", "17") or "unknown".</summary>

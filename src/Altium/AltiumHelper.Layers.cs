@@ -59,8 +59,7 @@ namespace AI.Assistant
 
         private static IV7_Layer LayerV7ByName(string layerName)
         {
-            var utils = GetLayerUtils() as IPCB_LayerUtils;
-            if (utils == null) return null;
+            if (!(GetLayerUtils() is IPCB_LayerUtils utils)) return null;
             try
             {
                 IV7_Layer v7 = utils.Internal_FromString(CanonicalLayerName(layerName));
@@ -210,8 +209,7 @@ namespace AI.Assistant
             IPCB_ObjectClass found = null;
             ForEachPcbObject(board, PCB.TObjectId.eClassObject, "FindNetClass", prim =>
             {
-                var cls = prim as IPCB_ObjectClass;
-                if (cls == null) return true;
+                if (!(prim is IPCB_ObjectClass cls)) return true;
                 bool isNetClass = false;
                 try { isNetClass = cls.Internal_GetState_MemberKind() == (int)PCB.TClassMemberKind.eClassMemberKind_Net; } catch (Exception ex) { Catch.Log(ex); }
                 if (isNetClass && string.Equals(SafeStr(() => cls.GetState_Name()), className, StringComparison.OrdinalIgnoreCase))

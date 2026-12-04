@@ -38,8 +38,7 @@ namespace AI.Assistant
             try
             {
                 StartPcbServer();
-                var board = lib.Internal_GetState_Board() as IPCB_Board;
-                if (board == null) return "Error: library board is unavailable.";
+                if (!(lib.Internal_GetState_Board() is IPCB_Board board)) return "Error: library board is unavailable.";
                 LibrarySavePath = string.IsNullOrWhiteSpace(resolvedPath) ? null : resolvedPath;
                 return edit(lib, board);
             }
@@ -59,8 +58,7 @@ namespace AI.Assistant
             {
                 try
                 {
-                    var board = lib.Internal_GetState_Board() as IPCB_Board;
-                    if (board != null) path = SafeStr(() => board.GetState_FileName());
+                    if (lib.Internal_GetState_Board() is IPCB_Board board) path = SafeStr(() => board.GetState_FileName());
                 }
                 catch (Exception ex) { Catch.Log(ex); }
             }
@@ -73,8 +71,7 @@ namespace AI.Assistant
             try
             {
                 saverObj = lib.Internal_LibraryLoaderSaver_Create();
-                var saver = saverObj as IPCB_LibraryLoaderSaver;
-                bool ok = saver != null && saver.SaveToFile(lib, path);
+                bool ok = saverObj is IPCB_LibraryLoaderSaver saver && saver.SaveToFile(lib, path);
                 return ok ? "Saved " + Path.GetFileName(path) : "Warning: could not save " + path + " - use save_document.";
             }
             catch (Exception ex) { return "Warning: could not save " + path + ": " + ex.Message; }
@@ -93,14 +90,13 @@ namespace AI.Assistant
             catch (Exception ex) { LogCatch("FindLibComponent", ex); return null; }
         }
 
-        private static List<IPCB_Pad> ComponentPads(IPCB_Board board, IPCB_LibComponent comp)
+        private static List<IPCB_Pad> ComponentPads(IPCB_LibComponent comp)
         {
             var pads = new List<IPCB_Pad>();
             object iterator = null;
             try
             {
-                iterator = comp.Internal_GroupIterator_Create();
-                if (iterator == null) throw new InvalidOperationException("Could not inspect footprint pads.");
+                iterator = comp.Internal_GroupIterator_Create() ?? throw new InvalidOperationException("Could not inspect footprint pads.");
                 var it = (IPCB_GroupIterator)iterator;
                 it.SetState_FilterAll();
                 it.AddFilter_ObjectSet(new SDKInterfaces::PCB.TObjectSet(PCB.TObjectId.ePadObject));
@@ -199,11 +195,10 @@ namespace AI.Assistant
             {
                 IPCB_LibComponent comp = FindLibComponent(lib, footprintName);
                 if (comp == null) return "Error: footprint '" + footprintName + "' not found in the library.";
-                List<IPCB_Pad> pads = ComponentPads(board, comp);
+                List<IPCB_Pad> pads = ComponentPads(comp);
                 if (pads.Count == 0) return "Error: footprint '" + footprintName + "' has no pads - add pads first.";
 
-                double minX, minY, maxX, maxY;
-                if (!TryPadBounds(pads, out minX, out minY, out maxX, out maxY)) return "Error: could not read pad bounds.";
+                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: could not read pad bounds.";
 
                 bool bottom = pads.Any(p => SafeStr(() => LayerNameOf(p)).IndexOf("bottom", StringComparison.OrdinalIgnoreCase) >= 0);
                 int overlay = (int)(bottom ? TV6_Layer.eV6_BottomOverlay : TV6_Layer.eV6_TopOverlay);
@@ -333,9 +328,8 @@ namespace AI.Assistant
             {
                 IPCB_LibComponent comp = FindLibComponent(lib, footprintName);
                 if (comp == null) return "Error: footprint '" + footprintName + "' not found in the library.";
-                List<IPCB_Pad> pads = ComponentPads(board, comp);
-                double minX, minY, maxX, maxY;
-                if (!TryPadBounds(pads, out minX, out minY, out maxX, out maxY)) return "Error: footprint has no pads; pass explicit length_mm/width_mm.";
+                List<IPCB_Pad> pads = ComponentPads(comp);
+                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return "Error: footprint has no pads; pass explicit length_mm/width_mm.";
                 if (length_mm > 0 && width_mm > 0)
                 {
                     double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -550,6 +544,7 @@ namespace AI.Assistant
 
         private static int AddSchLibText(ISch_Component comp, string text, double x, double y, double size)
         {
+            _ = size; // The schematic font must be configured through Altium's font table.
             var label = (ISch_Label)SchCreate(SCH.TObjectId.eLabel);
             label.SetState_Text(text ?? "");
             SchSetLocation(label, x, y);
@@ -586,9 +581,8 @@ namespace AI.Assistant
         {
             try
             {
-                List<IPCB_Pad> pads = ComponentPads(board, comp);
-                double minX, minY, maxX, maxY;
-                if (!TryPadBounds(pads, out minX, out minY, out maxX, out maxY)) return;
+                List<IPCB_Pad> pads = ComponentPads(comp);
+                if (!TryPadBounds(pads, out double minX, out double minY, out double maxX, out double maxY)) return;
 
                 bool bottom = pads.Any(p => SafeStr(() => LayerNameOf(p)).IndexOf("bottom", StringComparison.OrdinalIgnoreCase) >= 0);
                 int overlay = (int)(bottom ? TV6_Layer.eV6_BottomOverlay : TV6_Layer.eV6_TopOverlay);

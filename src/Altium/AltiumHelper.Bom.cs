@@ -37,8 +37,7 @@ namespace AI.Assistant
             int n = prj.DM_LogicalDocumentCount();
             for (int i = 0; i < n; i++)
             {
-                IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                if (d == null) continue;
+                if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument d)) continue;
                 if (string.Equals(d.DM_DocumentKind(), "SCH", StringComparison.OrdinalIgnoreCase))
                     sheets.Add(d.DM_FullPath());
             }
@@ -50,8 +49,7 @@ namespace AI.Assistant
 
                 ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "CollectBom", obj =>
                 {
-                    var comp = obj as ISch_Component;
-                    if (comp == null) return true;
+                    if (!(obj is ISch_Component comp)) return true;
                     string des = SchDesignatorOf(comp);
                     string comment = SchCommentOf(comp);
                     if (!string.IsNullOrEmpty(mask)
@@ -71,8 +69,7 @@ namespace AI.Assistant
                     };
                     ForEachSchObject(comp, SCH.TObjectId.eParameter, "CollectBom.Params", pobj =>
                     {
-                        var par = pobj as ISch_Parameter;
-                        if (par == null) return true;
+                        if (!(pobj is ISch_Parameter par)) return true;
                         string pname = SafeStr(() => par.GetState_Name());
                         if (!string.IsNullOrEmpty(pname) && !row.Parameters.ContainsKey(pname))
                             row.Parameters[pname] = SchText(par);
@@ -295,8 +292,7 @@ namespace AI.Assistant
             int ok = 0, failed = 0;
             foreach (JToken rowTok in rows)
             {
-                var row = rowTok as JObject;
-                if (row == null) { failed++; continue; }
+                if (!(rowTok is JObject row)) { failed++; continue; }
                 string des = row["designator"]?.ToString() ?? "";
                 if (string.IsNullOrWhiteSpace(des)) { failed++; errors.AppendLine("  row without designator skipped"); continue; }
 

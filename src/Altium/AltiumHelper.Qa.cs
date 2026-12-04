@@ -193,8 +193,7 @@ namespace AI.Assistant
             int total = 0;
             ForEachPcbObject(board, PCB.TObjectId.eFromToObject, "PcbUnroutedSummary.FromTo", prim =>
             {
-                var ft = prim as IPCB_FromTo;
-                if (ft == null) return true;
+                if (!(prim is IPCB_FromTo ft)) return true;
                 string net = "";
                 try { net = IPCB_FromToHelper.GetNet(ft)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 if (string.IsNullOrEmpty(net)) return true;

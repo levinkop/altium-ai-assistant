@@ -49,8 +49,7 @@ namespace AI.Assistant
             {
                 try
                 {
-                    var stack = board.Internal_GetState_LayerStack() as IPCB_LayerStack;
-                    if (stack != null)
+                    if (board.Internal_GetState_LayerStack() is IPCB_LayerStack stack)
                     {
                         for (int i = 1; i <= 74; i++)
                         {
@@ -117,8 +116,7 @@ namespace AI.Assistant
             try
             {
                 object stackObj = board.Internal_GetState_LayerStack();
-                var v7 = stackObj as IPCB_LayerStack_V7;
-                if (v7 != null)
+                if (stackObj is IPCB_LayerStack_V7 v7)
                 {
                     var style = new Dictionary<string, object>
                     {
@@ -139,8 +137,7 @@ namespace AI.Assistant
                 for (int i = 0; i < pairs; i++)
                 {
                     object pair = board.Internal_GetState_LayerPair(i);
-                    var lo = pair as IPCB_DrillLayerPair;
-                    if (lo == null) continue;
+                    if (!(pair is IPCB_DrillLayerPair lo)) continue;
                     result.Add(new Dictionary<string, object>
                     {
                         ["Kind"] = "layer_pair",
@@ -156,12 +153,10 @@ namespace AI.Assistant
         private static bool PcbLayerExists(IPCB_Board board, string layerName, out IPCB_LayerObject layer)
         {
             layer = null;
-            TV6_Layer resolved;
-            if (!TryResolveLayer(layerName, out resolved)) return false;
+            if (!TryResolveLayer(layerName, out TV6_Layer resolved)) return false;
             try
             {
-                var stack = board.Internal_GetState_LayerStack() as IPCB_LayerStack;
-                if (stack == null) return false;
+                if (!(board.Internal_GetState_LayerStack() is IPCB_LayerStack stack)) return false;
                 layer = stack.LayerObject(resolved);
                 if (layer == null) return false;
                 IPCB_LayerObject resolvedLayer = layer;
@@ -201,12 +196,12 @@ namespace AI.Assistant
         /// </summary>
         public static string PcbAddLayer(string layerName, string kind = "signal", string netName = null)
         {
+            _ = kind; // Retained for tool compatibility; the actual layer type is determined by layerName.
             if (string.IsNullOrWhiteSpace(layerName)) return "Error: layerName is required.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
 
-            TV6_Layer resolved;
-            if (!TryResolveLayer(layerName, out resolved)) return "Error: unknown layer '" + layerName + "'.";
+            if (!TryResolveLayer(layerName, out TV6_Layer resolved)) return "Error: unknown layer '" + layerName + "'.";
             int v6 = (int)resolved;
             var v6Enum = resolved;
             bool isSignal = v6Enum >= TV6_Layer.eV6_MidLayer1 && v6Enum <= TV6_Layer.eV6_MidLayer30;
@@ -214,8 +209,7 @@ namespace AI.Assistant
             if (!isSignal && !isPlane)
                 return "Error: only MidLayer1..30 (signal) and InternalPlane1..16 (plane) layers can be added.";
 
-            IPCB_LayerObject existing;
-            if (PcbLayerExists(board, layerName, out existing))
+            if (PcbLayerExists(board, layerName, out IPCB_LayerObject existing))
                 return "Error: layer '" + layerName + "' is already in the stack.";
 
             return WithPcbEdit(board, () =>
@@ -224,8 +218,7 @@ namespace AI.Assistant
                 bool inserted = false;
                 try
                 {
-                    var v7 = stackV7Obj as IPCB_LayerStack_V7;
-                    if (v7 != null) { v7.InsertLayer(v6); inserted = true; }
+                    if (stackV7Obj is IPCB_LayerStack_V7 v7) { v7.InsertLayer(v6); inserted = true; }
                 }
                 catch (Exception ex) { LogCatch("PcbAddLayer.Insert", ex); }
 
@@ -234,9 +227,7 @@ namespace AI.Assistant
                     try
                     {
                         object srv = GetPcbServerObject();
-                        var utils = ((IPCB_ServerInterface)srv).Internal_LayerUtils() as IPCB_LayerUtils;
-                        var master = board.Internal_GetState_MasterStack() as IPCB_MasterLayerStack;
-                        if (utils != null && master != null)
+                        if (((IPCB_ServerInterface)srv).Internal_LayerUtils() is IPCB_LayerUtils utils && board.Internal_GetState_MasterStack() is IPCB_MasterLayerStack master)
                         {
                             IV7_Layer v7Layer = utils.Internal_FromString(LayerDisplayName(layerName));
                             if (v7Layer != null)
@@ -278,16 +269,14 @@ namespace AI.Assistant
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
 
-            TV6_Layer resolved;
-            if (!TryResolveLayer(layerName, out resolved)) return "Error: unknown layer '" + layerName + "'.";
+            if (!TryResolveLayer(layerName, out TV6_Layer resolved)) return "Error: unknown layer '" + layerName + "'.";
             int v6 = (int)resolved;
             var v6Enum = resolved;
             bool inner = (v6Enum >= TV6_Layer.eV6_MidLayer1 && v6Enum <= TV6_Layer.eV6_MidLayer30)
                 || (v6Enum >= TV6_Layer.eV6_InternalPlane1 && v6Enum <= TV6_Layer.eV6_InternalPlane16);
             if (!inner) return "Error: only inner signal/plane layers can be removed (not Top/Bottom/mechanical).";
 
-            IPCB_LayerObject layer;
-            if (!PcbLayerExists(board, layerName, out layer))
+            if (!PcbLayerExists(board, layerName, out IPCB_LayerObject layer))
                 return "Error: layer '" + layerName + "' is not in the stack.";
 
             return WithPcbEdit(board, () =>
@@ -295,16 +284,14 @@ namespace AI.Assistant
                 bool removed = false;
                 try
                 {
-                    var v7 = board.Internal_GetState_LayerStack_V7() as IPCB_LayerStack_V7;
-                    if (v7 != null) { v7.RemoveFromStack(layer); removed = true; }
+                    if (board.Internal_GetState_LayerStack_V7() is IPCB_LayerStack_V7 v7) { v7.RemoveFromStack(layer); removed = true; }
                 }
                 catch (Exception ex) { LogCatch("PcbRemoveLayer.Remove", ex); }
                 if (!removed)
                 {
                     try
                     {
-                        var master = board.Internal_GetState_MasterStack() as IPCB_MasterLayerStack;
-                        if (master != null) removed = master.RemoveLayer(layer);
+                        if (board.Internal_GetState_MasterStack() is IPCB_MasterLayerStack master) removed = master.RemoveLayer(layer);
                     }
                     catch (Exception ex) { LogCatch("PcbRemoveLayer.Master", ex); }
                 }
@@ -325,8 +312,7 @@ namespace AI.Assistant
             if (string.IsNullOrWhiteSpace(layerName)) return "Error: layerName is required.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
-            IPCB_LayerObject layer;
-            if (!PcbLayerExists(board, layerName, out layer)) return "Error: layer '" + layerName + "' is not in the stack.";
+            if (!PcbLayerExists(board, layerName, out IPCB_LayerObject layer)) return "Error: layer '" + layerName + "' is not in the stack.";
 
             return WithPcbEdit(board, () =>
             {
@@ -391,8 +377,7 @@ namespace AI.Assistant
             if (string.IsNullOrWhiteSpace(netName)) return "Error: netName is required.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
-            IPCB_LayerObject layer;
-            if (!PcbLayerExists(board, layerName, out layer)) return "Error: layer '" + layerName + "' is not in the stack.";
+            if (!PcbLayerExists(board, layerName, out IPCB_LayerObject layer)) return "Error: layer '" + layerName + "' is not in the stack.";
             if (!(layer is IPCB_InternalPlane)) return "Error: layer '" + layerName + "' is not an internal plane.";
 
             return WithPcbEdit(board, () =>
@@ -438,8 +423,7 @@ namespace AI.Assistant
             }
             return WithPcbEdit(board, () =>
             {
-                var v7 = board.Internal_GetState_LayerStack_V7() as IPCB_LayerStack_V7;
-                if (v7 == null) return "Error: layer stack is not accessible.";
+                if (!(board.Internal_GetState_LayerStack_V7() is IPCB_LayerStack_V7 v7)) return "Error: layer stack is not accessible.";
                 v7.SetState_LayerStackStyle(value);
                 return "Set stack style to " + style + ".";
             });

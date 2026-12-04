@@ -29,8 +29,7 @@ namespace AI.Assistant
             foreach (object item in input)
             {
                 if (item == null) throw new ArgumentException("Pin entries must be objects.");
-                var data = item as Dictionary<string, object> ?? (item as Newtonsoft.Json.Linq.JObject)?.ToObject<Dictionary<string, object>>();
-                if (data == null) throw new ArgumentException("Pin entries must be objects.");
+                var data = (item as Dictionary<string, object> ?? (item as Newtonsoft.Json.Linq.JObject)?.ToObject<Dictionary<string, object>>()) ?? throw new ArgumentException("Pin entries must be objects.");
                 string number = (DesignJson.Str(data, "designator", "") ?? "").Trim();
                 if (number.Length == 0 || !numbers.Add(number)) throw new ArgumentException("Every pin must have a unique, nonempty designator.");
                 string side = (DesignJson.Str(data, "side", "") ?? "").Trim().ToLowerInvariant();

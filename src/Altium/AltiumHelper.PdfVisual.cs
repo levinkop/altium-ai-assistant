@@ -27,7 +27,8 @@ namespace AI.Assistant
                 Directory.CreateDirectory(directory);
                 string output = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".png");
                 File.WriteAllBytes(output, image);
-                return JsonConvert.SerializeObject(new { imagePath = output, page = page, region = crop,
+                return JsonConvert.SerializeObject(new { imagePath = output,
+                    page, region = crop,
                     totalPages = PdfPageRenderer.PageCount(path), note = "The image is sent to the agent for visual inspection." });
             }
             catch (Exception ex) { return "Error: PDF rendering failed: " + ex.GetBaseException().Message; }

@@ -54,9 +54,7 @@ namespace AI.Assistant
 
                 Task<bool> ask = requester(prompt);
                 Task<bool> timeout = Task.Delay(RequesterTimeout).ContinueWith(_ => false);
-                bool approved = await Task.WhenAny(ask, timeout) == ask
-                    ? await ask
-                    : false;
+                bool approved = await Task.WhenAny(ask, timeout) == ask && await ask;
                 if (!approved && !ask.IsCompleted)
                     ServerLog.Write("MCP", "approval for " + toolName + " timed out after " + RequesterTimeout.TotalSeconds + " s; denied by default");
                 return approved;

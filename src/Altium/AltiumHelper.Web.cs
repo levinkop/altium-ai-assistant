@@ -110,9 +110,7 @@ namespace AI.Assistant
         /// </summary>
         public static string DatasheetFetch(string urlOrPath, int maxChars = 8000)
         {
-            string path;
-            string err;
-            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string err)) return err;
 
             string text = PdfExtractAll(path, out int pages, out string pdfErr);
             if (text == null) return pdfErr;
@@ -129,9 +127,7 @@ namespace AI.Assistant
         /// </summary>
         public static string DatasheetPinTable(string urlOrPath, int maxPages = 8)
         {
-            string path;
-            string err;
-            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string err)) return err;
 
             var pageTexts = PdfExtractPages(path, out string pdfErr);
             if (pageTexts == null) return pdfErr;
@@ -166,9 +162,7 @@ namespace AI.Assistant
         /// </summary>
         public static string DatasheetPinParse(string urlOrPath, int maxPages = 8)
         {
-            string path;
-            string err;
-            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string err)) return err;
 
             var pageTexts = PdfExtractPages(path, out string pdfErr);
             if (pageTexts == null) return pdfErr;
@@ -204,8 +198,7 @@ namespace AI.Assistant
 
                 foreach (string line in t.Split('\n'))
                 {
-                    string num, name, type;
-                    if (!TryParsePinRow(line, out num, out name, out type)) continue;
+                    if (!TryParsePinRow(line, out string num, out string name, out string type)) continue;
                     if (!seen.ContainsKey(num))
                         seen[num] = name + (type.Length > 0 ? "|" + MapPinType(type) : "");
                 }
@@ -336,9 +329,7 @@ namespace AI.Assistant
         /// </summary>
         public static string PdfRead(string urlOrPath, int fromPage = 1, int toPage = 0, int maxChars = 12000)
         {
-            string path;
-            string err;
-            if (!EnsurePdfAvailable(urlOrPath, out path, out err)) return err;
+            if (!EnsurePdfAvailable(urlOrPath, out string path, out string err)) return err;
 
             var pageTexts = PdfExtractPages(path, out string pdfErr);
             if (pageTexts == null) return pdfErr;
@@ -366,8 +357,7 @@ namespace AI.Assistant
 
         private static int ParseInt(string s)
         {
-            int n;
-            return int.TryParse(s, out n) ? n : int.MaxValue;
+            return int.TryParse(s, out int n) ? n : int.MaxValue;
         }
 
         private static bool EnsurePdfAvailable(string urlOrPath, out string path, out string error)
@@ -491,8 +481,7 @@ namespace AI.Assistant
 
             if (pages == null)
             {
-                List<string> builtin;
-                if (PdfTextExtractor.TryExtract(path, out builtin, out error))
+                if (PdfTextExtractor.TryExtract(path, out List<string> builtin, out error))
                     pages = builtin;
                 else if (error == null) error = PdfMissing;
             }
@@ -520,9 +509,7 @@ namespace AI.Assistant
         private static List<string> PdfExtractPagesPdfPig(Assembly asm, string path)
         {
             Type docType = asm.GetType("UglyToad.PdfPig.PdfDocument");
-            MethodInfo open = docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
-            if (open == null) throw new InvalidOperationException("incompatible PdfPig assembly (no PdfDocument.Open)");
-
+            MethodInfo open = (docType?.GetMethod("Open", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null)) ?? throw new InvalidOperationException("incompatible PdfPig assembly (no PdfDocument.Open)");
             using (IDisposable doc = (IDisposable)open.Invoke(null, new object[] { path }))
             {
                 var texts = new List<string>();

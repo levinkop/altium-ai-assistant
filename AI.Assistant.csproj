@@ -10,6 +10,7 @@
     <RootNamespace>AI.Assistant</RootNamespace>
     <AssemblyName>AI.Assistant</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <RuntimeIdentifiers>win</RuntimeIdentifiers>
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
     <TargetFrameworkProfile />
@@ -40,6 +41,8 @@
   <PropertyGroup>
     <SignAssembly>false</SignAssembly>
     <NewtonsoftJsonVersion>13.0.3</NewtonsoftJsonVersion>
+    <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)</NuGetPackageRoot>
+    <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)\.nuget\packages</NuGetPackageRoot>
     <!-- Get-AltiumSDK.ps1 populates this directory from the selected installation. -->
     <AltiumSDKPath Condition="'$(AltiumSDKPath)' == ''">$(MSBuildThisFileDirectory)SDK\Current</AltiumSDKPath>
   </PropertyGroup>
@@ -82,7 +85,7 @@
     <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftJsonVersion)" />
+    <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftJsonVersion)" GeneratePathProperty="true" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="src\Main.cs" />
@@ -187,31 +190,31 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="extension\AI.Assistant.ins">
-      <Link>AI.Assistant.ins</Link>
+      <TargetPath>AI.Assistant.ins</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="extension\AI.Assistant.rcs">
-      <Link>AI.Assistant.rcs</Link>
+      <TargetPath>AI.Assistant.rcs</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="extension\AI.Assistant.bmp">
-      <Link>AI.Assistant.bmp</Link>
+      <TargetPath>AI.Assistant.bmp</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="extension\icon.png">
-      <Link>icon.png</Link>
+      <TargetPath>icon.png</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="assets\prompts\AltiumContext.md">
-      <Link>AltiumContext.md</Link>
+      <TargetPath>AltiumContext.md</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="assets\prompts\system_prompt.md">
-      <Link>system_prompt.md</Link>
+      <TargetPath>system_prompt.md</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="assets\prompts\concise_answers.md">
-      <Link>concise_answers.md</Link>
+      <TargetPath>concise_answers.md</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="App.config" />
@@ -219,20 +222,29 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="assets\Skills\**\*.md">
-      <Link>Skills\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <TargetPath>Skills\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <!-- NuGetPackageRoot is populated by the restore-generated props imported by
-       Microsoft.Common.targets, so resolve this legacy-project reference afterwards. -->
-  <ItemGroup>
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NuGetPackageRoot)newtonsoft.json\$(NewtonsoftJsonVersion)\lib\net45\Newtonsoft.Json.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-  </ItemGroup>
-
+  <!-- The legacy project system does not resolve PackageReference compile assets on
+       its own. Add the restored assembly during reference resolution, so Visual Studio
+       does not also show a separate, unresolved static assembly reference. -->
+  <Target Name="ResolveNewtonsoftPackage" BeforeTargets="ResolveAssemblyReferences">
+    <PropertyGroup>
+      <_NewtonsoftPackageDir Condition="'$(PkgNewtonsoft_Json)' != ''">$(PkgNewtonsoft_Json)</_NewtonsoftPackageDir>
+      <_NewtonsoftPackageDir Condition="'$(_NewtonsoftPackageDir)' == ''">$(NuGetPackageRoot)\newtonsoft.json\$(NewtonsoftJsonVersion)</_NewtonsoftPackageDir>
+      <_NewtonsoftAssembly>$(_NewtonsoftPackageDir)\lib\net45\Newtonsoft.Json.dll</_NewtonsoftAssembly>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_NewtonsoftAssembly)') and '$(DesignTimeBuild)' != 'true'"
+           Text="Newtonsoft.Json is not restored. Restore NuGet packages for AI.Assistant.sln and rebuild." />
+    <ItemGroup Condition="Exists('$(_NewtonsoftAssembly)')">
+      <Reference Include="Newtonsoft.Json">
+        <HintPath>$(_NewtonsoftAssembly)</HintPath>
+        <Private>True</Private>
+      </Reference>
+    </ItemGroup>
+  </Target>
   <Target Name="ValidateAltiumSdk" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(AltiumSDKPath)\Altium.SDK.Interfaces.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Classes.dll') Or !Exists('$(AltiumSDKPath)\Altium.Dxp.Interfaces.dll')"
            Text="Altium SDK references were not found in '$(AltiumSDKPath)'. Run tools\Get-AltiumSDK.ps1, then build with -p:AltiumSDKPath=SDK\Current; or provide another SDK directory. See SDK\README.md." />

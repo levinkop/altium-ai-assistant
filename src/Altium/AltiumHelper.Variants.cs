@@ -25,8 +25,7 @@ namespace AI.Assistant
             int n = SafeInt(() => prj.DM_ProjectVariantCount());
             for (int i = 0; i < n; i++)
             {
-                var v = prj.Internal_DM_ProjectVariants(i) as EDP.IProjectVariant;
-                if (v == null) continue;
+                if (!(prj.Internal_DM_ProjectVariants(i) is EDP.IProjectVariant v)) continue;
                 if (string.Equals(SafeStr(() => v.DM_Name()), name, StringComparison.OrdinalIgnoreCase)) return v;
             }
             return null;
@@ -83,8 +82,7 @@ namespace AI.Assistant
             int n = SafeInt(() => variant.DM_VariationCount());
             for (int i = 0; i < n; i++)
             {
-                var v = variant.Internal_DM_Variations(i) as EDP.IComponentVariation;
-                if (v == null) continue;
+                if (!(variant.Internal_DM_Variations(i) is EDP.IComponentVariation v)) continue;
                 string uid = SafeStr(() => v.DM_UniqueId());
                 if (string.IsNullOrWhiteSpace(uid)) continue;
                 map[uid] = new Dictionary<string, object>
@@ -109,8 +107,7 @@ namespace AI.Assistant
 
             try
             {
-                var variant = prj.Internal_DM_AddProjectVariant() as EDP.IProjectVariant;
-                if (variant == null) return "Error: this Altium version does not support project variants.";
+                if (!(prj.Internal_DM_AddProjectVariant() is EDP.IProjectVariant variant)) return "Error: this Altium version does not support project variants.";
                 variant.DM_SetName(name);
                 if (!string.IsNullOrWhiteSpace(description)) variant.DM_SetDescription(description);
                 return "Created project variant '" + name + "'.";
@@ -125,19 +122,16 @@ namespace AI.Assistant
             EDP.IProject prj = AsEdpProject();
             if (prj == null) return result;
 
-            var current = prj.Internal_DM_CurrentProjectVariant() as EDP.IProjectVariant;
-            string currentName = current == null ? null : SafeStr(() => current.DM_Name());
+            string currentName = !(prj.Internal_DM_CurrentProjectVariant() is EDP.IProjectVariant current) ? null : SafeStr(() => current.DM_Name());
             int n = SafeInt(() => prj.DM_ProjectVariantCount());
             for (int i = 0; i < n; i++)
             {
-                var v = prj.Internal_DM_ProjectVariants(i) as EDP.IProjectVariant;
-                if (v == null) continue;
+                if (!(prj.Internal_DM_ProjectVariants(i) is EDP.IProjectVariant v)) continue;
                 var variations = new List<Dictionary<string, object>>();
                 int vc = SafeInt(() => v.DM_VariationCount());
                 for (int k = 0; k < vc; k++)
                 {
-                    var cv = v.Internal_DM_Variations(k) as EDP.IComponentVariation;
-                    if (cv == null) continue;
+                    if (!(v.Internal_DM_Variations(k) is EDP.IComponentVariation cv)) continue;
                     variations.Add(new Dictionary<string, object>
                     {
                         ["UniqueId"] = SafeStr(() => cv.DM_UniqueId()),
@@ -174,8 +168,7 @@ namespace AI.Assistant
 
             try
             {
-                var variation = variant.Internal_DM_FindComponentVariationByDesignator(designator) as EDP.IComponentVariation;
-                if (variation == null) variation = variant.Internal_DM_AddComponentVariation() as EDP.IComponentVariation;
+                var variation = variant.Internal_DM_FindComponentVariationByDesignator(designator) as EDP.IComponentVariation ?? variant.Internal_DM_AddComponentVariation() as EDP.IComponentVariation;
                 if (variation == null) return "Error: could not add a component variation.";
 
                 variation.DM_SetUniqueId(uid);
@@ -212,8 +205,7 @@ namespace AI.Assistant
             int n = SafeInt(() => prj.DM_ProjectVariantCount());
             for (int i = 0; i < n; i++)
             {
-                var v = prj.Internal_DM_ProjectVariants(i) as EDP.IProjectVariant;
-                if (v != null && string.Equals(SafeStr(() => v.DM_Name()), name, StringComparison.OrdinalIgnoreCase))
+                if (prj.Internal_DM_ProjectVariants(i) is EDP.IProjectVariant v && string.Equals(SafeStr(() => v.DM_Name()), name, StringComparison.OrdinalIgnoreCase))
                 {
                     try
                     {
@@ -259,7 +251,7 @@ namespace AI.Assistant
                     ["Footprint"] = r.Footprint,
                     ["Sheet"] = r.Sheet,
                     ["VariantKind"] = state[r] == null ? "fitted" : VariantKindName(Convert.ToInt32(state[r]["Kind"])),
-                    ["Alternate"] = state[r] == null ? null : state[r]["Alternate"],
+                    ["Alternate"] = state[r]?["Alternate"],
                     ["Parameters"] = r.Parameters
                 }).ToList();
                 return DesignJson.ToJson(new Dictionary<string, object>

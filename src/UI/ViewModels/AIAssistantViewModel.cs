@@ -722,8 +722,7 @@ namespace AI.Assistant.Controls.ViewModels
 
         private void HandleOutputLine(SessionViewModel session, string line)
         {
-            string kind, text;
-            AgentOutput.Parse(line, out kind, out text);
+            AgentOutput.Parse(line, out string kind, out string text);
             switch (kind)
             {
                 case AgentOutput.Step:

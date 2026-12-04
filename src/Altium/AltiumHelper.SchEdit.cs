@@ -76,10 +76,8 @@ namespace AI.Assistant
 
         private static ISch_BasicContainer SchCreate(SCH.TObjectId id)
         {
-            ISch_ServerInterface srv = GetSchServer();
-            if (srv == null) throw new InvalidOperationException("Schematic server is not running.");
-            object o = srv.Internal_SchObjectFactory((int)id, 0);
-            if (o == null) throw new InvalidOperationException("SchObjectFactory returned null for " + id);
+            ISch_ServerInterface srv = GetSchServer() ?? throw new InvalidOperationException("Schematic server is not running.");
+            object o = srv.Internal_SchObjectFactory((int)id, 0) ?? throw new InvalidOperationException("SchObjectFactory returned null for " + id);
             return (ISch_BasicContainer)o;
         }
 
@@ -90,8 +88,7 @@ namespace AI.Assistant
 
         private static void SchSetLocation(ISch_BasicContainer obj, double xMm, double yMm)
         {
-            var g = obj as ISch_GraphicalObject;
-            if (g == null) throw new InvalidOperationException("object has no location");
+            var g = obj as ISch_GraphicalObject ?? throw new InvalidOperationException("object has no location");
             g.SetState_Location(SchPoint(xMm, yMm));
         }
 
@@ -99,8 +96,7 @@ namespace AI.Assistant
         private static void ModifySchObject(ISch_BasicContainer obj, Action edit)
         {
             var server = GetSchServer();
-            var robot = server == null ? null : server.Internal_GetState_RobotManager() as ISch_RobotManager;
-            if (robot == null) throw new InvalidOperationException("Schematic robot manager is unavailable.");
+            var robot = (server == null ? null : server.Internal_GetState_RobotManager() as ISch_RobotManager) ?? throw new InvalidOperationException("Schematic robot manager is unavailable.");
             object noEventData = GetSdkStaticProperty("SCH.SCHConstant", "NoEventData");
             const ushort beginModify = 2, endModify = 3;
             robot.SendMessage(obj, null, beginModify, noEventData);
@@ -123,7 +119,7 @@ namespace AI.Assistant
             try
             {
                 var m = doc.GetType().GetMethod("Notify_FullUpdate", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                if (m != null) m.Invoke(doc, null);
+                m?.Invoke(doc, null);
             }
             catch (Exception ex) { Catch.Log(ex); }
         }
@@ -133,8 +129,7 @@ namespace AI.Assistant
             ISch_Component found = null;
             ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "SchFindComponent", obj =>
             {
-                var comp = obj as ISch_Component;
-                if (comp != null && string.Equals(SchDesignatorOf(comp), designator, StringComparison.OrdinalIgnoreCase))
+                if (obj is ISch_Component comp && string.Equals(SchDesignatorOf(comp), designator, StringComparison.OrdinalIgnoreCase))
                 {
                     found = comp;
                     return false;
@@ -220,15 +215,13 @@ namespace AI.Assistant
 
         private static void SchSetDesignator(ISch_Component comp, string designator)
         {
-            ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
-            if (d == null) throw new InvalidOperationException("Component has no designator object.");
+            ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp) ?? throw new InvalidOperationException("Component has no designator object.");
             ModifySchObject(d, () => d.SetState_Text(designator));
         }
 
         private static void SchSetCommentText(ISch_Component comp, string comment)
         {
-            ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
-            if (c == null) throw new InvalidOperationException("Component has no comment object.");
+            ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp) ?? throw new InvalidOperationException("Component has no comment object.");
             ModifySchObject(c, () => c.SetState_Text(comment));
         }
 
@@ -552,8 +545,7 @@ namespace AI.Assistant
             ISch_Parameter target = null;
             ForEachSchObject(comp, SCH.TObjectId.eParameter, "SchSetParameter.Find", obj =>
             {
-                var par = obj as ISch_Parameter;
-                if (par != null && string.Equals(SafeStr(() => par.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
+                if (obj is ISch_Parameter par && string.Equals(SafeStr(() => par.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
                 {
                     target = par;
                     return false;

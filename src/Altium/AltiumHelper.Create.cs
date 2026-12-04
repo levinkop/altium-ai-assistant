@@ -98,8 +98,7 @@ namespace AI.Assistant
 
             try
             {
-                var workspace = DXP.GlobalVars.DXPWorkSpace as EDP.IWorkspace;
-                if (workspace == null)
+                if (!(DXP.GlobalVars.DXPWorkSpace is EDP.IWorkspace workspace))
                     return "Error: project file created but the Altium workspace is unavailable: " + path;
                 EDP.IProject prj = EDP.IWorkspaceHelper.DM_OpenProject(workspace, path, true);
                 if (prj == null) return "Error: project file created but Altium could not open it: " + path;
@@ -186,9 +185,7 @@ namespace AI.Assistant
 
                 // A previous save may have left an open, named document without a file.
                 // Reuse it instead of creating a second document with the same name.
-                RT_ClientServerInterface.IServerDocument doc = DXP.GlobalVars.Client.GetDocumentByPath(resolved);
-                if (doc == null)
-                    doc = DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
+                RT_ClientServerInterface.IServerDocument doc = DXP.GlobalVars.Client.GetDocumentByPath(resolved) ?? DXP.Utils.CreateNewDocumentFromDocumentKind(kind);
                 if (doc == null)
                     return "Error: Altium could not create a '" + kind + "' document.";
                 DXP.GlobalVars.Client.ShowDocument(doc);

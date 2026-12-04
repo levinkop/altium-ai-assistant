@@ -176,8 +176,7 @@ namespace AI.Assistant
             foreach (var kvp in _sseClients)
             {
                 SseClient client = kvp.Value;
-                JArray subs = client.SubscriptionFilter?["resourceSubscriptions"] as JArray;
-                if (subs == null) continue;
+                if (!(client.SubscriptionFilter?["resourceSubscriptions"] is JArray subs)) continue;
                 bool match = false;
                 foreach (JToken t in subs)
                     if (string.Equals(t.ToString(), uri, StringComparison.Ordinal)) { match = true; break; }
@@ -254,7 +253,7 @@ namespace AI.Assistant
                 bool originOk = true;
                 if (!string.IsNullOrEmpty(origin))
                 {
-                    originOk = string.IsNullOrEmpty(MCPSettings.AuthToken) ? IsLoopbackOrigin(origin) : true;
+                    originOk = !string.IsNullOrEmpty(MCPSettings.AuthToken) || IsLoopbackOrigin(origin);
                 }
                 if (!originOk)
                 {
@@ -449,8 +448,7 @@ namespace AI.Assistant
                 }
 
                 bool wrote = false;
-                JObject msg;
-                while (client.Outgoing.TryDequeue(out msg))
+                while (client.Outgoing.TryDequeue(out JObject msg))
                 {
                     await SendSseEventAsync(client.Writer, "message", msg.ToString(Formatting.None));
                     wrote = true;
@@ -852,8 +850,7 @@ namespace AI.Assistant
         {
             string negotiated = McpProtocol.Negotiate(@params?["protocolVersion"]?.ToString());
             ctx.Session?.SetProtocolVersion(negotiated);
-            JObject clientCaps = @params?["capabilities"] as JObject;
-            if (clientCaps != null) ctx.Session?.SetClientCapabilities(clientCaps);
+            if (@params?["capabilities"] is JObject clientCaps) ctx.Session?.SetClientCapabilities(clientCaps);
 
             var result = new JObject
             {
@@ -870,7 +867,7 @@ namespace AI.Assistant
         /// revisions, capabilities and identity so stateless clients can negotiate
         /// up front (and STDIO clients can probe backward compatibility).
         /// </summary>
-        private JObject HandleDiscover(JToken id, RequestContext ctx)
+        private JObject HandleDiscover(JToken id, RequestContext _)
         {
             var result = new JObject
             {
@@ -892,9 +889,8 @@ namespace AI.Assistant
             if (session == null)
                 return CreateErrorResponse(id, -32600, "subscriptions/listen requires a session transport");
 
-            JObject requested = @params?["notifications"] as JObject;
             var accepted = new JObject();
-            if (requested != null)
+            if (@params?["notifications"] is JObject requested)
             {
                 foreach (string key in new[] { "toolsListChanged", "promptsListChanged", "resourcesListChanged", "resourceSubscriptions" })
                 {
@@ -960,23 +956,19 @@ namespace AI.Assistant
         private static void ApplyResultEnvelope(JObject response, string method, RequestContext ctx)
         {
             if (response == null || response["result"] == null) return;
-            JObject result = response["result"] as JObject;
-            if (result == null) return;
+            if (!(response["result"] is JObject result)) return;
 
             if (ctx != null && ctx.HasResultType && result["resultType"] == null)
                 result["resultType"] = McpProtocol.ResultComplete;
 
             if (ctx != null && ctx.Stateless)
             {
-                JObject meta = result["_meta"] as JObject;
-                if (meta == null) { meta = new JObject(); result["_meta"] = meta; }
+                if (!(result["_meta"] is JObject meta)) { meta = new JObject(); result["_meta"] = meta; }
                 if (meta[McpProtocol.MetaServerInfo] == null)
                     meta[McpProtocol.MetaServerInfo] = McpProtocol.CreateServerInfo();
             }
 
-            long ttl;
-            string scope;
-            if (ctx != null && ctx.HasResultType && CachePolicyFor(method, out ttl, out scope))
+            if (ctx != null && ctx.HasResultType && CachePolicyFor(method, out long ttl, out string scope))
             {
                 result["ttlMs"] = ttl;
                 result["cacheScope"] = scope;
@@ -1130,7 +1122,7 @@ namespace AI.Assistant
             }
         }
 
-        private JObject HandleToolsList(JToken id, JToken @params)
+        private JObject HandleToolsList(JToken id, JToken _)
         {
             var tools = MCPToolRegistry.GetAllTools();
             var toolArray = new JArray();
@@ -1339,8 +1331,7 @@ namespace AI.Assistant
         {
             JObject responses = ctx?.InputResponses;
             if (responses == null) return null;
-            JObject r = responses["approval"] as JObject;
-            if (r == null) return null;
+            if (!(responses["approval"] is JObject r)) return null;
             string action = r["action"]?.ToString();
             JObject content = r["content"] as JObject;
             JToken approveTok = content?["approve"];
@@ -1435,7 +1426,7 @@ namespace AI.Assistant
             }
         }
 
-        private JObject HandleResourcesList(JToken id, JToken @params)
+        private JObject HandleResourcesList(JToken id, JToken _)
         {
             var resources = new JArray();
             if (AgentContext.FindPath() != null)
@@ -1461,7 +1452,7 @@ namespace AI.Assistant
             return CreateResultResponse(id, new JObject { ["resources"] = resources });
         }
 
-        private JObject HandleResourcesTemplates(JToken id, JToken @params)
+        private JObject HandleResourcesTemplates(JToken id, JToken _)
         {
             return CreateResultResponse(id, new JObject
             {
@@ -1487,7 +1478,7 @@ namespace AI.Assistant
             });
         }
 
-        private JObject HandleResourcesRead(JToken id, JToken @params, RequestContext ctx)
+        private JObject HandleResourcesRead(JToken id, JToken @params, RequestContext _)
         {
             string uri = @params?["uri"]?.ToString();
             if (string.IsNullOrEmpty(uri))
@@ -1548,7 +1539,7 @@ namespace AI.Assistant
                 if (topic.Length == 0)
                     return CreateErrorResponse(id, -32602, "Empty reference topic");
                 string text = AgentSkills.SkillReference(topic);
-                bool isError = text.StartsWith("Error:", StringComparison.Ordinal);
+
                 return CreateResultResponse(id, new JObject
                 {
                     ["contents"] = new JArray
@@ -1590,7 +1581,7 @@ namespace AI.Assistant
             return CreateResultResponse(id, new JObject());
         }
 
-        private JObject HandleCompletion(JToken id, JToken @params)
+        private JObject HandleCompletion(JToken id, JToken _)
         {
             return CreateResultResponse(id, new JObject
             {
@@ -1603,7 +1594,7 @@ namespace AI.Assistant
             });
         }
 
-        private JObject HandleRootsList(JToken id, JToken @params)
+        private JObject HandleRootsList(JToken id, JToken _)
         {
             var roots = new JArray();
             try
@@ -1638,7 +1629,7 @@ namespace AI.Assistant
             ["design-from-datasheet"] = "Design a schematic from a component datasheet: fetch the PDF, extract the pin table, create a SchLib symbol, generate a matching footprint, place the part on a sheet and wire its decoupling/power per the datasheet's typical application circuit."
         };
 
-        private JObject HandlePromptsList(JToken id, JToken @params)
+        private JObject HandlePromptsList(JToken id, JToken _)
         {
             var arr = new JArray();
             foreach (var kvp in PromptTemplates)
@@ -1668,7 +1659,7 @@ namespace AI.Assistant
             return sb.ToString();
         }
 
-        private JObject HandlePromptsGet(JToken id, JToken @params, RequestContext ctx)
+        private JObject HandlePromptsGet(JToken id, JToken @params, RequestContext _)
         {
             string name = @params?["name"]?.ToString();
             if (string.IsNullOrEmpty(name) || !PromptTemplates.TryGetValue(name, out string template))
@@ -1677,8 +1668,7 @@ namespace AI.Assistant
             // Prompt arguments (e.g. { "sheetName": "MCU" }) are appended so clients can
             // template the prompt without the server parsing every placeholder.
             string text = template;
-            JObject args = @params?["arguments"] as JObject;
-            if (args != null && args.Count > 0)
+            if (@params?["arguments"] is JObject args && args.Count > 0)
                 text += "\n\nArguments: " + args.ToString(Formatting.None);
 
             return CreateResultResponse(id, new JObject
@@ -1701,7 +1691,7 @@ namespace AI.Assistant
             {
                 ["jsonrpc"] = "2.0",
                 ["id"] = id,
-                ["result"] = result is JToken ? (JToken)result : JToken.FromObject(result)
+                ["result"] = result is JToken token ? token : JToken.FromObject(result)
             };
         }
 

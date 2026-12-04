@@ -124,8 +124,7 @@ namespace AI.Assistant
                 object primObj = it.FirstPCBObject();
                 while (primObj != null)
                 {
-                    var prim = primObj as IPCB_Primitive;
-                    if (prim != null)
+                    if (primObj is IPCB_Primitive prim)
                     {
                         string layerName = LayerNameOf(prim);
                         string netName = NetNameOf(prim);
@@ -162,8 +161,7 @@ namespace AI.Assistant
             try
             {
                 object stackObj = board.GetState_LayerStack();
-                var stack = stackObj as IPCB_LayerStack;
-                if (stack == null) return result;
+                if (!(stackObj is IPCB_LayerStack stack)) return result;
 
                 for (int i = 1; i <= 74; i++)
                 {
@@ -252,8 +250,7 @@ namespace AI.Assistant
             IPCB_Net found = null;
             ForEachPcbObject(board, PCB.TObjectId.eNetObject, "PcbGetNetInfo", prim =>
             {
-                var net = prim as IPCB_Net;
-                if (net != null && string.Equals(SafeStr(() => net.GetState_Name()), netName, StringComparison.OrdinalIgnoreCase))
+                if (prim is IPCB_Net net && string.Equals(SafeStr(() => net.GetState_Name()), netName, StringComparison.OrdinalIgnoreCase))
                 {
                     found = net;
                     return false;
@@ -291,8 +288,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.eFromToObject, "PcbListUnrouted.FromTo", prim =>
             {
-                var ft = prim as IPCB_FromTo;
-                if (ft == null) return true;
+                if (!(prim is IPCB_FromTo ft)) return true;
                 string net = "";
                 string from = DescribePad(IPCB_FromToHelper.GetFromPad(ft));
                 string to = DescribePad(IPCB_FromToHelper.GetToPad(ft));
@@ -346,8 +342,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.eRuleObject, "PcbListRules", prim =>
             {
-                var rule = prim as IPCB_Rule;
-                if (rule == null) return true;
+                if (!(prim is IPCB_Rule rule)) return true;
                 int kind = SafeInt(() => rule.Internal_GetState_RuleKind());
                 string kindName = kind >= 0 && kind <= 66 ? ((PCB.TRuleKind)kind).ToString() : kind.ToString();
                 result.Add(new Dictionary<string, object>
@@ -375,8 +370,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.eDifferentialPairObject, "PcbListDiffPairs", prim =>
             {
-                var dp = prim as IPCB_DifferentialPair;
-                if (dp == null) return true;
+                if (!(prim is IPCB_DifferentialPair dp)) return true;
                 string pos = "", neg = "";
                 try { pos = (dp.Internal_GetState_PositiveNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 try { neg = (dp.Internal_GetState_NegativeNet() as IPCB_Net)?.GetState_Name() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
@@ -400,8 +394,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.eClassObject, "PcbListClasses", prim =>
             {
-                var cls = prim as IPCB_ObjectClass;
-                if (cls == null) return true;
+                if (!(prim is IPCB_ObjectClass cls)) return true;
                 var members = new List<string>();
                 for (int i = 0; i < 10000; i++)
                 {
@@ -465,8 +458,7 @@ namespace AI.Assistant
             var pads = new List<Dictionary<string, object>>();
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "PcbGetComponentInfo.Pads", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
+                if (!(prim is IPCB_Pad pad)) return true;
                 try
                 {
                     var owner = IPCB_PrimitiveHelper.GetState_Component(pad);

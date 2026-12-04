@@ -55,8 +55,7 @@ namespace AI.Assistant
                 {
                     foreach (PdfObject o in objects.Values.OrderBy(x => x.Offset))
                     {
-                        var d = o.Value as Dictionary<string, object>;
-                        if (d != null && IsName(d, "Type", "Pages"))
+                        if (o.Value is Dictionary<string, object> d && IsName(d, "Type", "Pages"))
                             CollectPages(objects, d, pages, MaxPages);
                         if (pages.Count > 0) break;
                     }
@@ -66,8 +65,7 @@ namespace AI.Assistant
                 var result = new List<string>(pages.Count);
                 foreach (PdfObject page in pages)
                 {
-                    string text = ExtractPageText(objects, page);
-                    if (text == null) text = "";
+                    string text = ExtractPageText(objects, page) ?? "";
                     if (text.Length > 200000) text = text.Substring(0, 200000);
                     result.Add(text);
                 }
@@ -211,7 +209,6 @@ namespace AI.Assistant
                 int k = SkipWs(b, i, end);
                 if (k < end && b[k] >= (byte)'0' && b[k] <= (byte)'9')
                 {
-                    int save2 = k;
                     double gen = ReadNumber(b, ref k, end);
                     int r = SkipWs(b, k, end);
                     if (r < end && b[r] == (byte)'R')
@@ -378,8 +375,7 @@ namespace AI.Assistant
                 i++;
             }
             string s = Encoding.ASCII.GetString(b, start, i - start);
-            double d;
-            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : 0;
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
         }
 
         private static string ReadKeyword(byte[] b, ref int i, int end)
@@ -443,8 +439,7 @@ namespace AI.Assistant
         private static void CollectPages(Dictionary<int, PdfObject> objects, Dictionary<string, object> pagesDict, List<PdfObject> acc, int limit)
         {
             if (acc.Count >= limit || !pagesDict.TryGetValue("/Kids", out object kids)) return;
-            var kidsArr = kids as List<object>;
-            if (kidsArr == null) return;
+            if (!(kids is List<object> kidsArr)) return;
             foreach (object kid in kidsArr)
             {
                 if (acc.Count >= limit) return;
@@ -458,8 +453,7 @@ namespace AI.Assistant
 
         private static string ExtractPageText(Dictionary<int, PdfObject> objects, PdfObject page)
         {
-            var pdict = page.Value as Dictionary<string, object>;
-            if (pdict == null) return "";
+            if (!(page.Value is Dictionary<string, object> pdict)) return "";
             byte[] content = ResolveContents(objects, pdict);
             if (content == null || content.Length == 0) return "";
             Dictionary<string, Dictionary<int, string>> fontMaps = ResolveFontMaps(objects, pdict);
@@ -490,8 +484,7 @@ namespace AI.Assistant
                 }
                 return;
             }
-            var arr = val as List<object>;
-            if (arr != null)
+            if (val is List<object> arr)
             {
                 foreach (object item in arr) CollectStreams(objects, item, acc);
             }
@@ -531,8 +524,7 @@ namespace AI.Assistant
         {
             if (o.Stream == null) return null;
             byte[] bytes = o.Stream;
-            var d = o.Value as Dictionary<string, object>;
-            if (d == null) return bytes;
+            if (!(o.Value is Dictionary<string, object> d)) return bytes;
             object flt = d.ContainsKey("/Filter") ? d["/Filter"] : null;
             var filters = new List<string>();
             if (flt is string name) filters.Add(name.TrimStart('/'));

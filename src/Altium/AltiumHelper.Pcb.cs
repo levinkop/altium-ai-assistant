@@ -70,8 +70,7 @@ namespace AI.Assistant
 
             ForEachPcbObject(board, PCB.TObjectId.eNetObject, "ListNets", prim =>
             {
-                var net = prim as IPCB_Net;
-                if (net != null)
+                if (prim is IPCB_Net net)
                     result.Add(new Dictionary<string, object> { ["Name"] = net.GetState_Name() ?? "" });
                 return true;
             });
@@ -247,16 +246,14 @@ namespace AI.Assistant
         {
             try
             {
-                IPCB_BoardOutline outline = board.Internal_GetState_BoardOutline() as IPCB_BoardOutline;
-                if (outline != null) return outline;
+                if (board.Internal_GetState_BoardOutline() is IPCB_BoardOutline outline) return outline;
             }
             catch (Exception ex) { LogCatch("GetBoardOutline.FastPath", ex); }
 
             IPCB_BoardOutline result = null;
             ForEachPcbObject(board, PCB.TObjectId.eBoardOutlineObject, "GetBoardOutline.Iterator", prim =>
             {
-                var outline = prim as IPCB_BoardOutline;
-                if (outline != null)
+                if (prim is IPCB_BoardOutline outline)
                 {
                     result = outline;
                     return false;
@@ -345,9 +342,7 @@ namespace AI.Assistant
 
                 try
                 {
-                    PCB.ICoordRect bbox = outline.Internal_BoundingRectangle();
-                    if (bbox == null)
-                        bbox = outline.Internal_xBoundingRectangle();
+                    PCB.ICoordRect bbox = outline.Internal_BoundingRectangle() ?? outline.Internal_xBoundingRectangle();
                     if (bbox != null)
                     {
                         minX = bbox.GetX1();

@@ -121,8 +121,7 @@ namespace AI.Assistant
             // leave the open editor window stale (an "empty" library for the user).
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                if (ws == null) return null;
+                if (!(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws)) return null;
                 string targetName = System.IO.Path.GetFileName(path);
                 var docs = new List<DXP.IDXPDocument>();
                 AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_FreeDocumentsProject(ws), docs);
@@ -157,8 +156,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                DXP.IDXPDocument focus = !(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws) ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
                 string kind = focus == null ? "" : (focus.DM_DocumentKind() ?? "");
                 if (string.Equals(kind, "SCHLIB", StringComparison.OrdinalIgnoreCase))
                 {
@@ -188,8 +186,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                DXP.IDXPDocument focus = !(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws) ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
                 if (focus == null) return null;
                 if (!string.Equals(focus.DM_DocumentKind() ?? "", "SCHLIB", StringComparison.OrdinalIgnoreCase)) return null;
                 string full = focus.DM_FullPath() ?? "";
@@ -209,8 +206,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                DXP.IDXPDocument focus = !(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws) ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
                 if (focus == null) return null;
                 if (!string.Equals(focus.DM_DocumentKind() ?? "", kind, StringComparison.OrdinalIgnoreCase)) return null;
                 string full = focus.DM_FullPath() ?? "";
@@ -229,8 +225,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                if (ws == null) return null;
+                if (!(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws)) return null;
                 var docs = new List<DXP.IDXPDocument>();
                 AddProjectDocs(DXP.IDXPWorkSpaceHelper.DM_FreeDocumentsProject(ws), docs);
                 int n = ws.DM_ProjectCount();
@@ -278,8 +273,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                DXP.IDXPDocument focus = ws == null ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
+                DXP.IDXPDocument focus = !(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws) ? null : DXP.IDXPWorkSpaceHelper.DM_FocusedDocument(ws);
                 if (focus == null) return "No document is open/focused in Altium.";
                 string kind = focus.DM_DocumentKind() ?? "";
                 if (!string.Equals(kind, "SCHLIB", StringComparison.OrdinalIgnoreCase) &&
@@ -354,8 +348,7 @@ namespace AI.Assistant
                 ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
                 while (obj != null)
                 {
-                    var comp = obj as ISch_Component;
-                    if (comp != null)
+                    if (obj is ISch_Component comp)
                     {
                         result.Add(new Dictionary<string, object>
                         {
@@ -414,10 +407,8 @@ namespace AI.Assistant
                 var pins = new List<Dictionary<string, object>>();
                 ForEachSchObject(comp, SCH.TObjectId.ePin, "SchLibGetSymbol.Pins", obj =>
                 {
-                    var pin = obj as ISch_Pin;
-                    if (pin == null) return true;
-                    double px = 0, py = 0;
-                    SchLocation(pin, out px, out py);
+                    if (!(obj is ISch_Pin pin)) return true;
+                    SchLocation(pin, out double px, out double py);
                     pins.Add(new Dictionary<string, object>
                     {
                         ["designator"] = SafeStr(() => pin.GetState_Designator()),
@@ -438,12 +429,9 @@ namespace AI.Assistant
                 var graphics = new List<Dictionary<string, object>>();
                 ForEachSchObject(comp, SCH.TObjectId.eRectangle, "SchLibGetSymbol.Rects", obj =>
                 {
-                    var rect = obj as ISch_Rectangle;
-                    if (rect == null) return true;
-                    double rx = 0, ry = 0;
-                    SchLocation(rect, out rx, out ry);
-                    double cx = 0, cy = 0;
-                    SchCorner(rect, out cx, out cy);
+                    if (!(obj is ISch_Rectangle rect)) return true;
+                    SchLocation(rect, out double rx, out double ry);
+                    SchCorner(rect, out double cx, out double cy);
                     graphics.Add(new Dictionary<string, object>
                     {
                         ["kind"] = "rectangle",
@@ -456,10 +444,8 @@ namespace AI.Assistant
                 });
                 ForEachSchObject(comp, SCH.TObjectId.eLine, "SchLibGetSymbol.Lines", obj =>
                 {
-                    var line = obj as ISch_Line;
-                    if (line == null) return true;
-                    double x = 0, y = 0;
-                    if (!SchLocation(line, out x, out y)) return true;
+                    if (!(obj is ISch_Line line)) return true;
+                    if (!SchLocation(line, out double x, out double y)) return true;
                     try
                     {
                         var corner = line.Internal_GetState_Corner();
@@ -676,7 +662,7 @@ namespace AI.Assistant
                 try
                 {
                     ISch_Designator d = ISch_ComponentHelper.GetState_SchDesignator(comp);
-                    if (d != null) d.SetState_Text(designator);
+                    d?.SetState_Text(designator);
                 }
                 catch (Exception ex) { LogCatch("SchLibAddSymbol.Designator", ex); }
             }
@@ -685,14 +671,13 @@ namespace AI.Assistant
                 try
                 {
                     ISch_Parameter c = ISch_ComponentHelper.GetState_SchComment(comp);
-                    if (c != null) c.SetState_Text(comment);
+                    c?.SetState_Text(comment);
                 }
                 catch (Exception ex) { LogCatch("SchLibAddSymbol.Comment", ex); }
             }
             if (!string.IsNullOrWhiteSpace(footprint))
             {
-                ISch_Implementation impl = ISch_ComponentHelper.AddSchImplementation(comp);
-                if (impl == null) throw new InvalidOperationException("Could not add the footprint model.");
+                ISch_Implementation impl = ISch_ComponentHelper.AddSchImplementation(comp) ?? throw new InvalidOperationException("Could not add the footprint model.");
                 ConfigureFootprintModel(impl, footprint, pcbLibPath);
             }
         }
@@ -724,8 +709,7 @@ namespace AI.Assistant
                 ISch_BasicContainer obj = it == null ? null : ISch_IteratorHelper.FirstSchObject(it);
                 while (obj != null)
                 {
-                    var c = obj as ISch_Component;
-                    if (c != null && !ReferenceEquals(c, keep) && LooksLikeDefaultPlaceholder(c))
+                    if (obj is ISch_Component c && !ReferenceEquals(c, keep) && LooksLikeDefaultPlaceholder(c))
                         toRemove.Add(c);
                     obj = ISch_IteratorHelper.NextSchObject(it);
                 }
@@ -779,7 +763,7 @@ namespace AI.Assistant
             try
             {
                 var m = lib.GetType().GetMethod("Notify_FullUpdate", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                if (m != null) m.Invoke(lib, null);
+                m?.Invoke(lib, null);
             }
             catch (Exception ex) { Catch.Log(ex); }
         }
@@ -886,8 +870,7 @@ namespace AI.Assistant
 
             try
             {
-                var lib = ((IPCB_ServerInterface)srv).Internal_LoadPCBLibraryFromFile(libraryPath) as IPCB_Library;
-                if (lib != null) return lib;
+                if (((IPCB_ServerInterface)srv).Internal_LoadPCBLibraryFromFile(libraryPath) is IPCB_Library lib) return lib;
             }
             catch (Exception ex) { LogCatch("GetOpenPcbLibrary.Load", ex); }
 
@@ -924,7 +907,7 @@ namespace AI.Assistant
                     result.Add(new Dictionary<string, object>
                     {
                         ["Name"] = SafeStr(() => comp.GetState_Pattern()),
-                        ["PadCount"] = CountComponentPads(lib, comp),
+                        ["PadCount"] = CountComponentPads(comp),
                         ["Height_mm"] = Math.Round(CoordToMMs(SafeInt(() => comp.GetState_Height())), 3)
                     });
                 }
@@ -934,11 +917,11 @@ namespace AI.Assistant
         }
 
         /// <summary>Counts the pads owned by one footprint component inside a .PcbLib.</summary>
-        private static int CountComponentPads(IPCB_Library lib, IPCB_LibComponent comp)
+        private static int CountComponentPads(IPCB_LibComponent comp)
         {
             try
             {
-                return ComponentPads(lib.Internal_GetState_Board() as IPCB_Board, comp).Count;
+                return ComponentPads(comp).Count;
             }
             catch { return 0; }
         }
@@ -1033,8 +1016,7 @@ namespace AI.Assistant
                 if (comp == null) return "Error: could not create the footprint component.";
                 IPCB_LibraryHelper.SetState_CurrentComponent(lib, comp);
 
-                var board = lib.Internal_GetState_Board() as IPCB_Board;
-                if (board == null) return "Error: library board is unavailable.";
+                if (!(lib.Internal_GetState_Board() is IPCB_Board board)) return "Error: library board is unavailable.";
 
                 // Reset the library board origin to (0,0) and the component reference point,
                 // otherwise a freshly created PcbLib keeps its inherited origin offset and the
@@ -1053,7 +1035,7 @@ namespace AI.Assistant
                 {
                     foreach (PadSpec spec in specs)
                         AddLibraryPad(comp, spec);
-                    int actualCount = CountComponentPads(lib, comp);
+                    int actualCount = CountComponentPads(comp);
                     if (actualCount != specs.Count)
                         throw new InvalidOperationException("Footprint contains " + actualCount + " of " + specs.Count + " expected pads; inspect the library before retrying.");
                     if (autoGraphics) AddGeneratedFootprintGraphics(lib, board, comp);

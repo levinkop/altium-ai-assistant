@@ -8,7 +8,7 @@ namespace AI.Assistant
     /// handlers, the MCP layer, the ECO engine and the agent loop.
     /// Success carries the text payload; failure carries the error text.
     /// </summary>
-    public struct ToolResult
+    public readonly struct ToolResult
     {
         public bool Ok { get; }
         public string Text { get; }

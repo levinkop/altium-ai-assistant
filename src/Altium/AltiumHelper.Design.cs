@@ -69,23 +69,22 @@ namespace AI.Assistant
 
             return WithPcbEdit(board, () =>
             {
-                object outlineObj = board.Internal_GetState_BoardOutline();
-                if (outlineObj == null)
-                    outlineObj = board.Internal_CreateBoardOutline();
+                object outlineObj = board.Internal_GetState_BoardOutline() ?? board.Internal_CreateBoardOutline();
                 if (outlineObj == null) return "Error: could not create or access the board outline.";
 
-                var poly = outlineObj as IPCB_Polygon;
-                if (poly == null) return "Error: board outline is not a polygon primitive.";
+                if (!(outlineObj is IPCB_Polygon poly)) return "Error: board outline is not a polygon primitive.";
 
                 poly.SetState_PointCount(verts.Count);
                 for (int i = 0; i < verts.Count; i++)
                 {
-                    var seg = new PolySegment();
-                    seg.Data = new SPolySegment
+                    var seg = new PolySegment
                     {
-                        Kind = TPolySegmentType.ePolySegmentLine,
-                        Vx = MMsToCoord(verts[i][0]),
-                        Vy = MMsToCoord(verts[i][1])
+                        Data = new SPolySegment
+                        {
+                            Kind = TPolySegmentType.ePolySegmentLine,
+                            Vx = MMsToCoord(verts[i][0]),
+                            Vy = MMsToCoord(verts[i][1])
+                        }
                     };
                     IPCB_PolygonHelper.SetState_Segments(poly, i, seg);
                 }
@@ -116,7 +115,7 @@ namespace AI.Assistant
             for (int i = 0; i < vertices.Count; i++)
             {
                 var a = vertices[i];
-                if (a == null || a.Length != 2 || !TryPointCoordinate(a[0], out double x) || !TryPointCoordinate(a[1], out double y))
+                if (a == null || a.Length != 2 || !TryPointCoordinate(a[0], out _) || !TryPointCoordinate(a[1], out _))
                     return "outline coordinates must be finite and within Altium's coordinate range.";
                 for (int j = 0; j < i; j++)
                     if (Math.Abs(a[0] - vertices[j][0]) < 0.00001 && Math.Abs(a[1] - vertices[j][1]) < 0.00001)
@@ -159,8 +158,7 @@ namespace AI.Assistant
             try
             {
                 object outlineObj = board.Internal_GetState_BoardOutline();
-                var outline = outlineObj as IPCB_BoardOutline;
-                if (outline == null) return result;
+                if (!(outlineObj is IPCB_BoardOutline outline)) return result;
 
                 int count = SafeInt(() => outline.GetState_PointCount());
                 for (int i = 0; i < count; i++)
@@ -257,8 +255,7 @@ namespace AI.Assistant
 
                 ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "SchAnnotate", obj =>
                 {
-                    var comp = obj as SCH.ISch_Component;
-                    if (comp == null) return true;
+                    if (!(obj is SCH.ISch_Component comp)) return true;
                     string des = SchDesignatorOf(comp);
                     if (string.IsNullOrEmpty(des)) return true;
                     SchLocation(comp, out double x, out double y);
@@ -340,8 +337,7 @@ namespace AI.Assistant
         private static int DesignatorNumber(string des)
         {
             Match m = Regex.Match(des ?? "", "[0-9]+$");
-            int n;
-            return m.Success && int.TryParse(m.Value, out n) ? n : 0;
+            return m.Success && int.TryParse(m.Value, out int n) ? n : 0;
         }
 
         // ------------------------------------------------------------------ schematic to PCB

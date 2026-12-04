@@ -47,19 +47,15 @@ namespace AI.Assistant
 
         private static object GetSdkStaticProperty(string typeName, string propertyName)
         {
-            Type t = FindSdkType(typeName);
-            if (t == null) throw new InvalidOperationException("SDK type not found: " + typeName);
-            PropertyInfo p = t.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
-            if (p == null) throw new InvalidOperationException("SDK property not found: " + typeName + "." + propertyName);
+            Type t = FindSdkType(typeName) ?? throw new InvalidOperationException("SDK type not found: " + typeName);
+            PropertyInfo p = t.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static) ?? throw new InvalidOperationException("SDK property not found: " + typeName + "." + propertyName);
             return p.GetValue(null, null);
         }
 
         private static object InvokeSdkStatic(string typeName, string methodName, params object[] args)
         {
-            Type t = FindSdkType(typeName);
-            if (t == null) throw new InvalidOperationException("SDK type not found: " + typeName);
-            MethodInfo m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
-            if (m == null) throw new InvalidOperationException("SDK method not found: " + typeName + "." + methodName);
+            Type t = FindSdkType(typeName) ?? throw new InvalidOperationException("SDK type not found: " + typeName);
+            MethodInfo m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static) ?? throw new InvalidOperationException("SDK method not found: " + typeName + "." + methodName);
             return m.Invoke(null, args);
         }
 
@@ -131,8 +127,7 @@ namespace AI.Assistant
         {
             try
             {
-                var ws = DXP.GlobalVars.DXPWorkSpace as DXP.IDXPWorkSpace;
-                if (ws == null) return null;
+                if (!(DXP.GlobalVars.DXPWorkSpace is DXP.IDXPWorkSpace ws)) return null;
                 IDXPProject focused = DXP.IDXPWorkSpaceHelper.DM_FocusedProject(ws);
 
                 // Altium reports the "Free Documents" pseudo-project as the focused project

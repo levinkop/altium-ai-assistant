@@ -140,8 +140,7 @@ namespace AI.Assistant
         {
             int dash = pkg.IndexOf('-');
             if (dash < 0) return null;
-            int v;
-            return int.TryParse(pkg.Substring(dash + 1), out v) ? (int?)v : null;
+            return int.TryParse(pkg.Substring(dash + 1), out int v) ? (int?)v : null;
         }
 
         private static double Get(Dictionary<string, double> p, string key, double def)

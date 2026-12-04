@@ -56,8 +56,7 @@ namespace AI.Assistant
             if (d == null || !d.ContainsKey(key) || d[key] == null) return def;
             object v = Plain(d[key]);
             if (v is bool b) return b;
-            bool parsed;
-            return bool.TryParse(v.ToString(), out parsed) ? parsed : def;
+            return bool.TryParse(v.ToString(), out bool parsed) ? parsed : def;
         }
 
         public static List<object> List(Dictionary<string, object> d, string key)
@@ -96,8 +95,7 @@ namespace AI.Assistant
         {
             string c = DesignJson.Str(args, "cursor");
             if (string.IsNullOrEmpty(c)) return 0;
-            int n;
-            return int.TryParse(c, out n) && n > 0 ? n : 0;
+            return int.TryParse(c, out int n) && n > 0 ? n : 0;
         }
 
         public static int PageSize(Dictionary<string, object> args)

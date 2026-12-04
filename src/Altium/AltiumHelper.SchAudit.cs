@@ -28,8 +28,7 @@ namespace AI.Assistant
 
             ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "SchPinAudit", obj =>
             {
-                var comp = obj as ISch_Component;
-                if (comp == null) return true;
+                if (!(obj is ISch_Component comp)) return true;
 
                 var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var duplicates = new List<string>();
@@ -37,8 +36,7 @@ namespace AI.Assistant
 
                 ForEachSchObject(comp, SCH.TObjectId.ePin, "SchPinAudit.Pins", pobj =>
                 {
-                    var pin = pobj as ISch_Pin;
-                    if (pin == null) return true;
+                    if (!(pobj is ISch_Pin pin)) return true;
                     string des = SafeStr(() => pin.GetState_Designator());
                     if (string.IsNullOrEmpty(des)) return true;
                     string name = SafeStr(() => pin.GetState_Name());

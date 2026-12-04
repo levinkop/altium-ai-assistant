@@ -100,8 +100,7 @@ namespace AI.Assistant
                 int n = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < n; i++)
                 {
-                    IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (d == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument d)) continue;
                     if (string.Equals(d.DM_DocumentKind(), kind, StringComparison.OrdinalIgnoreCase))
                         return d.DM_FullPath();
                 }
@@ -120,8 +119,7 @@ namespace AI.Assistant
                 string match = null;
                 for (int i = 0; i < n; i++)
                 {
-                    IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (d == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument d)) continue;
                     if (!string.Equals(d.DM_DocumentKind(), kind, StringComparison.OrdinalIgnoreCase)) continue;
                     string full = d.DM_FullPath() ?? "";
                     string file = d.DM_FileName() ?? "";
@@ -180,8 +178,7 @@ namespace AI.Assistant
             xMm = 0; yMm = 0;
             try
             {
-                var g = obj as ISch_GraphicalObject;
-                if (g == null) return false;
+                if (!(obj is ISch_GraphicalObject g)) return false;
 
                 // Prefer the public helper accessor: it returns the real stored location
                 // for pins/graphics both in library symbols and on sheets. The raw
@@ -213,8 +210,7 @@ namespace AI.Assistant
             xMm = 0; yMm = 0;
             try
             {
-                var rect = obj as ISch_Rectangle;
-                if (rect == null) return false;
+                if (!(obj is ISch_Rectangle rect)) return false;
                 int px = 0, py = 0;
                 try
                 {
@@ -309,8 +305,7 @@ namespace AI.Assistant
                 int n = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < n; i++)
                 {
-                    IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (d == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument d)) continue;
                     if (!string.Equals(d.DM_DocumentKind(), "SCH", StringComparison.OrdinalIgnoreCase)) continue;
                     result.Add(new Dictionary<string, object>
                     {
@@ -341,8 +336,7 @@ namespace AI.Assistant
 
             ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "SchListComponents", obj =>
             {
-                var comp = obj as ISch_Component;
-                if (comp == null) return true;
+                if (!(obj is ISch_Component comp)) return true;
                 string des = SchDesignatorOf(comp);
                 string comment = SchCommentOf(comp);
                 if (!string.IsNullOrEmpty(mask)
@@ -385,8 +379,7 @@ namespace AI.Assistant
             string fp = "";
             ForEachSchObject(comp, SCH.TObjectId.eImplementation, "FirstFootprintName", obj =>
             {
-                var impl = obj as ISch_Implementation;
-                if (impl == null) return true;
+                if (!(obj is ISch_Implementation impl)) return true;
                 string modelType = "";
                 try { modelType = impl.GetState_ModelType() ?? ""; } catch (Exception ex) { Catch.Log(ex); }
                 if (modelType.IndexOf("PCB", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -421,8 +414,7 @@ namespace AI.Assistant
             ISch_Component found = null;
             ForEachSchObject(doc, SCH.TObjectId.eSchComponent, "SchGetComponent", obj =>
             {
-                var comp = obj as ISch_Component;
-                if (comp == null) return true;
+                if (!(obj is ISch_Component comp)) return true;
                 if (string.Equals(SchDesignatorOf(comp), designator, StringComparison.OrdinalIgnoreCase))
                 {
                     found = comp;
@@ -454,8 +446,7 @@ namespace AI.Assistant
             var pins = new List<Dictionary<string, object>>();
             ForEachSchObject(found, SCH.TObjectId.ePin, "SchGetComponent.Pins", obj =>
             {
-                var pin = obj as ISch_Pin;
-                if (pin == null) return true;
+                if (!(obj is ISch_Pin pin)) return true;
                 SchLocation(pin, out double px, out double py);
                 pins.Add(new Dictionary<string, object>
                 {
@@ -471,8 +462,7 @@ namespace AI.Assistant
             var pars = new List<Dictionary<string, object>>();
             ForEachSchObject(found, SCH.TObjectId.eParameter, "SchGetComponent.Params", obj =>
             {
-                var par = obj as ISch_Parameter;
-                if (par == null) return true;
+                if (!(obj is ISch_Parameter par)) return true;
                 string name = SafeStr(() => par.GetState_Name());
                 if (string.IsNullOrEmpty(name)) return true;
                 pars.Add(new Dictionary<string, object> { ["Name"] = name, ["Value"] = SchText(par) });
@@ -483,8 +473,7 @@ namespace AI.Assistant
             var models = new List<Dictionary<string, object>>();
             ForEachSchObject(found, SCH.TObjectId.eImplementation, "SchGetComponent.Impl", obj =>
             {
-                var impl = obj as ISch_Implementation;
-                if (impl == null) return true;
+                if (!(obj is ISch_Implementation impl)) return true;
                 var model = new Dictionary<string, object>
                 {
                     ["ModelType"] = SafeStr(() => impl.GetState_ModelType()),
@@ -497,8 +486,7 @@ namespace AI.Assistant
                     int count = impl.GetState_DatafileLinkCount();
                     for (int i = 0; i < count; i++)
                     {
-                        var link = impl.Internal_GetState_SchDatafileLink(i) as ISch_ModelDatafileLink;
-                        if (link == null) throw new InvalidOperationException("Could not read model data-file link " + i + ".");
+                        var link = impl.Internal_GetState_SchDatafileLink(i) as ISch_ModelDatafileLink ?? throw new InvalidOperationException("Could not read model data-file link " + i + ".");
                         links.Add(new Dictionary<string, object>
                         {
                             ["EntityName"] = link.GetState_EntityName(),
@@ -535,8 +523,7 @@ namespace AI.Assistant
             ForEachSchObject(doc, SCH.TObjectId.ePowerObject, "SchListNets.Power", o => { AddNet(names, SchText(o), "power"); return true; });
             ForEachSchObject(doc, SCH.TObjectId.ePort, "SchListNets.Ports", o =>
             {
-                var port = o as ISch_Port;
-                AddNet(names, port == null ? "" : SafeStr(() => port.GetState_Name()), "port");
+                AddNet(names, !(o is ISch_Port port) ? "" : SafeStr(() => port.GetState_Name()), "port");
                 return true;
             });
 
@@ -590,8 +577,7 @@ namespace AI.Assistant
                     if (poly == null || vCount < 2) throw new InvalidOperationException("Wire has no readable polygon geometry.");
                     for (int i = 1; i <= vCount; i++)
                     {
-                        var point = poly.Internal_GetState_Vertex(i);
-                        if (point == null) throw new InvalidOperationException("Could not read wire vertex " + i + ".");
+                        var point = poly.Internal_GetState_Vertex(i) ?? throw new InvalidOperationException("Could not read wire vertex " + i + ".");
                         vertices.Add(new Dictionary<string, object>
                         {
                             ["X_mm"] = SchToMM(point.GetX()),

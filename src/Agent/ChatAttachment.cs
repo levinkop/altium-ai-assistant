@@ -90,8 +90,7 @@ namespace AI.Assistant
                     if (Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 1024)).IndexOf("%PDF-", StringComparison.Ordinal) < 0)
                         throw new IOException("File is not a PDF: " + file.Name);
                     attachment.MediaType = "application/pdf";
-                    List<string> pages; string error;
-                    if (PdfTextExtractor.TryExtract(path, out pages, out error))
+                    if (PdfTextExtractor.TryExtract(path, out List<string> pages, out string error))
                         attachment.Text = Limit(string.Join("\n\n", pages.Select((page, index) => "=== PAGE " + (index + 1) + " ===\n" + page)));
                     else attachment.Text = "Local text extraction unavailable. Inspect the attached original PDF visually. " + error;
                     attachment.Text = "Original PDF attached with graphics, tables and page layout. Load pdf-visual-analysis for graphical/table/connectivity tasks. " +

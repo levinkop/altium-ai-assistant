@@ -117,7 +117,7 @@ namespace AI.Assistant
             try { pcbServer = AltiumHelper.GetPcbServerObject(); } catch (Exception ex) { Catch.Log(ex); }
 
             try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PreProcess(); } catch (Exception ex) { Catch.Log(ex); }
-            try { if (board != null) board.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
+            try { board?.NewUndo(); } catch (Exception ex) { Catch.Log(ex); }
 
             IsInsideBatch = true;
             try
@@ -136,7 +136,7 @@ namespace AI.Assistant
                 IsInsideBatch = false;
             }
 
-            try { if (board != null) board.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
+            try { board?.EndUndo(); } catch (Exception ex) { Catch.Log(ex); }
             try { if (pcbServer != null) ((IPCB_ServerInterface)pcbServer).PostProcess(); } catch (Exception ex) { Catch.Log(ex); }
             if (board != null)
             {

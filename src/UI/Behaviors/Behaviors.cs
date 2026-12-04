@@ -110,12 +110,12 @@ namespace AI.Assistant.Controls.Behaviors
         {
             int i = 0, n = markdown.Length;
             var plain = new StringBuilder();
-            Action flush = () =>
+            void flush()
             {
                 if (plain.Length == 0) return;
                 paragraph.Inlines.Add(new Run(plain.ToString()));
                 plain.Clear();
-            };
+            }
             while (i < n)
             {
                 char c = markdown[i];
@@ -226,13 +226,47 @@ namespace AI.Assistant.Controls.Behaviors
             private bool _queued;
             private bool _disposed;
             private int _refreshVersion;
+            private bool _scrollToEnd = true;
 
-            public State(RichTextBox box, SessionViewModel session) { _box = box; _session = session; }
+            public State(RichTextBox box, SessionViewModel session)
+            {
+                _box = box;
+                _session = session;
+                _box.Loaded += OnLoaded;
+                _box.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnScrollChanged));
+            }
 
             public void Dispose()
             {
                 _disposed = true;
+                _box.Loaded -= OnLoaded;
+                _box.RemoveHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnScrollChanged));
                 Unsubscribe();
+            }
+
+            private void OnLoaded(object sender, RoutedEventArgs e) => ScrollToEnd();
+
+            private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+            {
+                if (!_scrollToEnd || _disposed || !ReferenceEquals(e.OriginalSource, FindScrollViewer(_box))) return;
+                if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0) ScrollToEnd();
+            }
+
+            private static ScrollViewer FindScrollViewer(DependencyObject parent)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                {
+                    var child = VisualTreeHelper.GetChild(parent, i);
+                    if (child is ScrollViewer viewer) return viewer;
+                    var nested = FindScrollViewer(child);
+                    if (nested != null) return nested;
+                }
+                return null;
+            }
+
+            private void ScrollToEnd()
+            {
+                if (!_disposed) _box.ScrollToEnd();
             }
 
             private void Unsubscribe()
@@ -262,8 +296,7 @@ namespace AI.Assistant.Controls.Behaviors
                 Unsubscribe();
                 int start = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.Start);
                 int end = _box.Document.ContentStart.GetOffsetToPosition(_box.Selection.End);
-                bool atEnd = _box.VerticalOffset >= _box.ExtentHeight - _box.ViewportHeight - 2;
-                double offset = _box.VerticalOffset;
+                _scrollToEnd = true;
                 var document = new FlowDocument { PagePadding = new Thickness(0), LineHeight = 20 };
                 if (_session != null)
                 {
@@ -368,11 +401,12 @@ namespace AI.Assistant.Controls.Behaviors
                 var selectionEnd = document.ContentStart.GetPositionAtOffset(end) ?? document.ContentEnd;
                 _box.Selection.Select(selectionStart, selectionEnd);
                 _box.UpdateLayout();
-                if (atEnd) _box.ScrollToEnd(); else _box.ScrollToVerticalOffset(offset);
-                _box.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                ScrollToEnd();
+                _box.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(() =>
                 {
                     if (_disposed || version != _refreshVersion) return;
-                    if (atEnd) _box.ScrollToEnd(); else _box.ScrollToVerticalOffset(offset);
+                    ScrollToEnd();
+                    _scrollToEnd = false;
                 }));
             }
         }

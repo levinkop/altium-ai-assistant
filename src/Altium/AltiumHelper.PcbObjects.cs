@@ -49,8 +49,7 @@ namespace AI.Assistant
                 var pts = new List<double[]>();
                 foreach (Newtonsoft.Json.Linq.JToken pt in poly.Children())
                 {
-                    var coords = pt as Newtonsoft.Json.Linq.JArray;
-                    if (coords == null || coords.Count < 2) continue;
+                    if (!(pt is Newtonsoft.Json.Linq.JArray coords) || coords.Count < 2) continue;
                     pts.Add(new[]
                     {
                         Convert.ToDouble(DesignJson.Plain(coords[0]), System.Globalization.CultureInfo.InvariantCulture),
@@ -165,8 +164,7 @@ namespace AI.Assistant
                 if (holeContours.Count > 0)
                 {
                     object gpObj = ((IPCB_ServerInterface)srv).Internal_PCBGeometricPolygonFactory();
-                    var gp = gpObj as IPCB_GeometricPolygon;
-                    if (gp == null) return "Error: could not create the region geometry.";
+                    if (!(gpObj is IPCB_GeometricPolygon gp)) return "Error: could not create the region geometry.";
                     gp.Internal_AddContour(outer);
                     foreach (IPCB_Contour hole in holeContours)
                         gp.Internal_AddContourIsHole(hole, true);
@@ -202,6 +200,7 @@ namespace AI.Assistant
         /// </summary>
         public static string PcbAddKeepout(string layer, string points, string net = null)
         {
+            if (!string.IsNullOrWhiteSpace(net)) return "Error: keepout regions do not support a net; omit the net parameter.";
             IPCB_Board board = GetBoardOrOpen(out string err);
             if (board == null) return "Error: " + err;
             IPCB_Contour contour = PcbMakeContour(points, out err);
@@ -437,8 +436,7 @@ namespace AI.Assistant
                     ForEachPcbObject(board, id, "PcbDeleteSelected", prim =>
                     {
                         if (!SafeBool(() => prim.GetState_Selected())) return true;
-                        var comp = prim as IPCB_Component;
-                        if (comp != null) components.Add(comp); else victims.Add(prim);
+                        if (prim is IPCB_Component comp) components.Add(comp); else victims.Add(prim);
                         return true;
                     });
                 }
@@ -506,14 +504,12 @@ namespace AI.Assistant
             try
             {
                 itObj = comp.Internal_GroupIterator_Create();
-                var it = itObj as IPCB_AbstractIterator;
-                if (it != null)
+                if (itObj is IPCB_AbstractIterator it)
                 {
                     object o = it.Internal_FirstPCBObject();
                     while (o != null)
                     {
-                        var prim = o as IPCB_Primitive;
-                        if (prim != null) children.Add(prim);
+                        if (o is IPCB_Primitive prim) children.Add(prim);
                         o = it.Internal_NextPCBObject();
                     }
                 }
@@ -552,16 +548,14 @@ namespace AI.Assistant
             IPCB_Pad target = null;
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "PcbSetPad", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
+                if (!(prim is IPCB_Pad pad)) return true;
                 if (!string.Equals(SafeStr(() => pad.GetState_Name()), padName, StringComparison.OrdinalIgnoreCase)) return true;
                 if (!string.IsNullOrWhiteSpace(designator))
                 {
                     string ownerDesignator = null;
                     try
                     {
-                        var owner = IPCB_PrimitiveHelper.GetState_Component(pad) as IPCB_Component;
-                        if (owner != null)
+                        if (IPCB_PrimitiveHelper.GetState_Component(pad) is IPCB_Component owner)
                         {
                             IPCB_Text nameText = IPCB_ComponentHelper.GetState_Name(owner);
                             ownerDesignator = nameText == null ? null : SafeStr(() => nameText.GetState_Text());
@@ -634,8 +628,7 @@ namespace AI.Assistant
                 object srv = GetPcbServerObject();
                 object loaded = ((IPCB_ServerInterface)srv).Internal_LoadCompFromLibrary(footprintName, libraryPath);
                 if (loaded == null) return "Error: footprint '" + footprintName + "' not found in " + libraryPath + ".";
-                var libComp = loaded as IPCB_LibComponent;
-                if (libComp == null) return "Error: '" + footprintName + "' is not a PCB footprint (loaded " + loaded.GetType().Name + ").";
+                if (!(loaded is IPCB_LibComponent libComp)) return "Error: '" + footprintName + "' is not a PCB footprint (loaded " + loaded.GetType().Name + ").";
 
                 var comp = (IPCB_Component)PcbCreate(PCB.TObjectId.eComponentObject);
                 comp.SetState_Pattern(footprintName);
@@ -658,12 +651,12 @@ namespace AI.Assistant
                 {
                     try { comp.SetState_SourceDesignator(designator); } catch (Exception ex) { Catch.Log(ex); }
                     var nameText = IPCB_ComponentHelper.GetState_Name(comp);
-                    if (nameText != null) nameText.SetState_Text(designator);
+                    nameText?.SetState_Text(designator);
                 }
                 if (!string.IsNullOrWhiteSpace(comment))
                 {
                     var commentText = IPCB_ComponentHelper.GetState_Comment(comp);
-                    if (commentText != null) commentText.SetState_Text(comment);
+                    commentText?.SetState_Text(comment);
                 }
 
                 if (!string.IsNullOrWhiteSpace(layer) && IsBottomSide(layer))
@@ -690,16 +683,13 @@ namespace AI.Assistant
             try
             {
                 itObj = source.Internal_GroupIterator_Create();
-                var it = itObj as IPCB_AbstractIterator;
-                if (it == null) return 0;
+                if (!(itObj is IPCB_AbstractIterator it)) return 0;
                 object o = it.Internal_FirstPCBObject();
                 while (o != null)
                 {
-                    var prim = o as IPCB_Primitive;
-                    if (prim != null)
+                    if (o is IPCB_Primitive prim)
                     {
-                        var clone = prim.Internal_Replicate() as IPCB_Primitive;
-                        if (clone != null)
+                        if (prim.Internal_Replicate() is IPCB_Primitive clone)
                         {
                             try { clone.SetState_Component(target); } catch (Exception ex) { Catch.Log(ex); }
                             try { clone.MoveByXY(dx, dy); } catch (Exception ex) { Catch.Log(ex); }

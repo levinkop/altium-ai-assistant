@@ -104,8 +104,7 @@ namespace AI.Assistant
         {
             if (string.IsNullOrEmpty(id)) return null;
             Prune();
-            McpTask task;
-            return Tasks.TryGetValue(id, out task) ? task : null;
+            return Tasks.TryGetValue(id, out McpTask task) ? task : null;
         }
 
         /// <summary>Cooperative cancellation; returns the (possibly still running) task.</summary>
@@ -125,6 +124,7 @@ namespace AI.Assistant
         /// </summary>
         public static bool Update(string id, JObject inputResponses)
         {
+            _ = inputResponses; // Accepted for protocol compatibility; there are no pending inputs.
             McpTask task = Get(id);
             if (task == null) return false;
             task.UpdatedUtc = DateTimeOffset.UtcNow;
@@ -142,8 +142,7 @@ namespace AI.Assistant
                     McpTask t = kvp.Value;
                     if (t.IsTerminal && (now - t.UpdatedUtc).TotalMilliseconds > t.TtlMs)
                     {
-                        McpTask removed;
-                        Tasks.TryRemove(kvp.Key, out removed);
+                        Tasks.TryRemove(kvp.Key, out McpTask removed);
                     }
                 }
             }

@@ -301,8 +301,7 @@ namespace AI.Assistant
         private static bool IsTrue(object v)
         {
             if (v is bool b) return b;
-            bool parsed;
-            return v != null && bool.TryParse(v.ToString(), out parsed) && parsed;
+            return v != null && bool.TryParse(v.ToString(), out bool parsed) && parsed;
         }
 
         public static void RegisterTool(MCPTool tool)

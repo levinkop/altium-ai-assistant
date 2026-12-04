@@ -97,8 +97,7 @@ namespace AI.Assistant
             int n = SafeInt(() => prj.DM_LogicalDocumentCount());
             for (int i = 0; i < n; i++)
             {
-                IDXPDocument d = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                if (d == null) continue;
+                if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument d)) continue;
                 string path = SafeStr(() => d.DM_FullPath());
                 if (!string.IsNullOrWhiteSpace(path)) paths.Add(path);
                 else { failed++; ServerLog.Write("SDK", "SaveAllDocuments: project document has no path"); }
@@ -192,8 +191,7 @@ namespace AI.Assistant
                 if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
 
                 object srv = GetPcbServerObject();
-                var exporter = ((IPCB_ServerInterface)srv).Internal_Board3DModelExporter() as IPCB_Board3DModelExporter;
-                if (exporter == null) return "Error: the 3D model exporter is not available in this Altium version.";
+                if (!(((IPCB_ServerInterface)srv).Internal_Board3DModelExporter() is IPCB_Board3DModelExporter exporter)) return "Error: the 3D model exporter is not available in this Altium version.";
                 exporter.ExportBoard3DModel(filePath, (int)PCB.TBoard3DModelExportFormat.eBoard3DModelExportFormat_Step,
                     board, GetCurrentProject());
                 return File.Exists(filePath)
@@ -270,7 +268,7 @@ namespace AI.Assistant
                     if (doc == null) continue;
                     doc.SetFileName(path);
                     if (!doc.DoFileSave(kind) || !File.Exists(path)) continue;
-                    try { prjAddDocument(path); } catch (Exception ex) { Catch.Log(ex); }
+                    try { PrjAddDocument(path); } catch (Exception ex) { Catch.Log(ex); }
                     try { DXP.GlobalVars.Client.ShowDocument(doc); } catch (Exception ex) { Catch.Log(ex); }
                     return null;
                 }
@@ -279,10 +277,10 @@ namespace AI.Assistant
             return "this Altium version could not create an output job document.";
         }
 
-        private static void prjAddDocument(string path)
+        private static void PrjAddDocument(string path)
         {
             IDXPProject prj = GetCurrentProject();
-            if (prj != null) prj.DM_AddSourceDocument(path);
+            prj?.DM_AddSourceDocument(path);
         }
 
         /// <summary>
@@ -328,8 +326,7 @@ namespace AI.Assistant
             EDP.IWSM_OutputJobDocument doc = GetOutjobDocument(resolved, out string err);
             if (doc == null) return "Error: " + err;
 
-            string category, predefined;
-            if (!ResolveOutputNames(output, out category, out predefined)) return "Error: unknown output '" + output + "'.";
+            if (!ResolveOutputNames(output, out string category, out string predefined)) return "Error: unknown output '" + output + "'.";
 
             try
             {
@@ -337,8 +334,7 @@ namespace AI.Assistant
                 int existing = SafeInt(() => doc.GetState_OutputerCount());
                 for (int i = 0; i < existing; i++)
                 {
-                    var o = doc.Internal_GetState_Outputer(i) as EDP.IOutputer;
-                    if (o == null) continue;
+                    if (!(doc.Internal_GetState_Outputer(i) is EDP.IOutputer o)) continue;
                     string view = SafeStr(() => o.DM_ViewName());
                     string description = SafeStr(() => o.DM_GetDescription());
                     if (string.Equals(view, outputerName, StringComparison.OrdinalIgnoreCase)
@@ -364,8 +360,7 @@ namespace AI.Assistant
                     }
                     if (created != null) break;
                 }
-                var outputer = created as EDP.IOutputer;
-                if (outputer == null)
+                if (!(created is EDP.IOutputer outputer))
                     return "Error: Altium did not create the '" + category + " / " + predefined + "' output (name may differ in this version).";
 
                 string dir = ResolveOutputDir(outputDir);
@@ -377,7 +372,7 @@ namespace AI.Assistant
                         for (int i = 0; i < mediums; i++)
                         {
                             var medium = doc.Internal_GetState_OutputMedium(i) as EDP.IOutputMedium;
-                            if (medium != null) medium.SetState_OutputPath(dir);
+                            medium?.SetState_OutputPath(dir);
                         }
                     }
                     catch (Exception ex) { LogCatch("OutjobAddOutput.Mediums", ex); }
@@ -412,8 +407,7 @@ namespace AI.Assistant
                 var details = new List<string>();
                 for (int i = 0; i < count; i++)
                 {
-                    var outputer = doc.Internal_GetState_Outputer(i) as EDP.IOutputer;
-                    if (outputer == null) continue;
+                    if (!(doc.Internal_GetState_Outputer(i) is EDP.IOutputer outputer)) continue;
                     string label = SafeStr(() => outputer.DM_GetDescription());
                     if (string.IsNullOrWhiteSpace(label)) label = SafeStr(() => outputer.DM_GeneratorName());
                     try
@@ -462,8 +456,7 @@ namespace AI.Assistant
             int count = SafeInt(() => doc.GetState_OutputerCount());
             for (int i = 0; i < count; i++)
             {
-                var outputer = doc.Internal_GetState_Outputer(i) as EDP.IOutputer;
-                if (outputer == null) continue;
+                if (!(doc.Internal_GetState_Outputer(i) is EDP.IOutputer outputer)) continue;
                 result.Add(new Dictionary<string, object>
                 {
                     ["Name"] = SafeStr(() => outputer.DM_ViewName()),

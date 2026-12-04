@@ -68,6 +68,47 @@ public static class AttachmentContractTests
         }
     }
 
+    private static void DrainDispatcher()
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            new Action(() => frame.Continue = false));
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
+    private static int TestChatScroll()
+    {
+        var box = new RichTextBox { IsReadOnly = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var window = new Window { Width = 400, Height = 220, ShowInTaskbar = false, WindowStyle = WindowStyle.None,
+            ShowActivated = false, Opacity = 0, Content = box };
+        try
+        {
+            var first = new SessionViewModel("first", "First");
+            for (int i = 0; i < 30; i++) first.AddUserMessage("Message " + i + " - text to create a long conversation.");
+            ChatDocument.SetSession(box, first);
+            window.Show();
+            DrainDispatcher();
+            Check(box.ExtentHeight > box.ViewportHeight && box.VerticalOffset >= box.ExtentHeight - box.ViewportHeight - 2,
+                "Restored conversation did not open at the bottom.");
+            box.ScrollToHome(); DrainDispatcher();
+            first.AddUserMessage("Newest message"); DrainDispatcher();
+            Check(box.VerticalOffset >= box.ExtentHeight - box.ViewportHeight - 2,
+                "New message did not return to the bottom.");
+            first.AppendAnswer("A streamed response"); first.FlushAll(); DrainDispatcher();
+            Check(box.VerticalOffset >= box.ExtentHeight - box.ViewportHeight - 2,
+                "Streaming answer did not stay at the bottom.");
+            var second = new SessionViewModel("second", "Second");
+            for (int i = 0; i < 25; i++) second.AddUserMessage("Second conversation " + i);
+            ChatDocument.SetSession(box, second); DrainDispatcher();
+            Check(box.ExtentHeight > box.ViewportHeight && box.VerticalOffset >= box.ExtentHeight - box.ViewportHeight - 2,
+                "Switching conversations did not show the bottom.");
+            box.ScrollToHome(); DrainDispatcher();
+            Check(box.VerticalOffset < box.ExtentHeight - box.ViewportHeight - 2, "User cannot scroll up to read older messages.");
+            return 5;
+        }
+        finally { ChatDocument.SetSession(box, null); window.Close(); }
+    }
+
     public static int Run()
     {
         string directory = Path.Combine(Path.GetTempPath(), "AI.Assistant.Attachments.Tests-" + Guid.NewGuid().ToString("N"));
@@ -222,7 +263,7 @@ public static class AttachmentContractTests
                     vm.PendingAttachments.Count == 0 && vm.ActiveSession.GetDisplayMessages()[0].Attachments.Count == 1,
                     "Attachment-only send dropped files or did not clear the draft.");
             }
-            return 34;
+            return 34 + TestChatScroll();
         }
         finally { Directory.Delete(directory, true); }
     }

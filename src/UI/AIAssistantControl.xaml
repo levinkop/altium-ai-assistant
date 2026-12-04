@@ -303,6 +303,7 @@
             </s:Button>
             <s:TextBox x:Name="Input" Grid.Column="1"
                      Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"
+                     FocusVisualStyle="{x:Null}"
                      beh:Focus.OnLoad="True" beh:Focus.On="{Binding FocusRequest}"
                      beh:HistoryKeys.Enabled="True"
                      beh:AttachmentPaste.Command="{Binding PasteAttachmentsCommand}"
@@ -737,7 +738,7 @@
                    beh:FitTitle.MinFontSize="30" beh:FitTitle.ReferenceWidth="600" />
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentTray}"/>
         <Grid MaxWidth="600" MinHeight="36">
-          <ContentControl Template="{StaticResource LiquidInputTemplate}" />
+          <ContentControl Template="{StaticResource LiquidInputTemplate}" FocusVisualStyle="{x:Null}" />
         </Grid>
         <StackPanel Orientation="Horizontal" Visibility="{Binding AgentSlotVisibility}"
                     Margin="0,4,2,0">
@@ -774,7 +775,7 @@
       <StackPanel Grid.Row="1" Margin="12,8,12,12" MaxWidth="700" HorizontalAlignment="Stretch">
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentTray}"/>
         <Grid MaxWidth="700" MinHeight="36">
-          <ContentControl Template="{StaticResource LiquidInputTemplate}" />
+          <ContentControl Template="{StaticResource LiquidInputTemplate}" FocusVisualStyle="{x:Null}" />
         </Grid>
         <StackPanel Orientation="Horizontal" Visibility="{Binding AgentSlotVisibility}"
                     Margin="0,4,2,0">

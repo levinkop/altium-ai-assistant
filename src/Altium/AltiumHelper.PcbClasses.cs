@@ -23,8 +23,7 @@ namespace AI.Assistant
             IPCB_ObjectClass found = null;
             ForEachPcbObject(board, PCB.TObjectId.eClassObject, "FindPcbClass", prim =>
             {
-                var cls = prim as IPCB_ObjectClass;
-                if (cls != null && string.Equals(SafeStr(() => cls.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
+                if (prim is IPCB_ObjectClass cls && string.Equals(SafeStr(() => cls.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
                 {
                     found = cls;
                     return false;
@@ -51,8 +50,7 @@ namespace AI.Assistant
         {
             object srv = GetPcbServerObject();
             object o = ((IPCB_ServerInterface)srv).Internal_PCBClassFactoryByClassMember(memberKind);
-            var cls = o as IPCB_ObjectClass;
-            if (cls == null) return null;
+            if (!(o is IPCB_ObjectClass cls)) return null;
             try { cls.SetState_SuperClass(false); } catch (Exception ex) { Catch.Log(ex); }
             try { cls.SetState_MemberKind(memberKind); } catch (Exception ex) { Catch.Log(ex); }
             cls.SetState_Name(className);
@@ -141,8 +139,7 @@ namespace AI.Assistant
 
                 try
                 {
-                    IPCB_ObjectClass cls = FindPcbClass(board, pairName);
-                    if (cls == null) cls = CreatePcbClass(board, (int)PCB.TClassMemberKind.eClassMemberKind_DifferentialPair, pairName);
+                    IPCB_ObjectClass cls = FindPcbClass(board, pairName) ?? CreatePcbClass(board, (int)PCB.TClassMemberKind.eClassMemberKind_DifferentialPair, pairName);
                     if (cls != null)
                     {
                         try { cls.AddMemberByName(posNet); } catch (Exception ex) { Catch.Log(ex); }
@@ -274,8 +271,7 @@ namespace AI.Assistant
                 var victims = new List<IPCB_Primitive>();
                 ForEachPcbObject(board, PCB.TObjectId.eDifferentialPairObject, "PcbDeleteDiffPair", prim =>
                 {
-                    var pair = prim as IPCB_DifferentialPair;
-                    if (pair != null && string.Equals(SafeStr(() => pair.GetState_Name()), pairName, StringComparison.OrdinalIgnoreCase))
+                    if (prim is IPCB_DifferentialPair pair && string.Equals(SafeStr(() => pair.GetState_Name()), pairName, StringComparison.OrdinalIgnoreCase))
                         victims.Add(prim);
                     return true;
                 });
@@ -332,8 +328,7 @@ namespace AI.Assistant
             {
                 object srv = GetPcbServerObject();
                 object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory(ruleKind.Value);
-                var rule = ruleObj as IPCB_Rule;
-                if (rule == null) return "Error: could not create a rule object for kind '" + kind + "'.";
+                if (!(ruleObj is IPCB_Rule rule)) return "Error: could not create a rule object for kind '" + kind + "'.";
 
                 rule.SetState_Name(name);
                 if (!string.IsNullOrWhiteSpace(scope1)) rule.SetState_Scope1Expression(scope1);
@@ -473,8 +468,7 @@ namespace AI.Assistant
             var rules = new List<Dictionary<string, object>>();
             ForEachPcbObject(board, PCB.TObjectId.eRuleObject, "PcbRulesExport", prim =>
             {
-                var rule = prim as IPCB_Rule;
-                if (rule != null) rules.Add(DumpRule(rule));
+                if (prim is IPCB_Rule rule) rules.Add(DumpRule(rule));
                 return true;
             });
             return DesignJson.ToJson(new Dictionary<string, object> { ["count"] = rules.Count, ["rules"] = rules });

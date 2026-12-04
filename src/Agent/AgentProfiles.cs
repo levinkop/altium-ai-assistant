@@ -277,8 +277,7 @@ namespace AI.Assistant
                     bool hasOAuth = tok != null && !string.IsNullOrEmpty(tok.RefreshToken);
                     if (p.RequiresKey && string.IsNullOrEmpty(key) && !hasOAuth)
                         continue;
-                    AgentProfile profile;
-                    if (!previous.TryGetValue(p.Id, out profile))
+                    if (!previous.TryGetValue(p.Id, out AgentProfile profile))
                         profile = new AgentProfile { Id = p.Id, Name = p.Name, Type = p.Type, Base = p.Base, Model = p.Model };
                     profile.Key = key;
                     profile.OAuthClientId = profile.OAuthClientSecret = profile.OAuthAccessToken = profile.OAuthRefreshToken = null;

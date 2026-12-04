@@ -47,8 +47,10 @@ namespace AI.Assistant
                 string dir = Path.Combine(CheckpointsDir, stamp + "_" + Guid.NewGuid().ToString("N").Substring(0, 6));
                 Directory.CreateDirectory(dir);
 
-                var sources = new List<string>();
-                sources.Add(project);
+                var sources = new List<string>
+                {
+                    project
+                };
 
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 try
@@ -169,8 +171,7 @@ namespace AI.Assistant
                     return "Error: legacy checkpoint has no original-path manifest; automatic restore is unsafe.";
                 JObject inventory = JObject.Parse(File.ReadAllText(inventoryPath));
                 string recordedProject = (string)inventory["project"];
-                var files = inventory["files"] as JArray;
-                if (string.IsNullOrWhiteSpace(recordedProject) || files == null || files.Count == 0)
+                if (string.IsNullOrWhiteSpace(recordedProject) || !(inventory["files"] is JArray files) || files.Count == 0)
                     return "Error: checkpoint manifest is incomplete.";
 
                 // Never write a checkpoint over a different project's files.
@@ -190,7 +191,7 @@ namespace AI.Assistant
                 var restored = new List<string>();
                 var failures = new List<string>();
                 // Verify all stored data before writing any project file.
-                foreach (JObject entry in files)
+                foreach (JObject entry in files.Cast<JObject>())
                 {
                     string stored = (string)entry["stored"];
                     string source = (string)entry["source"];
@@ -200,7 +201,7 @@ namespace AI.Assistant
                         !File.Exists(Path.Combine(dir, stored)) || !string.Equals(HashFile(Path.Combine(dir, stored)), (string)entry["sha256"], StringComparison.OrdinalIgnoreCase))
                         return "Error: checkpoint manifest or file checksum is invalid; no files restored.";
                 }
-                foreach (JObject entry in files)
+                foreach (JObject entry in files.Cast<JObject>())
                 {
                     string file = Path.Combine(dir, (string)entry["stored"]);
                     try

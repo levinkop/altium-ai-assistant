@@ -252,8 +252,7 @@ namespace AI.Assistant
                                 try { chunk = JObject.Parse(data); }
                                 catch (Exception ex) { Catch.Log("ChatStream.Parse", ex); continue; }
 
-                                var choices = chunk["choices"] as JArray;
-                                var choice = choices != null && choices.Count > 0 ? choices[0] : null;
+                                var choice = chunk["choices"] is JArray choices && choices.Count > 0 ? choices[0] : null;
                                 if (choice == null) continue;
                                 var delta = choice["delta"];
                                 if (delta == null) continue;
@@ -415,8 +414,7 @@ namespace AI.Assistant
                 }
 
                 var json = JObject.Parse(call.Raw);
-                var choices = json["choices"] as JArray;
-                var choice = choices != null && choices.Count > 0 ? choices[0] : null;
+                var choice = json["choices"] is JArray choices && choices.Count > 0 ? choices[0] : null;
                 if (choice == null)
                     return new LLMChatResult { Error = "No choices in LLM response" };
 
@@ -1007,8 +1005,7 @@ namespace AI.Assistant
                             if (!response.IsSuccessStatusCode)
                                 throw new InvalidOperationException("Model list request failed (HTTP " + (int)response.StatusCode + "). Check the credentials and provider URL.");
                             var body = JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
-                            var data = body["data"] as JArray;
-                            if (data == null) throw new InvalidOperationException("Provider returned an unsupported model list.");
+                            var data = body["data"] as JArray ?? throw new InvalidOperationException("Provider returned an unsupported model list.");
                             foreach (var item in data)
                             {
                                 string id = (string)item["id"];

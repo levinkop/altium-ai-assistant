@@ -231,14 +231,14 @@ namespace AI.Assistant
             return WithPcbEdit(board, () =>
             {
                 var placed = new List<Dictionary<string, object>>();
-                foreach (var r in resolved)
+                foreach (var (Des, X, Y, Rot, Layer) in resolved)
                 {
-                    IPCB_Component comp = FindPcbComponent(board, r.Des);
-                    if (comp == null) { missing.Add(r.Des); continue; }
-                    ApplyPlacement(board, comp, r.X, r.Y, r.Rot, r.Layer);
+                    IPCB_Component comp = FindPcbComponent(board, Des);
+                    if (comp == null) { missing.Add(Des); continue; }
+                    ApplyPlacement(board, comp, X, Y, Rot, Layer);
                     placed.Add(new Dictionary<string, object>
                     {
-                        ["designator"] = r.Des,
+                        ["designator"] = Des,
                         ["x_mm"] = Math.Round(CoordToMMs(comp.GetState_XLocation()), 4),
                         ["y_mm"] = Math.Round(CoordToMMs(comp.GetState_YLocation()), 4),
                         ["rotation"] = Math.Round(comp.GetState_Rotation(), 2),
@@ -397,12 +397,12 @@ namespace AI.Assistant
                     result.Add(new Dictionary<string, object> { ["designator"] = des, ["pins"] = new List<object>() });
                     continue;
                 }
-                result.Add(ComponentPins(board, comp));
+                result.Add(ComponentPins(comp));
             }
             return result;
         }
 
-        private static Dictionary<string, object> ComponentPins(IPCB_Board board, IPCB_Component comp)
+        private static Dictionary<string, object> ComponentPins(IPCB_Component comp)
         {
             double compX = CoordToMMs(comp.GetState_XLocation());
             double compY = CoordToMMs(comp.GetState_YLocation());
@@ -502,8 +502,7 @@ namespace AI.Assistant
             var netOrder = new List<string>();
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "PcbNetConnections.Pads", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
+                if (!(prim is IPCB_Pad pad)) return true;
                 string net = NetNameOf(pad);
                 if (string.IsNullOrEmpty(net) || !netSet.Contains(net)) return true;
                 if (!padsByNet.ContainsKey(net)) { padsByNet[net] = new List<Dictionary<string, object>>(); netOrder.Add(net); }
@@ -710,8 +709,7 @@ namespace AI.Assistant
             var netPads = new Dictionary<string, List<double[]>>(StringComparer.OrdinalIgnoreCase);
             ForEachPcbObject(board, PCB.TObjectId.ePadObject, "Orientation.Pads", prim =>
             {
-                var pad = prim as IPCB_Pad;
-                if (pad == null) return true;
+                if (!(prim is IPCB_Pad pad)) return true;
                 string net = NetNameOf(pad);
                 if (string.IsNullOrEmpty(net)) return true;
                 if (!netPads.ContainsKey(net)) netPads[net] = new List<double[]>();
@@ -758,13 +756,13 @@ namespace AI.Assistant
                 {
                     detail = new List<Dictionary<string, object>>();
                     double total = 0.0;
-                    foreach (var off in offsets)
+                    foreach (var (Pin, Net, Dx, Dy) in offsets)
                     {
-                        double effDx = mirror ? -off.Dx : off.Dx;
-                        var (ox, oy) = RotateOffset(effDx, off.Dy, rotation);
+                        double effDx = mirror ? -Dx : Dx;
+                        var (ox, oy) = RotateOffset(effDx, Dy, rotation);
                         double px = compX + ox, py = compY + oy;
 
-                        var cands = netPads[off.Net].Where(c => !(Math.Abs(c[0] - px) < 0.001 && Math.Abs(c[1] - py) < 0.001)).ToList();
+                        var cands = netPads[Net].Where(c => !(Math.Abs(c[0] - px) < 0.001 && Math.Abs(c[1] - py) < 0.001)).ToList();
                         if (cands.Count == 0) continue;
                         double value;
                         string metric;
@@ -780,16 +778,18 @@ namespace AI.Assistant
                         }
                         else
                         {
-                            var pts = new List<double[]>(cands);
-                            pts.Add(new[] { px, py });
+                            var pts = new List<double[]>(cands)
+                            {
+                                new[] { px, py }
+                            };
                             value = MstLengthMm(pts);
                             metric = "net_airline_mm";
                         }
                         total += value;
                         detail.Add(new Dictionary<string, object>
                         {
-                            ["pin"] = off.Pin,
-                            ["net"] = off.Net,
+                            ["pin"] = Pin,
+                            ["net"] = Net,
                             [metric] = Math.Round(value, 3)
                         });
                     }

@@ -17,8 +17,7 @@ namespace AI.Assistant
             IPCB_Rule found = null;
             ForEachPcbObject(board, PCB.TObjectId.eRuleObject, "FindRule", prim =>
             {
-                var rule = prim as IPCB_Rule;
-                if (rule != null && string.Equals(SafeStr(() => rule.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
+                if (prim is IPCB_Rule rule && string.Equals(SafeStr(() => rule.GetState_Name()), name, StringComparison.OrdinalIgnoreCase))
                 {
                     found = rule;
                     return false;
@@ -44,8 +43,7 @@ namespace AI.Assistant
             {
                 object srv = GetPcbServerObject();
                 object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory((int)PCB.TRuleKind.eRule_Clearance);
-                var rule = ruleObj as IPCB_ClearanceConstraint;
-                if (rule == null) return "Error: could not create a clearance rule object.";
+                if (!(ruleObj is IPCB_ClearanceConstraint rule)) return "Error: could not create a clearance rule object.";
                 rule.SetState_Name(name);
                 rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
                 rule.SetState_Scope2Expression(string.IsNullOrWhiteSpace(scope2) ? "All" : scope2);
@@ -73,8 +71,7 @@ namespace AI.Assistant
             {
                 object srv = GetPcbServerObject();
                 object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory((int)PCB.TRuleKind.eRule_MaxMinWidth);
-                var rule = ruleObj as IPCB_Rule;
-                if (rule == null) return "Error: could not create a width rule object.";
+                if (!(ruleObj is IPCB_Rule rule)) return "Error: could not create a width rule object.";
                 rule.SetState_Name(name);
                 rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
                 rule.SetState_DRCEnabled(true);
@@ -141,8 +138,7 @@ namespace AI.Assistant
             {
                 object srv = GetPcbServerObject();
                 object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory(kind.Value);
-                var rule = ruleObj as IPCB_Rule;
-                if (rule == null) return "Error: could not create an annular-ring rule object.";
+                if (!(ruleObj is IPCB_Rule rule)) return "Error: could not create an annular-ring rule object.";
                 rule.SetState_Name(name);
                 rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
                 rule.SetState_DRCEnabled(true);
@@ -174,8 +170,7 @@ namespace AI.Assistant
             {
                 object srv = GetPcbServerObject();
                 object ruleObj = ((IPCB_ServerInterface)srv).Internal_PCBRuleFactory(kind.Value);
-                var rule = ruleObj as IPCB_Rule;
-                if (rule == null) return "Error: could not create a solder-mask rule object.";
+                if (!(ruleObj is IPCB_Rule rule)) return "Error: could not create a solder-mask rule object.";
                 rule.SetState_Name(name);
                 rule.SetState_Scope1Expression(string.IsNullOrWhiteSpace(scope1) ? "All" : scope1);
                 rule.SetState_DRCEnabled(true);
@@ -226,7 +221,7 @@ namespace AI.Assistant
             string reportPath = Path.Combine(MCPSettings.DocsDir, "..", "drc_report.html");
             try { reportPath = Path.GetFullPath(reportPath); } catch (Exception ex) { Catch.Log(ex); }
 
-            bool ok = false;
+            bool ok;
             try { ok = board.RunBatchDesignRuleCheck(reportPath, 0, false, false); }
             catch (Exception ex) { return "Error: batch DRC failed: " + ex.Message; }
 

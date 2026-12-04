@@ -259,9 +259,7 @@ namespace AI.Assistant
 
             foreach (string mn in new[] { "GetState_" + name, "Internal_GetState_" + name })
             {
-                List<object> converted;
-                bool prepend;
-                MethodInfo m = FindMethod(target, mn, new List<object>(), out converted, out prepend);
+                MethodInfo m = FindMethod(target, mn, new List<object>(), out List<object> converted, out bool prepend);
                 if (m != null)
                 {
                     if (prepend) return m.Invoke(null, converted.ToArray());
@@ -269,9 +267,7 @@ namespace AI.Assistant
                 }
             }
 
-            List<object> convertedPlain;
-            bool prependPlain;
-            MethodInfo plain = FindMethod(target, name, new List<object>(), out convertedPlain, out prependPlain);
+            MethodInfo plain = FindMethod(target, name, new List<object>(), out List<object> convertedPlain, out bool prependPlain);
             if (plain != null)
             {
                 if (prependPlain) return plain.Invoke(null, convertedPlain.ToArray());
@@ -285,11 +281,7 @@ namespace AI.Assistant
         {
             if (target == null)
                 throw new InvalidOperationException($"cannot call '{name}' on null");
-            List<object> converted;
-            bool prepend;
-            MethodInfo m = FindMethod(target, name, args, out converted, out prepend);
-            if (m == null)
-                throw new InvalidOperationException($"method '{name}' with {args.Count} arg(s) not found on {target.GetType().FullName}");
+            MethodInfo m = FindMethod(target, name, args, out List<object> converted, out bool prepend) ?? throw new InvalidOperationException($"method '{name}' with {args.Count} arg(s) not found on {target.GetType().FullName}");
             if (prepend) return m.Invoke(null, converted.ToArray());
             return m.Invoke(target, converted.ToArray());
         }
@@ -326,10 +318,7 @@ namespace AI.Assistant
 
         private static object ExecuteCallSpec(object callSpec)
         {
-            Dictionary<string, object> spec = AsDict(callSpec);
-            if (spec == null)
-                throw new InvalidOperationException("'call' must be an object { target/root/ref/type, method, args }");
-
+            Dictionary<string, object> spec = AsDict(callSpec) ?? throw new InvalidOperationException("'call' must be an object { target/root/ref/type, method, args }");
             object target;
             if (spec.ContainsKey("target")) target = ResolveTargetArg(spec["target"]);
             else if (spec.ContainsKey("root")) target = ResolveRoot(GetString(spec, "root"));
@@ -612,9 +601,9 @@ namespace AI.Assistant
                 };
             }
             if (type.IsEnum) return new JValue(value.ToString());
-            if (value is bool) return new JValue((bool)value);
-            if (value is string) return new JValue((string)value);
-            if (value is DateTime) return new JValue((DateTime)value);
+            if (value is bool boolean) return new JValue(boolean);
+            if (value is string text) return new JValue(text);
+            if (value is DateTime date) return new JValue(date);
             if (value is Guid) return new JValue(value.ToString());
             if (type.IsPrimitive || value is decimal) return new JValue(value);
             if (value is IDictionary dict)

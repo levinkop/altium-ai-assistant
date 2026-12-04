@@ -35,8 +35,7 @@ namespace AI.Assistant
                 int docCount = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (doc == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument doc)) continue;
                     if (doc.DM_DocumentKind().Equals("PCB", StringComparison.OrdinalIgnoreCase))
                     {
                         string full = doc.DM_FullPath();
@@ -61,8 +60,7 @@ namespace AI.Assistant
                 int docCount = prj.DM_LogicalDocumentCount();
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (doc == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument doc)) continue;
                     var dict = new Dictionary<string, object>
                     {
                         ["Name"] = doc.DM_FileName() ?? "",
@@ -89,8 +87,7 @@ namespace AI.Assistant
                 int sheets = 0;
                 for (int i = 0; i < docCount; i++)
                 {
-                    IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                    if (doc == null) continue;
+                    if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument doc)) continue;
                     string kind = doc.DM_DocumentKind();
                     if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
                         sheets++;
@@ -121,8 +118,7 @@ namespace AI.Assistant
                     int schCount = 0, pcbCount = 0;
                     for (int i = 0; i < docCount; i++)
                     {
-                        IDXPDocument doc = prj.Internal_DM_LogicalDocuments(i) as IDXPDocument;
-                        if (doc == null) continue;
+                        if (!(prj.Internal_DM_LogicalDocuments(i) is IDXPDocument doc)) continue;
                         string kind = doc.DM_DocumentKind();
                         if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase)) schCount++;
                         else if (kind.Equals("PCB", StringComparison.OrdinalIgnoreCase)) pcbCount++;

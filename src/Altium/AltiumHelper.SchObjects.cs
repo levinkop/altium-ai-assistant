@@ -172,8 +172,7 @@ namespace AI.Assistant
 
             try
             {
-                var poly = target as ISch_Polygon;
-                if (poly == null) return "Error: target wire has no polygon geometry.";
+                if (!(target is ISch_Polygon poly)) return "Error: target wire has no polygon geometry.";
                 ModifySchObject(target, () => SetSchVertices(poly, pts));
                 SchRefreshDoc(doc);
                 return "Updated wire '" + uniqueId + "' (" + pts.Count + " verified vertices).";
@@ -267,16 +266,14 @@ namespace AI.Assistant
                 ((ISch_Rectangle)sym).SetState_Corner(SchPoint(x_mm + width_mm, y_mm + height_mm));
 
                 object nameObj = sym.Internal_GetState_SchSheetName();
-                var nameText = nameObj as ISch_BasicContainer;
-                if (nameText != null)
+                if (nameObj is ISch_BasicContainer nameText)
                 {
                     nameText.SetState_Text(symbolName);
                     try { ((ISch_GraphicalObject)nameText).SetState_Location(SchPoint(x_mm, y_mm + height_mm + 1)); }
                     catch (Exception ex) { Catch.Log(ex); }
                 }
                 object fileObj = sym.Internal_GetState_SchSheetFileName();
-                var fileText = fileObj as ISch_BasicContainer;
-                if (fileText != null)
+                if (fileObj is ISch_BasicContainer fileText)
                 {
                     fileText.SetState_Text(fileName);
                     try { ((ISch_GraphicalObject)fileText).SetState_Location(SchPoint(x_mm, y_mm - 2)); }
@@ -309,8 +306,7 @@ namespace AI.Assistant
             ISch_SheetSymbol symbol = null;
             ForEachSchObject(doc, SCH.TObjectId.eSheetSymbol, "SchAddSheetEntry.Find", obj =>
             {
-                var sym = obj as ISch_SheetSymbol;
-                if (sym == null) return true;
+                if (!(obj is ISch_SheetSymbol sym)) return true;
                 object nameObj = sym.Internal_GetState_SchSheetName();
                 string name = nameObj == null ? "" : SchText(nameObj as ISch_BasicContainer);
                 if (string.Equals(name, symbolName, StringComparison.OrdinalIgnoreCase))
@@ -496,8 +492,7 @@ namespace AI.Assistant
                 ISch_Implementation impl = null;
                 ForEachSchObject(comp, SCH.TObjectId.eImplementation, "SchSetFootprint.Find", obj =>
                 {
-                    var candidate = obj as ISch_Implementation;
-                    if (candidate == null) return true;
+                    if (!(obj is ISch_Implementation candidate)) return true;
                     string type = SafeStr(() => candidate.GetState_ModelType());
                     if (string.Equals(type, "PCBLIB", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(type, "FOOTPRINT", StringComparison.OrdinalIgnoreCase))
