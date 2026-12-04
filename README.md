@@ -42,9 +42,7 @@ Supported providers include OpenAI-compatible APIs, Anthropic, OpenCode, DeepSee
 
 ## Examples
 
-GIF demonstrations will be added here.
-
-<img width="800" height="481" alt="ezgif-68c0c42e8c0a66d9" src="https://github.com/user-attachments/assets/af2ce335-3a95-463d-a961-644cc63bfb0b" />
+<img width="1280" height="770" alt="ezgif-6a6460cb487cd3e0" src="https://github.com/user-attachments/assets/b55b7014-d5e7-4e62-8cd2-532f3e8abe48" />
 
 ## Technical details
 
