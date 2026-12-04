@@ -206,6 +206,14 @@
       <TargetPath>icon.png</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="extension\.SmallImage.png">
+      <TargetPath>.SmallImage.png</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="extension\.LargeImage.png">
+      <TargetPath>.LargeImage.png</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="assets\prompts\AltiumContext.md">
       <TargetPath>AltiumContext.md</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
