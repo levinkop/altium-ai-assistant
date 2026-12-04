@@ -170,6 +170,25 @@
       </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <ControlTemplate x:Key="SendButtonTemplate" TargetType="{x:Type s:Button}">
+      <Border x:Name="Ring" CornerRadius="14" Background="Transparent"
+              BorderBrush="#808080" BorderThickness="1">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Ring" Property="Background" Value="{StaticResource ControlHoverBrush}" />
+          <Setter TargetName="Ring" Property="BorderBrush" Value="#D8D8D8" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter TargetName="Ring" Property="Background" Value="{StaticResource ControlPressedBrush}" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter TargetName="Ring" Property="Opacity" Value="0.4" />
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <!-- Agent slot button: faded (25%) by default, fully visible on hover. -->
     <Style x:Key="AgentSlotButtonStyle" TargetType="{x:Type s:Button}">
       <Setter Property="Opacity" Value="0.25" />
@@ -331,7 +350,7 @@
                     Foreground="{StaticResource TextBrush}" Background="Transparent" BorderThickness="0"
                     FontFamily="Segoe UI" FontSize="18" FontWeight="SemiBold" Width="28" Height="28"
                     Cursor="Hand" Margin="0,0,4,0" ToolTip="Send"
-                    Template="{StaticResource HoverIconButtonTemplate}" />
+                    Template="{StaticResource SendButtonTemplate}" />
             <s:Button Grid.Column="2" Content="&#x25A0;" Command="{Binding StopCommand}"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
                     Foreground="#C8C8C8" Background="Transparent" BorderThickness="0"

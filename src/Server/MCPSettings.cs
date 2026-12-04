@@ -297,7 +297,7 @@ namespace AI.Assistant
         public const string MCPServerName = "aia-altium";
         public const string MCPServerTitle = "AI Assistant for Altium Designer";
         public const string MCPVersion = "3.0.0";
-        public const string MCPWebsiteUrl = "https://github.com/Altium-MCP";
+        public const string MCPWebsiteUrl = "https://github.com/levinkop/altium-ai-assistant";
 
         /// <summary>Newest protocol revision this build implements (used by discovery).</summary>
         public const string ProtocolVersion = McpProtocol.LatestVersion;
