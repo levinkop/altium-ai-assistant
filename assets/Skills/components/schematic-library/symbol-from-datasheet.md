@@ -42,6 +42,9 @@ pin-to-column alignment or connection topology.
 4. Generate the footprint: `pcb_lib_generate_footprint(libraryPath, footprintName, package, paramsJson)`.
    Take package + pitch + span from the datasheet's package drawing (e.g. TSSOP-20, pitch 0.65, span 6.4).
    Verify against the datasheet mechanical table before saving.
+   Follow the target-identity checks in footprint-from-datasheet: match the exact
+   created name in the intended library and confirm editor selection before visual
+   inspection. Never analyze the default `PCBComponent_1` as the generated footprint.
 5. Link them: place the symbol on a sheet (`sch_place_component`) and set the footprint via
    `sch_set_footprint(designator, footprintName, libraryPath, sheet)` when there is no model link yet.
    A text parameter named Footprint does not create a PCB model. Verify `Models` from

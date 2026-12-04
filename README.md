@@ -1,80 +1,93 @@
 ﻿# AI Assistant for Altium Designer
 
- [![CI](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml)
+[![CI](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/levinkop/altium-ai-assistant/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
 
 <img width="1514" height="837" alt="AI Assistant panel in Altium Designer" src="https://github.com/user-attachments/assets/9abe52d9-3c62-4f31-8ccd-06026be18bd9" />
 
-AI Assistant adds a chat panel and a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server to Altium Designer. Ask an AI agent to inspect and modify a design from the panel, or connect an MCP client to the same set of tools.
+AI Assistant adds an AI chat panel to Altium Designer. Ask a model to inspect and edit schematics, PCBs, and libraries, run design checks, or prepare manufacturing outputs. A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server also makes these tools available to external MCP clients.
 
 ## Install
 
-Start each target Altium installation once, then close all Altium instances. Choose one of these installation methods:
+You need Windows, Altium Designer, and .NET Framework 4.8. Start each target Altium installation once, then close all Altium instances before installing the plugin.
 
-- Run `AI.Assistant.Setup.<version>.exe`, accept the administrator prompt, and select the Altium versions to install.
-- Build `AI.Assistant.sln` in Visual Studio or with `dotnet build AI.Assistant.sln -c Release`, then run `Install.bat` from the repository root and accept the administrator prompt. The script also builds against each detected installation's SDK.
+### Using the installer
 
-Restart Altium Designer and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**. See the installation details below for requirements and removal.
+Run `AI.Assistant.Setup.<version>.exe`, accept the administrator prompt, and select the Altium versions to install.
 
-## Set up AI
+### Building from source
+
+1. Clone this repository. Install the .NET Framework 4.8 targeting pack and .NET SDK, or Visual Studio with the **Desktop development with .NET** workload.
+2. Open and build `AI.Assistant.sln` in Visual Studio, or run:
+
+   ```powershell
+   dotnet build AI.Assistant.sln -c Release
+   ```
+
+3. Run `Install.bat` from the repository root and accept the administrator prompt. It builds against each detected Altium installation's SDK and installs the plugin.
+
+After either installation method, restart Altium Designer and open the AI panel under **View → Panels → Client**.
+
+## Connect a model
 
 <img width="694" height="513" alt="AI Assistant settings" src="https://github.com/user-attachments/assets/c24a4d62-2bb3-45a2-a440-094892fb92a1" />
 
-Open **Settings** from the model menu, select a provider and click **Add**. Enter its API key, adjust the model or base URL if needed, and click **Save**. Local providers do not require an API key.
+1. Open **Settings** from the model menu in the panel.
+2. Select your provider and click **Add**.
+3. Enter its API key. For a local provider, start your local model server; no API key is required.
+4. Check the **Base URL** and **Model**. Use **Refresh** to load available models, or enter a model name manually.
+5. Click **Save**, select the profile in the panel, and send your first request.
 
-## What it can do
+Supported providers include OpenAI-compatible APIs, Anthropic, OpenCode, DeepSeek, Groq, Mistral, and Together AI. Local servers include Ollama, LM Studio, and llama.cpp. You can edit the base URL and model for a custom endpoint.
 
-- Inspect and edit schematics, PCBs, components, libraries, nets, and design rules.
-- Run design checks, inspect connectivity, generate BOMs, and prepare fabrication outputs.
-- Use OpenAI-compatible and Anthropic providers, including supported local model servers.
-- Expose design tools to MCP clients, with optional approval for destructive actions and project checkpoints.
+## Examples
 
-## Requirements
+GIF demonstrations will be added here.
 
-- Windows, Altium Designer, and .NET Framework 4.8.
-- For building from source: the .NET Framework 4.8 targeting pack and .NET SDK, or Visual Studio with the **Desktop development with .NET** workload.
-- Altium SDK assemblies from a local Altium installation. These proprietary files are not included in the repository.
-- A configured model provider for the built-in agent. MCP clients can use the server independently.
+<!-- Add example GIFs below. Use a short heading, describe the task, and attach the GIF under it. -->
 
-## Installation details
+## Technical details
 
-### Standalone installer
+### Specifications and capabilities
 
-If you have a built `AI.Assistant.Setup.<version>.exe`, run it on the target machine. Start each Altium installation once before installing so its extension registry exists. Close all Altium instances, accept the administrator prompt, and select the versions to install.
+| Component | Details |
+| --- | --- |
+| Host | Altium Designer on Windows |
+| Runtime | C# / .NET Framework 4.8, AnyCPU |
+| Interface | Dockable WPF chat panel |
+| Model APIs | OpenAI-compatible and Anthropic |
+| MCP server | Local HTTP server with JSON-RPC 2.0, Streamable HTTP, and SSE |
+| Default address | `http://localhost:9100/` |
+| Design access | Altium SDK, with calls dispatched to Altium's main thread |
 
-The installer packages one plugin build. A build against signed `Altium.Dxp.*` assemblies supports AD18 and later; a build against an older unsigned SDK is needed for older hosts. Test the plugin with the Altium versions you use. See [SDK/README.md](SDK/README.md) for SDK compatibility details.
+The plugin provides tools to inspect and edit schematics, PCBs, components, libraries, nets, and design rules. It can run design checks, inspect connectivity, generate BOMs, and prepare fabrication outputs. Destructive operations support optional approval, and project checkpoints support restoring saved design snapshots.
 
-### Install from source
+### Architecture
 
-1. Install the build requirements above and clone this repository.
-2. Start each target Altium installation at least once, then close all Altium instances.
-3. Run `Install.bat` from the repository root and accept the administrator prompt. It builds the solution against each detected installation's SDK before installing the plugin.
-4. Restart Altium and open **View → Panels → Client → AI Assistant**. Configure a provider under **Agent → Settings**.
+The plugin is built as one assembly, `AI.Assistant.dll`, from `AI.Assistant.sln`.
 
-`Install.bat -ListOnly` displays detected installations. `Install.bat -BuildOnly` checks the per-installation builds without installing. The local installation command does not use PowerShell.
+- **Panel:** Altium loads the extension through `AI.Assistant.ins`. A Windows Forms host embeds the WPF chat control, which uses MVVM and runtime-loaded XAML.
+- **Agent:** the chat command starts an agent loop that sends conversation context and tool definitions to the selected model, executes tool calls, and streams results back to the panel.
+- **Design tools:** the `AltiumHelper` facade wraps Altium SDK operations. Public helper methods are registered as MCP tools; `sdk_invoke` provides generic SDK access.
+- **MCP server:** external clients call the same design tools over HTTP. They can use the server independently of the model configured in the panel.
 
-### Removal and user data
+### Build and SDK compatibility
 
-Remove a standalone installation through Windows Installed apps. User data is stored in `Documents\AltiumMCP\` and is preserved during removal. The local source installation command installs directly and does not create a Windows uninstall entry.
+The build automatically copies missing SDK references from a detected local Altium installation into `SDK\Current\`. These proprietary assemblies are build-time references and are not distributed with the plugin. To choose a specific installation or SDK directory, see [SDK/README.md](SDK/README.md).
 
-Both installation methods update Altium's `ExtensionsRegistry.xml` using the same editor. It preserves the XML encoding and BOM, validates the result before replacement, and retains an original backup alongside the file.
-
-## Build
-
-Build with Visual Studio or the .NET CLI. If the SDK references are missing, the build copies them from a detected local Altium installation automatically:
+Newtonsoft.Json is restored from NuGet, so the first build needs access to a package source. Build with Visual Studio or:
 
 ```powershell
 dotnet build AI.Assistant.sln -c Release
 ```
 
-The SDK script selects a detected installation or accepts `-AltiumRoot`; see [SDK/README.md](SDK/README.md). Newtonsoft.Json is restored from NuGet, so the first build needs access to a package source. In Visual Studio, open `AI.Assistant.sln` and build the desired configuration.
+The plugin package is written to `bin\<Configuration>\`. A normal build also creates `Releases\AI.Assistant.Setup.<version>.exe`; pass `-p:BuildInstaller=false` to skip installer packaging. Building alone does not install the plugin.
 
-The plugin package is written to `bin\<Configuration>\`. A normal build also creates `Releases\AI.Assistant.Setup.<version>.exe`; pass `-p:BuildInstaller=false` to skip installer packaging. Building does not install the plugin locally unless an explicit deployment option is supplied.
+The standalone installer packages one plugin build. A build against signed `Altium.Dxp.*` assemblies supports AD18 and later; older hosts need a build against an older unsigned SDK. `Install.bat` builds separately against each detected installation's SDK. Verify compatibility with the Altium versions you use.
 
-## MCP and configuration
+`Install.bat -ListOnly` lists detected installations. `Install.bat -BuildOnly` checks the per-installation builds without installing.
 
-The server listens on localhost port 9100 by default:
+### MCP endpoints
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -82,20 +95,45 @@ The server listens on localhost port 9100 by default:
 | `http://localhost:9100/sse` | Legacy SSE MCP transport |
 | `http://localhost:9100/health` | Server health status |
 
-Settings are read from the host application's configuration; [App.config](App.config) lists the available keys and defaults. Destructive-tool approval defaults to `off`; set `MCPApprovalMode` to `ask` for confirmation or `always-deny` to refuse those calls. Keep backups of important designs.
+### Configuration
 
-Profiles, credentials, sessions, checkpoints, and logs live in `Documents\AltiumMCP\`. Credentials are not stored in an encrypted vault. Protect access to that directory. Prompts and design data sent to a cloud provider leave the machine. Keep the MCP server on loopback unless network access is needed and configured with an authentication token.
+Server settings are read from the host application's configuration. [App.config](App.config) lists the available keys and defaults.
 
-## Repository layout
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `MCPServerEnabled` | `true` | Enable the MCP server |
+| `MCPAutoStart` | `true` | Start the server automatically |
+| `MCPBindHost` | `localhost` | HTTP listener bind host |
+| `MCPServerPort` | `9100` | HTTP listener port |
+| `MCPAuthToken` | Empty | Optional authentication token |
+| `MCPApprovalMode` | `off` | Destructive-tool approval: `off`, `ask`, or `always-deny` |
+| `MCPAutoCheckpoint` | `true` | Create a project snapshot before an agent run |
+| `MCPContextSummary` | `true` | Summarize long agent conversations |
+
+Configure model profiles through **Settings** in the panel. Keep backups of important designs. Keep the server on loopback unless network access is needed and an authentication token is configured.
+
+### User data and removal
+
+Profiles, credentials, sessions, checkpoints, and logs are stored in `Documents\AltiumMCP\`. The log file is `ai_assistant.log`. Credentials are stored as plain text; protect access to this directory. Prompts and design data sent to a cloud provider leave the machine.
+
+Remove a standalone installation through Windows Installed apps. User data is preserved during removal. Installation with `Install.bat` does not create a Windows uninstall entry.
+
+Both installation methods update Altium's `ExtensionsRegistry.xml` using the same editor. It preserves the XML encoding and BOM, validates the result before replacement, and retains an original backup alongside the file.
+
+### Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `src/` | Plugin entry point, Altium integration, MCP server, agent, and WPF UI |
+| `src/Panel/`, `src/UI/` | Altium panel host, WPF view, view models, and behaviors |
+| `src/Agent/` | Model clients, agent loop, profiles, and settings |
+| `src/Altium/` | SDK wrappers and design tools |
+| `src/Server/` | MCP protocol, HTTP transports, and tool registry |
+| `src/Shared/`, `src/Design/` | Shared services and design operations |
 | `assets/` | Agent prompts and skills |
 | `extension/` | Altium extension registration and resources |
-| `Install/` | Local and standalone installer sources, packaging, and registry checks |
+| `Install/` | Installer sources, packaging, and registry editor |
 | `tools/`, `tests/` | SDK acquisition, validation scripts, and regression tests |
-| `SDK/`, `docs/` | Local SDK reference directory and SDK audit |
+| `SDK/`, `docs/` | SDK reference directory and development notes |
 
 ## Contributing and security
 

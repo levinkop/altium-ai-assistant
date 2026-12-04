@@ -11,7 +11,12 @@ tools: pcb_lib_list_footprints, get_open_library_info, pcb_get_component_pins, p
 2. Build expected pad data: names, centers/pitch, copper size/shape on each applicable
    layer, plated/unplated holes or slots, mask expansion and paste apertures.
    Include exposed/thermal pads, mechanical pads and intentionally repeated pad names.
-3. Inspect the actual PcbLib in Altium. Check every pad stack, slot orientation, drill
+3. Resolve the exact library path and footprint name, then match that name in
+   `pcb_lib_list_footprints`. Confirm the editor displays the same named footprint
+   before visual inspection; a new library's empty `PCBComponent_1` is not the target.
+   Conflicting creation/list pad counts require inspection of the named target,
+   not regeneration or analysis of the placeholder.
+   Inspect the actual PcbLib in Altium. Check every pad stack, slot orientation, drill
    plating, local overrides and layer assignments using official version-specific UI
    instructions. Current helpers lack complete library pad-stack/primitive readback.
 4. Compare copper geometry, annular rings, mask webs, paste coverage, courtyard,
