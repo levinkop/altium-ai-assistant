@@ -121,6 +121,11 @@ Both installation methods update Altium's `ExtensionsRegistry.xml` using the sam
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing instructions and [SECURITY.md](SECURITY.md) for reporting security issues. Altium Designer and its SDK are proprietary products of Altium; they are not included under this project's license. This project is not affiliated with Altium.
 
+## Contact
+
+For questions, feedback, suggestions, or collaboration:
+Telegram: [@levinkop](https://t.me/levinkop)
+
 ## License
 
 [MIT](LICENSE)
